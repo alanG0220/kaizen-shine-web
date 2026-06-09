@@ -87,8 +87,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: "Kaizen GB S.A.S. — Auditoría, Contabilidad y Asesoría Financiera" },
       { name: "twitter:description", content: "Firma colombiana con más de 20 años de experiencia en auditoría contable, control de costos, gestión tributaria y asesoría financiera para empresas." },
-      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/d9b7a9ed-9f7c-4c80-abd1-6e3ffefa7ffa/id-preview-04c0b97e--e2d2139a-37d2-4ddf-8477-5ab64369301e.lovable.app-1781039950700.png" },
-      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/d9b7a9ed-9f7c-4c80-abd1-6e3ffefa7ffa/id-preview-04c0b97e--e2d2139a-37d2-4ddf-8477-5ab64369301e.lovable.app-1781039950700.png" },
+      { property: "og:image", content: "https://storage.googleapis.com/gpt-engineer-file-uploads/fS4h4WPfZsUuXwltlBhrLrbyZsC2/social-images/social-1781045821904-Kaizen_gb_sas_fondo_negro.jpg.webp" },
+      { name: "twitter:image", content: "https://storage.googleapis.com/gpt-engineer-file-uploads/fS4h4WPfZsUuXwltlBhrLrbyZsC2/social-images/social-1781045821904-Kaizen_gb_sas_fondo_negro.jpg.webp" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
