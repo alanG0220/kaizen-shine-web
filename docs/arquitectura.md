@@ -191,3 +191,21 @@ Las tarifas no van por año sino por **vigencia** (desde/hasta) con la **norma**
   declarante o no, agente de ReteICA en el municipio y tarifa por actividad o residual.
 - Carga inicial 2026 en **borrador** (UVT $52.374; Decreto 0572 y su suspensión; ICA Bogotá restaurantes 13,8 por mil).
   Carlos debe verificarla contra la norma y validarla en el administrador antes del piloto.
+
+
+## Proveedores completos y retenciones según ambas partes
+
+- El proveedor se crea desde el XML con NIT, DV, nombre, **tipo de persona** (`cbc:AdditionalAccountID`), **responsabilidades DIAN**
+  (`cbc:TaxLevelCode`), **CIIU** (`cbc:IndustryClassificationCode`) y municipio. Las personas jurídicas quedan como declarantes.
+  Facturas posteriores **completan** los campos vacíos sin pisar lo que el contador corrigió.
+- `Tercero.faltantes` / `ficha_completa`: la carga y el cálculo avisan qué le falta a la ficha (DV, responsabilidades, CIIU, municipio,
+  tipo de persona, declarante).
+- Las retenciones cruzan la **condición de la empresa cliente** (agente de retención, régimen simple, agente de ReteIVA,
+  gran contribuyente, agente de ReteICA por municipio) con las **responsabilidades del proveedor** (O-13, O-15, O-47) y su actividad (CIIU → tarifa ICA).
+
+## Excel (importar y exportar)
+
+En el administrador, botones **Importar** y **Exportar** (XLSX o CSV) en: empresas, PUC, sedes, bodegas, comprobantes, impuestos,
+terceros, catálogo de productos y grupos, productos por empresa, tablas de tarifas, conceptos de retención, tarifas ICA y municipios.
+Solo exportar: documentos, reglas aprendidas y solicitudes de contacto. Cada importación muestra una vista previa y, si una fila
+falla, no se importa nada. Las tablas de tarifas importadas entran siempre en borrador.

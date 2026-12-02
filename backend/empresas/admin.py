@@ -1,4 +1,6 @@
 from django.contrib import admin
+from import_export import resources
+from import_export.admin import ImportExportMixin
 from simple_history.admin import SimpleHistoryAdmin
 
 from .models import Acceso, Bodega, CuentaPUC, Empresa, FormaPago, Impuesto, Organizacion, PerfilUsuario, Sede, TipoComprobante
@@ -19,8 +21,26 @@ class AccesoInline(admin.TabularInline):
     extra = 0
 
 
+class CuentaRecurso(resources.ModelResource):
+    """Plan de cuentas. Columnas: empresa (id), codigo, nombre, movimiento (1/0)."""
+
+    class Meta:
+        model = CuentaPUC
+        import_id_fields = ("empresa", "codigo")
+        fields = ("empresa", "codigo", "nombre", "movimiento")
+
+
+class EmpresaRecurso(resources.ModelResource):
+    class Meta:
+        model = Empresa
+        import_id_fields = ("organizacion", "nit")
+        fields = ("organizacion", "nit", "dv", "razon_social", "programa_contable", "agente_retencion",
+                  "agente_retencion_iva", "gran_contribuyente", "autorretenedor", "regimen_simple", "municipios_ica", "activa")
+
+
 @admin.register(Empresa)
-class EmpresaAdmin(SimpleHistoryAdmin):
+class EmpresaAdmin(ImportExportMixin, SimpleHistoryAdmin):
+    resource_classes = [EmpresaRecurso]
     list_display = ("razon_social", "nit", "organizacion", "programa_contable", "es_plantilla", "plantilla_publica", "activa")
     list_filter = ("organizacion", "programa_contable", "es_plantilla", "activa")
     search_fields = ("razon_social", "nit")
@@ -28,18 +48,19 @@ class EmpresaAdmin(SimpleHistoryAdmin):
 
 
 @admin.register(Sede)
-class SedeAdmin(SimpleHistoryAdmin):
+class SedeAdmin(ImportExportMixin, SimpleHistoryAdmin):
     list_display = ("nombre", "empresa", "centro_costo", "municipio")
     list_filter = ("empresa",)
 
 
 @admin.register(Bodega)
-class BodegaAdmin(SimpleHistoryAdmin):
+class BodegaAdmin(ImportExportMixin, SimpleHistoryAdmin):
     list_display = ("nombre", "sede", "codigo_programa")
 
 
 @admin.register(CuentaPUC)
-class CuentaAdmin(SimpleHistoryAdmin):
+class CuentaAdmin(ImportExportMixin, SimpleHistoryAdmin):
+    resource_classes = [CuentaRecurso]
     list_display = ("codigo", "nombre", "empresa", "movimiento")
     list_filter = ("empresa",)
     search_fields = ("codigo", "nombre")
@@ -52,13 +73,13 @@ class AccesoAdmin(SimpleHistoryAdmin):
 
 
 @admin.register(TipoComprobante)
-class ComprobanteAdmin(SimpleHistoryAdmin):
+class ComprobanteAdmin(ImportExportMixin, SimpleHistoryAdmin):
     list_display = ("empresa", "clase", "codigo_programa", "nombre", "centro_costo_obligatorio", "por_defecto", "activo")
     list_filter = ("empresa", "clase")
 
 
 @admin.register(Impuesto)
-class ImpuestoAdmin(SimpleHistoryAdmin):
+class ImpuestoAdmin(ImportExportMixin, SimpleHistoryAdmin):
     list_display = ("empresa", "tipo", "nombre", "porcentaje", "cuenta", "concepto", "activo")
     list_filter = ("empresa", "tipo")
 

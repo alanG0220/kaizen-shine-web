@@ -129,6 +129,8 @@ def calcular_retenciones(empresa, tercero, fecha, base, iva=CERO, concepto_codig
     r = ResultadoRetenciones()
     resp = _responsabilidades(tercero)
     nal = tabla_vigente(fecha, solo_validadas=solo_validadas)
+    if tercero.faltantes:
+        r.avisos.append(f"Ficha del proveedor incompleta (falta {', '.join(tercero.faltantes)}): revise las retenciones.")
 
     # ---- Retención en la fuente (renta)
     concepto = ConceptoRetencion.objects.filter(tabla=nal, codigo=concepto_codigo).first()
@@ -139,7 +141,9 @@ def calcular_retenciones(empresa, tercero, fecha, base, iva=CERO, concepto_codig
         declarante = tercero.declarante if tercero.declarante is not None else True
         tarifa = concepto.tarifa_declarante if declarante else concepto.tarifa_no_declarante
         ret = Retencion("RENTA", False, base, tarifa, CERO, concepto.nombre, "", nal.norma)
-        if not empresa.agente_retencion:
+        if empresa.regimen_simple:
+            ret.motivo = "La empresa pertenece al régimen simple: no practica retención en la fuente."
+        elif not empresa.agente_retencion:
             ret.motivo = "La empresa no es agente de retención en la fuente."
         elif "O-15" in resp:
             ret.motivo = "El proveedor es autorretenedor (O-15)."
@@ -161,6 +165,8 @@ def calcular_retenciones(empresa, tercero, fecha, base, iva=CERO, concepto_codig
         base_min_iva = nal.pesos(concepto.base_minima_uvt) if concepto else CERO
         if not empresa.agente_retencion_iva:
             rv.motivo = "La empresa no es agente de retención de IVA."
+        elif "O-13" in resp and empresa.gran_contribuyente:
+            rv.motivo = "Empresa y proveedor son grandes contribuyentes: no hay ReteIVA entre ellos."
         elif "O-13" in resp:
             rv.motivo = "El proveedor es gran contribuyente (O-13): no se le practica ReteIVA."
         elif "O-47" in resp:

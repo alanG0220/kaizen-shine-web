@@ -9,7 +9,8 @@
   <cbc:ID>FEV1234</cbc:ID>
   <cbc:UUID schemeName="CUFE-SHA384">cufe-ejemplo-0001</cbc:UUID>
   <cbc:IssueDate>2026-11-05</cbc:IssueDate>
-  <cac:AccountingSupplierParty><cac:Party>
+  <cac:AccountingSupplierParty><cbc:AdditionalAccountID>1</cbc:AdditionalAccountID><cac:Party>
+    <cbc:IndustryClassificationCode>1011</cbc:IndustryClassificationCode>
     <cac:PhysicalLocation><cac:Address><cbc:ID>11001</cbc:ID></cac:Address></cac:PhysicalLocation>
     <cac:PartyTaxScheme>
       <cbc:RegistrationName>DISTRIBUIDORA DE CARNES EJEMPLO SAS</cbc:RegistrationName>

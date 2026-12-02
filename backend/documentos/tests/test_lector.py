@@ -45,6 +45,7 @@ class LectorTest(TestCase):
         self.assertEqual((f.proveedor_nit, f.proveedor_dv), ("900123456", "7"))
         self.assertEqual(f.proveedor_responsabilidades, "O-13;O-23")
         self.assertEqual(f.proveedor_municipio, "11001")
+        self.assertEqual((f.proveedor_ciiu, f.proveedor_tipo_persona), ("1011", "1"))
         self.assertEqual(f.iva, Decimal("19000.00"))
         self.assertEqual(f.retenciones_informadas, Decimal("2500.00"))
         self.assertEqual(f.total, Decimal("169000.00"))
@@ -81,6 +82,19 @@ class ImportadorTest(TestCase):
         doc = Documento.objects.get()
         self.assertEqual(doc.lineas.count(), 2)
         self.assertEqual(doc.xml_original.read(), XML)  # original sin modificar
+        t = doc.tercero  # proveedor creado completo desde el XML
+        self.assertEqual((t.dv, t.ciiu, t.tipo_persona, t.responsabilidades, t.municipio, t.declarante),
+                         ("7", "1011", "1", "O-13;O-23", "11001", True))
+        self.assertTrue(t.ficha_completa)
+
+    def test_completa_proveedor_existente_sin_pisar_datos(self):
+        from terceros.models import Tercero
+
+        Tercero.objects.create(nit="900123456", nombre="Nombre corregido a mano", ciiu="4711")
+        importar(self.empresa, zip_bytes=zip_con(("a.xml", XML)))
+        t = Tercero.objects.get(nit="900123456")
+        self.assertEqual((t.nombre, t.ciiu), ("Nombre corregido a mano", "4711"))  # no pisa lo existente
+        self.assertEqual(t.responsabilidades, "O-13;O-23")  # completa lo vacío
 
     def test_zip_dentro_de_zip(self):
         r = importar(self.empresa, zip_bytes=zip_con(("correo.zip", zip_con(("f.xml", XML)))))

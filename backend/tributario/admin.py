@@ -1,14 +1,71 @@
 from datetime import date, timedelta
 
 from django.contrib import admin, messages
+from import_export import fields, resources
+from import_export.admin import ImportExportMixin
+from import_export.widgets import ForeignKeyWidget
 from simple_history.admin import SimpleHistoryAdmin
 
 from .models import ConceptoRetencion, Municipio, TablaTarifas, TarifaICA
 from .servicios import nueva_version, validar
 
 
+class MunicipioRecurso(resources.ModelResource):
+    class Meta:
+        model = Municipio
+        import_id_fields = ("codigo_dane",)
+        fields = ("codigo_dane", "nombre", "departamento")
+
+
+class ConceptoRecurso(resources.ModelResource):
+    """Columnas: tabla (id), codigo, nombre, tipo (COM/SER/HON/ARR/TRA/OTR), base_minima_uvt, tarifa_declarante, tarifa_no_declarante, nota."""
+
+    class Meta:
+        model = ConceptoRetencion
+        import_id_fields = ("tabla", "codigo")
+        fields = ("tabla", "codigo", "nombre", "tipo", "base_minima_uvt", "tarifa_declarante", "tarifa_no_declarante", "nota")
+
+
+class TarifaICARecurso(resources.ModelResource):
+    """Columnas: tabla (id), codigo_actividad, descripcion, tipo (IND/COM/SER/FIN), tarifa_por_mil."""
+
+    class Meta:
+        model = TarifaICA
+        import_id_fields = ("tabla", "codigo_actividad")
+        fields = ("tabla", "codigo_actividad", "descripcion", "tipo", "tarifa_por_mil")
+
+
+class TablaRecurso(resources.ModelResource):
+    municipio = fields.Field(attribute="municipio", column_name="municipio", widget=ForeignKeyWidget(Municipio, "codigo_dane"))
+
+    class Meta:
+        model = TablaTarifas
+        fields = ("id", "nombre", "alcance", "municipio", "vigente_desde", "vigente_hasta", "norma", "uvt", "reteiva_porcentaje",
+                  "reteica_base_compras_uvt", "reteica_base_servicios_uvt", "tarifa_residual_comercio",
+                  "tarifa_residual_servicios", "estado", "notas")
+
+    def before_import_row(self, row, **kwargs):
+        row["estado"] = "BOR"  # lo importado siempre entra en borrador; se valida en el administrador
+
+
+@admin.register(ConceptoRetencion)
+class ConceptoAdmin(ImportExportMixin, SimpleHistoryAdmin):
+    resource_classes = [ConceptoRecurso]
+    list_display = ("nombre", "codigo", "tabla", "base_minima_uvt", "tarifa_declarante", "tarifa_no_declarante")
+    list_filter = ("tabla",)
+
+
+@admin.register(TarifaICA)
+class TarifaICAAdmin(ImportExportMixin, SimpleHistoryAdmin):
+    resource_classes = [TarifaICARecurso]
+    list_display = ("codigo_actividad", "descripcion", "tipo", "tarifa_por_mil", "tabla")
+    list_filter = ("tabla", "tipo")
+    search_fields = ("codigo_actividad", "descripcion")
+
+
 @admin.register(Municipio)
-class MunicipioAdmin(admin.ModelAdmin):
+class MunicipioAdmin(ImportExportMixin, admin.ModelAdmin):
+    resource_classes = [MunicipioRecurso]
     list_display = ("codigo_dane", "nombre", "departamento")
     search_fields = ("nombre", "codigo_dane")
 
@@ -24,7 +81,8 @@ class TarifaICAInline(admin.TabularInline):
 
 
 @admin.register(TablaTarifas)
-class TablaAdmin(SimpleHistoryAdmin):
+class TablaAdmin(ImportExportMixin, SimpleHistoryAdmin):
+    resource_classes = [TablaRecurso]
     list_display = ("nombre", "alcance", "municipio", "vigente_desde", "vigente_hasta", "uvt", "estado", "validada_por")
     list_filter = ("alcance", "estado", "municipio")
     readonly_fields = ("estado", "validada_por", "validada_en")

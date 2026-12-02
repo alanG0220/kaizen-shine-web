@@ -100,3 +100,22 @@ class TarifasTest(TestCase):
                          norma="x", uvt=52374, estado="VAL")
         with self.assertRaises(ValidationError):
             t.full_clean()
+
+
+class CondicionEmpresaProveedorTest(TarifasTest):
+    def test_empresa_regimen_simple_no_retiene(self):
+        self.emp.regimen_simple = True
+        r = calcular_retenciones(self.emp, self.prov, date(2026, 8, 1), 1000000)
+        self.assertFalse(self.ret("RENTA", r).aplica)
+        self.assertIn("régimen simple", self.ret("RENTA", r).motivo)
+
+    def test_grandes_contribuyentes_entre_si_sin_reteiva(self):
+        self.emp.gran_contribuyente = True
+        self.prov.responsabilidades = "O-13"
+        r = calcular_retenciones(self.emp, self.prov, date(2026, 8, 1), 1000000, iva=190000)
+        self.assertIn("grandes contribuyentes", self.ret("IVA", r).motivo)
+
+    def test_ficha_incompleta_avisa(self):
+        incompleto = Tercero.objects.create(nit="800", nombre="Sin datos")
+        r = calcular_retenciones(self.emp, incompleto, date(2026, 8, 1), 1000000)
+        self.assertTrue(any("CIIU" in a and "responsabilidades" in a for a in r.avisos))
