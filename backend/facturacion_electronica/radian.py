@@ -123,6 +123,8 @@ def enviar_lote(empresa, documentos, tipos, usuario, recibido_por="", motivo_rec
 # ---------------- API ----------------
 from rest_framework import serializers  # noqa: E402
 from rest_framework.decorators import api_view, permission_classes  # noqa: E402
+
+from empresas.modulos import CONTABILIDAD, ConModulo  # noqa: E402
 from rest_framework.response import Response  # noqa: E402
 
 from empresas.tenancy import ConEmpresaActiva, empresa_activa, rol_en  # noqa: E402
@@ -137,7 +139,7 @@ class LoteEntrada(serializers.Serializer):
 
 
 @api_view(["POST"])
-@permission_classes([ConEmpresaActiva])
+@permission_classes([ConEmpresaActiva, ConModulo(CONTABILIDAD)])
 def lote_radian(request):
     """Envía eventos RADIAN en lote para documentos de la empresa activa. Solo contador o administrador."""
     e = empresa_activa(request)

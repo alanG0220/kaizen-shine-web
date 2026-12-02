@@ -118,6 +118,7 @@ def copiar(origen: Empresa, destino: Empresa, partes=None, usuario=None, reempla
                 "nombre": t.nombre, "pide_centro_costo": t.pide_centro_costo,
                 "centro_costo_obligatorio": t.centro_costo_obligatorio,
                 "consecutivo_automatico": t.consecutivo_automatico, "por_defecto": t.por_defecto, "activo": t.activo,
+                **{c: getattr(t, c) for c in TipoComprobante.OPCIONES_COPIABLES},
             }
             obj, creado = TipoComprobante.objects.get_or_create(
                 empresa=destino, clase=t.clase, codigo_programa=t.codigo_programa, defaults=datos
@@ -129,8 +130,12 @@ def copiar(origen: Empresa, destino: Empresa, partes=None, usuario=None, reempla
     if "impuestos" in partes:
         for i in Impuesto.objects.filter(empresa=origen):
             datos = {
-                "porcentaje": i.porcentaje, "cuenta": cuenta_destino(i.cuenta),
-                "concepto": i.concepto, "municipio": i.municipio, "activo": i.activo,
+                "porcentaje": i.porcentaje, "por_valor": i.por_valor, "cuenta": cuenta_destino(i.cuenta),
+                "cuenta_ventas": cuenta_destino(i.cuenta_ventas),
+                "cuenta_devolucion_ventas": cuenta_destino(i.cuenta_devolucion_ventas),
+                "cuenta_devolucion_compras": cuenta_destino(i.cuenta_devolucion_compras),
+                "concepto": i.concepto, "municipio": i.municipio, "clave_legal": i.clave_legal,
+                "predeterminado": i.predeterminado, "activo": i.activo,
             }
             obj, creado = Impuesto.objects.get_or_create(empresa=destino, tipo=i.tipo, nombre=i.nombre, defaults=datos)
             if not creado and reemplazar:

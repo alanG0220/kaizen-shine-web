@@ -1,3 +1,4 @@
+from empresas.modulos import CATALOGO as CATALOGO_MODULOS, CONTABILIDAD, ConModulo, activos as modulos_activos
 from django.db.models import Q
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import api_view, parser_classes, permission_classes
@@ -63,8 +64,9 @@ def yo(request):
             "cliente": es_cliente(u),
             # El selector de empresas es solo para el personal de la firma (Kaizen)
             "selector": not es_cliente(u),
+            "catalogo_modulos": [{"codigo": m.codigo, "nombre": m.nombre} for m in CATALOGO_MODULOS],
             "empresas": [
-                {**EmpresaSerializer(e).data,
+                {**EmpresaSerializer(e).data, "modulos": sorted(modulos_activos(e)),
                  "rol": "Administrador" if admin else ("Cliente" if es_cliente(u) else roles.get(e.id))}
                 for e in empresas_de(u).filter(activa=True).order_by("es_plantilla", "razon_social")
             ],
@@ -73,6 +75,7 @@ def yo(request):
 
 
 class DocumentoViewSet(PorEmpresaMixin, viewsets.ReadOnlyModelViewSet):
+    permission_classes = [ConEmpresaActiva, ConModulo(CONTABILIDAD)]
     serializer_class = DocumentoSerializer
     queryset = Documento.objects.select_related("tercero").prefetch_related("lineas")
 
@@ -100,7 +103,7 @@ class TerceroViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 @api_view(["POST"])
-@permission_classes([ConEmpresaActiva])
+@permission_classes([ConEmpresaActiva, ConModulo(CONTABILIDAD)])
 @parser_classes([MultiPartParser])
 def cargar(request):
     """Sube el ZIP de XML y/o el listado Excel de la DIAN a la empresa activa."""
@@ -146,7 +149,7 @@ class SincronizacionSerializer(serializers.ModelSerializer):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([ConEmpresaActiva])
+@permission_classes([ConEmpresaActiva, ConModulo(CONTABILIDAD)])
 def sincronizar_dian(request):
     """
     GET: últimas sincronizaciones de la empresa activa (para ver el avance).

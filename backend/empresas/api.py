@@ -45,3 +45,69 @@ def copiar_parametrizacion(request):
     except CopiaNoPermitida as err:
         return Response({"error": str(err)}, status=403)
     return Response(r.__dict__)
+
+
+# ------------------------------------------------------------------ impuestos y tipos de documento
+def _solo_kaizen(request):
+    from .models import es_cliente
+
+    return Response({"error": "Solo el equipo contable puede ver o cambiar la parametrización."}, status=403) \
+        if es_cliente(request.user) else None
+
+
+@api_view(["GET"])
+@permission_classes([ConEmpresaActiva])
+def auditoria_impuestos(request):
+    """Revisión de impuestos de la empresa activa: tarifas manuales y cuentas de otra tarifa."""
+    from .impuestos import auditar
+
+    if (r := _solo_kaizen(request)):
+        return r
+    hallazgos = auditar(empresa_activa(request))
+    return Response({"total": len(hallazgos), "hallazgos": [h.__dict__ for h in hallazgos]})
+
+
+@api_view(["GET"])
+@permission_classes([ConEmpresaActiva])
+def tipos_documento(request):
+    """Catálogo de tipos de documento por área y cuáles tiene configurados la empresa activa."""
+    from .models import TipoComprobante
+    from .modulos import activos
+    from .tipos_documento import por_area
+
+    empresa = empresa_activa(request)
+    contratados = activos(empresa)
+    configurados = {}
+    for t in TipoComprobante.objects.filter(empresa=empresa, activo=True):
+        configurados.setdefault(t.clase, []).append({"id": t.id, "codigo_programa": t.codigo_programa, "nombre": t.nombre})
+    return Response([
+        {"area": area, "tipos": [
+            {"codigo": c.codigo, "nombre": c.nombre, "contable": c.contable, "electronico": c.electronico,
+             "codigo_dian": c.codigo_dian, "efectos": list(c.efectos), "nota": c.nota,
+             "modulo": c.modulo, "contratado": c.modulo in contratados,
+             "configurados": configurados.get(c.codigo, [])}
+            for c in clases]}
+        for area, clases in por_area().items()
+    ])
+
+
+class PredeterminadosEntrada(serializers.Serializer):
+    retenciones = serializers.BooleanField(default=True)
+    areas = serializers.ListField(child=serializers.CharField(), required=False)
+
+
+@api_view(["POST"])
+@permission_classes([ConEmpresaActiva])
+def crear_predeterminados(request):
+    """Crea en la empresa activa las retenciones legales y los tipos de documento que le faltan."""
+    from .impuestos import crear_predeterminados as crear_retenciones
+    from .tipos_documento import crear_tipos
+
+    if (r := _solo_kaizen(request)):
+        return r
+    e = PredeterminadosEntrada(data=request.data)
+    e.is_valid(raise_exception=True)
+    empresa = empresa_activa(request)
+    retenciones = crear_retenciones(empresa) if e.validated_data["retenciones"] else []
+    tipos = crear_tipos(empresa, e.validated_data.get("areas"))
+    return Response({"retenciones": [str(i) for i in retenciones], "tipos_documento": [str(t) for t in tipos]})

@@ -68,3 +68,10 @@ nav { display: flex; gap: 4px; }
 header small { color: var(--suave); }
 .empresa-fija { padding: 8px 12px; background: #eef2f6; border-radius: 6px; font-weight: 500; }
 .sinc { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 12px; align-items: end; margin-bottom: 12px; } .sinc label { margin: 0; }
+
+/* Venta por módulos */
+.modulos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 12px; }
+.modulo { border: 1px solid #dde3ea; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 6px; opacity: .65; }
+.modulo span { font-size: 13px; color: var(--suave); }
+.modulo.activo { opacity: 1; border-color: #246cb4; background: #f3f8fd; }
+.modulo.activo span { color: #246cb4; font-weight: 600; }
