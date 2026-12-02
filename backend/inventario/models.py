@@ -135,9 +135,20 @@ class ProductoMaestro(models.Model):
 class ProductoEmpresa(models.Model):
     """Activación de un producto maestro en una empresa, con sus datos propios."""
 
+    class Clase(models.TextChoices):
+        MATERIA_PRIMA = "MP", "Materia prima (1405)"
+        EN_PROCESO = "PP", "Producto en proceso (1410)"
+        TERMINADO = "PT", "Producto terminado (1430)"
+        REVENTA = "RV", "Mercancía para la venta (1435)"
+        EMPAQUE = "EM", "Envases y empaques (1460)"
+
+    CUENTA_POR_CLASE = {"MP": "1405", "PP": "1410", "PT": "1430", "RV": "1435", "EM": "1460"}
+
     empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="productos")
     producto = models.ForeignKey(ProductoMaestro, on_delete=models.PROTECT, related_name="activaciones")
     activo = models.BooleanField(default=True)
+    clase = models.CharField(max_length=2, choices=Clase.choices, default=Clase.MATERIA_PRIMA,
+                             help_text="Define la cuenta de inventario por defecto y su papel en producción.")
     codigo_programa = models.CharField("Código en SIIGO / World Office", max_length=30, blank=True)
     id_externo = models.CharField("ID en SIIGO / World Office", max_length=60, blank=True)
     unidad_compra = models.ForeignKey(
@@ -225,6 +236,10 @@ class Receta(models.Model):
     rinde_cantidad = models.DecimalField("Rinde (preparaciones)", max_digits=12, decimal_places=3, null=True, blank=True,
                                          help_text="Ej. la salsa BBQ rinde 2 kg.")
     rinde_unidad = models.ForeignKey(UnidadMedida, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    producto_resultado = models.ForeignKey(
+        ProductoEmpresa, on_delete=models.PROTECT, null=True, blank=True, related_name="recetas_que_lo_producen",
+        help_text="Si se produce por adelantado (salsa, masa, lasaña en porciones): el producto en proceso o "
+                  "terminado que entra al inventario. Al venderlo se descuenta ese producto, no sus ingredientes.")
     porcentaje_adicionales = models.DecimalField("% adicionales", max_digits=5, decimal_places=2, default=Decimal("6"))
     porcentaje_cif = models.DecimalField("% CIF", max_digits=5, decimal_places=2, default=Decimal("35"))
     factor_margen = models.DecimalField("Factor de margen", max_digits=6, decimal_places=2, default=Decimal("4.32"),
@@ -295,3 +310,114 @@ class IngredienteReceta(models.Model):
             raise ValidationError("El producto debe estar activo en la misma empresa de la receta.")
         if self.cantidad_neta is not None and self.cantidad_neta > self.cantidad_bruta:
             raise ValidationError({"cantidad_neta": "El peso neto no puede ser mayor que el bruto."})
+
+
+# ====================================================================== movimientos y producción
+class MovimientoInventario(models.Model):
+    """Kárdex: cada entrada o salida, con su costo. Las existencias y el costo promedio salen de aquí."""
+
+    class Origen(models.TextChoices):
+        COMPRA = "COM", "Compra"
+        VENTA = "VEN", "Venta"
+        CONSUMO_PRODUCCION = "CPR", "Consumo en producción"
+        ENTRADA_PRODUCCION = "EPR", "Entrada de producción"
+        ENSAMBLE = "ENS", "Ensamble"
+        TRASLADO = "TRA", "Traslado"
+        AJUSTE = "AJU", "Ajuste por conteo"
+        BAJA = "BAJ", "Baja y merma"
+        INICIAL = "INI", "Saldo inicial"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="movimientos_inventario")
+    bodega = models.ForeignKey("empresas.Bodega", on_delete=models.PROTECT, null=True, blank=True)
+    producto = models.ForeignKey(ProductoEmpresa, on_delete=models.PROTECT, related_name="movimientos")
+    fecha = models.DateTimeField(auto_now_add=True)
+    origen = models.CharField(max_length=3, choices=Origen.choices)
+    cantidad = models.DecimalField("Cantidad (+ entra, − sale)", max_digits=14, decimal_places=4)
+    costo_unitario = models.DecimalField(max_digits=16, decimal_places=4)
+    costo_total = models.DecimalField(max_digits=16, decimal_places=2)
+    referencia = models.CharField(max_length=60, blank=True, help_text="Ej. OP0003, POS125, FE1021.")
+
+    class Meta:
+        ordering = ["fecha", "id"]
+
+
+class OrdenProduccion(models.Model):
+    """
+    PRODUCCIÓN: materias primas → inventario en proceso (al iniciar) → producto terminado (al terminar,
+    con la cantidad real: la merma sube el costo unitario).
+    ENSAMBLE: componentes ya terminados y empaques → producto para la venta, en un solo paso (ej. combos).
+    """
+
+    class Tipo(models.TextChoices):
+        PRODUCCION = "PRO", "Producción por receta"
+        ENSAMBLE = "ENS", "Ensamble"
+
+    class Estado(models.TextChoices):
+        PLANEADA = "PLA", "Planeada"
+        EN_PROCESO = "PRO", "En proceso"
+        TERMINADA = "TER", "Terminada"
+        ANULADA = "ANU", "Anulada"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="ordenes_produccion")
+    numero = models.CharField(max_length=20, blank=True)
+    tipo = models.CharField(max_length=3, choices=Tipo.choices, default=Tipo.PRODUCCION)
+    receta = models.ForeignKey(Receta, on_delete=models.PROTECT, null=True, blank=True)
+    producto_resultado = models.ForeignKey(ProductoEmpresa, on_delete=models.PROTECT, related_name="+")
+    bodega = models.ForeignKey("empresas.Bodega", on_delete=models.PROTECT, null=True, blank=True)
+    cantidad_planeada = models.DecimalField(max_digits=14, decimal_places=4, help_text="En la unidad del producto resultado.")
+    cantidad_real = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    costo_estandar = models.DecimalField("Costo con la receta estándar", max_digits=16, decimal_places=2, default=0)
+    costo_total = models.DecimalField("Costo real", max_digits=16, decimal_places=2, default=0)
+    costo_unitario = models.DecimalField(max_digits=16, decimal_places=4, default=0)
+    estado = models.CharField(max_length=3, choices=Estado.choices, default=Estado.PLANEADA)
+    iniciada = models.DateTimeField(null=True, blank=True)
+    terminada = models.DateTimeField(null=True, blank=True)
+    creada_por = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    notas = models.CharField(max_length=250, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["-id"]
+        unique_together = [("empresa", "numero")]
+        verbose_name = "orden de producción o ensamble"
+        verbose_name_plural = "órdenes de producción y ensambles"
+
+    def __str__(self):
+        return f"{self.numero} {self.producto_resultado.producto.nombre}"
+
+    @property
+    def merma_pct(self):
+        if not self.cantidad_real or not self.cantidad_planeada:
+            return None
+        return ((1 - self.cantidad_real / self.cantidad_planeada) * 100).quantize(Decimal("0.01"))
+
+
+class ComponenteOrden(models.Model):
+    """
+    La orden nace con la receta estándar (cantidad_estandar). Al ejecutarla se registra lo realmente
+    usado (cantidad), que puede cambiar por el rendimiento de la materia prima; la diferencia queda medida.
+    """
+
+    orden = models.ForeignKey(OrdenProduccion, on_delete=models.CASCADE, related_name="componentes")
+    producto = models.ForeignKey(ProductoEmpresa, on_delete=models.PROTECT, related_name="+")
+    cantidad_estandar = models.DecimalField("Según la receta estándar", max_digits=14, decimal_places=4, default=0)
+    cantidad = models.DecimalField("Realmente usada", max_digits=14, decimal_places=4)
+    costo_estandar = models.DecimalField(max_digits=16, decimal_places=2, default=0)
+    costo = models.DecimalField("Costo real", max_digits=16, decimal_places=2, default=0)
+
+    @property
+    def desviacion_pct(self):
+        if not self.cantidad_estandar:
+            return None
+        return ((self.cantidad / self.cantidad_estandar - 1) * 100).quantize(Decimal("0.01"))
+
+
+class AsientoInventario(models.Model):
+    """Asiento contable de producción y ensambles (va a Contabilidad)."""
+
+    orden = models.ForeignKey(OrdenProduccion, on_delete=models.CASCADE, related_name="asiento")
+    etapa = models.CharField(max_length=20, help_text="inicio, terminación o ensamble")
+    cuenta = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True)
+    descripcion = models.CharField(max_length=200)
+    debito = models.DecimalField(max_digits=16, decimal_places=2, default=0)
+    credito = models.DecimalField(max_digits=16, decimal_places=2, default=0)

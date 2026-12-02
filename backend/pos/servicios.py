@@ -199,20 +199,27 @@ def _enviador():
 
 
 def _consumo(venta):
-    """Descargue teórico: ingredientes de cada receta vendida (con subrecetas) y de las selecciones."""
+    """
+    Descargue por lo vendido: si el plato se produjo por adelantado (tiene producto resultado) sale ese
+    producto terminado; si no, salen los ingredientes de la receta (con sus subrecetas) y los de las selecciones.
+    Cada salida queda en el kárdex al costo promedio.
+    """
+    from inventario.models import MovimientoInventario
+    from inventario.produccion import explotar, salida
+
     totales = defaultdict(lambda: CERO)
 
-    def receta(r, factor):
-        for ing in r.ingredientes.select_related("producto__producto__unidad", "subreceta__rinde_unidad", "unidad"):
-            if ing.producto_id:
-                totales[ing.producto] += convertir(ing.cantidad_bruta, ing.unidad, ing.producto.producto.unidad) * factor
-            elif ing.subreceta.rinde_cantidad:
-                rinde = convertir(ing.subreceta.rinde_cantidad, ing.subreceta.rinde_unidad, ing.unidad)
-                receta(ing.subreceta, factor * ing.cantidad_bruta / rinde)
+    def sumar(productos):
+        for p, c in productos.items():
+            totales[p] += c
 
-    for l in venta.lineas.select_related("item__receta", "item__producto__producto__unidad").prefetch_related("selecciones__opcion"):
-        if l.item.receta_id:
-            receta(l.item.receta, l.cantidad / (l.item.receta.porciones or 1))
+    for l in venta.lineas.select_related("item__receta__producto_resultado", "item__producto__producto__unidad") \
+            .prefetch_related("selecciones__opcion"):
+        r = l.item.receta
+        if r is not None and r.producto_resultado_id:
+            totales[r.producto_resultado] += l.cantidad
+        elif r is not None:
+            sumar(explotar(r, l.cantidad / (r.porciones or 1)))
         else:
             totales[l.item.producto] += l.cantidad
         for s in l.selecciones.all():
@@ -220,9 +227,13 @@ def _consumo(venta):
             if o.producto_id:
                 totales[o.producto] += convertir(o.cantidad, o.unidad, o.producto.producto.unidad) * l.cantidad
             elif o.receta_id and o.receta.rinde_cantidad:
-                receta(o.receta, convertir(o.cantidad, o.unidad, o.receta.rinde_unidad) / o.receta.rinde_cantidad * l.cantidad)
-    return [ConsumoInventario(venta=venta, producto=p, cantidad=c.quantize(Decimal("0.0001")),
-                              costo=_r(c * p.costo_promedio)) for p, c in totales.items()]
+                sumar(explotar(o.receta, convertir(o.cantidad, o.unidad, o.receta.rinde_unidad) / o.receta.rinde_cantidad
+                               * l.cantidad))
+    consumos = []
+    for p, c in totales.items():
+        m = salida(p, c, MovimientoInventario.Origen.VENTA, venta.punto_venta.bodega, venta.numero)
+        consumos.append(ConsumoInventario(venta=venta, producto=p, cantidad=c.quantize(Decimal("0.0001")), costo=m.costo_total))
+    return consumos
 
 
 def _cuenta_impuesto(empresa, tipo, tarifa):

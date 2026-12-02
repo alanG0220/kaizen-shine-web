@@ -4,7 +4,7 @@ from import_export.admin import ImportExportMixin
 from import_export.widgets import ForeignKeyWidget
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import IngredienteReceta, Receta, GrupoInventario, ProductoEmpresa, ProductoMaestro, UnidadMedida
+from .models import AsientoInventario, ComponenteOrden, IngredienteReceta, MovimientoInventario, OrdenProduccion, Receta, GrupoInventario, ProductoEmpresa, ProductoMaestro, UnidadMedida
 
 
 class ProductoRecurso(resources.ModelResource):
@@ -135,3 +135,33 @@ class RecetaAdmin(SimpleHistoryAdmin):
             filas, f"{c.subtotal:,.0f}", f"{c.adicionales:,.0f}", f"{c.cif:,.0f}", f"{c.total:,.0f}",
             f"{c.costo_porcion:,.0f}", f"{c.precio_sugerido:,.0f}", c.costo_pct_sugerido,
             f"${c.precio_carta:,.0f}" if c.precio_carta else "—", c.costo_pct_carta or "—", " · ".join(c.avisos))
+
+
+class ComponenteInline(admin.TabularInline):
+    model = ComponenteOrden
+    extra = 0
+    readonly_fields = ("producto", "cantidad_estandar", "cantidad", "costo_estandar", "costo")
+    can_delete = False
+
+
+class AsientoInventarioInline(admin.TabularInline):
+    model = AsientoInventario
+    extra = 0
+    readonly_fields = ("etapa", "cuenta", "descripcion", "debito", "credito")
+    can_delete = False
+
+
+@admin.register(OrdenProduccion)
+class OrdenProduccionAdmin(SimpleHistoryAdmin):
+    list_display = ("numero", "empresa", "tipo", "producto_resultado", "cantidad_planeada", "cantidad_real",
+                    "costo_estandar", "costo_total", "estado")
+    list_filter = ("empresa", "tipo", "estado")
+    readonly_fields = ("numero", "costo_estandar", "costo_total", "costo_unitario", "iniciada", "terminada")
+    inlines = [ComponenteInline, AsientoInventarioInline]
+
+
+@admin.register(MovimientoInventario)
+class KardexAdmin(admin.ModelAdmin):
+    list_display = ("fecha", "empresa", "producto", "origen", "cantidad", "costo_unitario", "costo_total", "referencia")
+    list_filter = ("empresa", "origen")
+    search_fields = ("producto__producto__nombre", "referencia")

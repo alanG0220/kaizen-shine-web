@@ -8,7 +8,9 @@ from rest_framework.response import Response
 from empresas.models import es_admin_org, es_plataforma
 from empresas.tenancy import ConEmpresaActiva, empresa_activa, rol_en
 
-from .models import GrupoInventario, ProductoEmpresa, catalogo_visible
+from decimal import Decimal
+
+from .models import GrupoInventario, MovimientoInventario, ProductoEmpresa, catalogo_visible
 from .servicios import activar
 
 
@@ -110,3 +112,122 @@ def costeo_receta(request, pk):
         return Response(asdict(costear(r)))
     except ErrorCosteo as err:
         return Response({"error": str(err)}, status=400)
+
+
+# ====================================================================== producción, ensambles y existencias
+def _orden_json(o):
+    return {
+        "id": o.id, "numero": o.numero, "tipo": o.get_tipo_display(), "estado": o.estado,
+        "estado_nombre": o.get_estado_display(), "receta": o.receta.nombre if o.receta_id else None,
+        "producto": f"{o.producto_resultado.producto.codigo} {o.producto_resultado.producto.nombre}",
+        "unidad": o.producto_resultado.producto.unidad.nombre, "cantidad_planeada": o.cantidad_planeada,
+        "cantidad_real": o.cantidad_real, "merma_pct": o.merma_pct, "costo_estandar": o.costo_estandar,
+        "costo_real": o.costo_total, "costo_unitario": o.costo_unitario,
+        "componentes": [{"id": c.id, "producto": c.producto.producto.nombre, "unidad": c.producto.producto.unidad.nombre,
+                         "cantidad_estandar": c.cantidad_estandar, "cantidad": c.cantidad, "desviacion_pct": c.desviacion_pct,
+                         "costo_estandar": c.costo_estandar, "costo": c.costo}
+                        for c in o.componentes.select_related("producto__producto__unidad")],
+        "asiento": [{"etapa": a.etapa, "cuenta": f"{a.cuenta.codigo} {a.cuenta.nombre}" if a.cuenta_id else None,
+                     "descripcion": a.descripcion, "debito": a.debito, "credito": a.credito}
+                    for a in o.asiento.select_related("cuenta")],
+    }
+
+
+def _puede_operar(request, e):
+    return rol_en(request, e) in ("ADM", "CON", "AUX")
+
+
+@api_view(["GET", "POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
+def ordenes_produccion(request):
+    """GET: órdenes de la empresa. POST {receta, cantidad, notas}: nueva orden con la receta estándar."""
+    from .models import OrdenProduccion, Receta
+    from .produccion import ErrorProduccion, planear
+
+    e = empresa_activa(request)
+    if request.method == "GET":
+        qs = OrdenProduccion.objects.filter(empresa=e).select_related("receta", "producto_resultado__producto__unidad")
+        if request.query_params.get("estado"):
+            qs = qs.filter(estado=request.query_params["estado"])
+        return Response([_orden_json(o) for o in qs[:200]])
+    if not _puede_operar(request, e):
+        return Response({"error": "No tiene permiso para producir"}, status=403)
+    receta = Receta.objects.filter(empresa=e, pk=request.data.get("receta")).first()
+    if receta is None:
+        return Response({"error": "Receta no encontrada"}, status=404)
+    try:
+        o = planear(receta, request.data.get("cantidad"), request.user, notas=request.data.get("notas", ""))
+    except (ErrorProduccion, TypeError, ArithmeticError) as err:
+        return Response({"error": str(err) or "Cantidad no válida"}, status=400)
+    return Response(_orden_json(o), status=201)
+
+
+@api_view(["POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
+def ejecutar_orden(request, pk, paso):
+    """
+    paso = iniciar: {ajustes: {componente_id: cantidad usada}, adicionales: [{producto, cantidad}]}
+    paso = terminar: {cantidad_real}
+    """
+    from .models import OrdenProduccion
+    from .produccion import ErrorProduccion, iniciar, terminar
+
+    e = empresa_activa(request)
+    if not _puede_operar(request, e):
+        return Response({"error": "No tiene permiso para producir"}, status=403)
+    o = OrdenProduccion.objects.filter(empresa=e, pk=pk).first()
+    if o is None:
+        return Response({"error": "Orden no encontrada"}, status=404)
+    try:
+        if paso == "iniciar":
+            productos = {p.id: p for p in ProductoEmpresa.objects.filter(empresa=e)}
+            adicionales = [(productos[int(a["producto"])], a["cantidad"]) for a in request.data.get("adicionales", [])
+                           if int(a["producto"]) in productos]
+            r = iniciar(o, request.data.get("ajustes", {}), adicionales)
+        elif paso == "terminar":
+            r = terminar(o, request.data.get("cantidad_real"))
+        else:
+            return Response({"error": "Paso no válido"}, status=404)
+    except (ErrorProduccion, KeyError, TypeError, ValueError, ArithmeticError) as err:
+        return Response({"error": str(err) or "Datos no válidos"}, status=400)
+    o.refresh_from_db()
+    return Response({**_orden_json(o), "avisos": r.avisos})
+
+
+@api_view(["POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
+def ensamble(request):
+    """{producto, cantidad, componentes: [{producto, cantidad por unidad}]}"""
+    from .produccion import ErrorProduccion, ensamblar
+
+    e = empresa_activa(request)
+    if not _puede_operar(request, e):
+        return Response({"error": "No tiene permiso para ensamblar"}, status=403)
+    productos = {p.id: p for p in ProductoEmpresa.objects.filter(empresa=e).select_related("producto")}
+    try:
+        resultado = productos[int(request.data.get("producto"))]
+        componentes = [(productos[int(c["producto"])], c["cantidad"]) for c in request.data.get("componentes", [])]
+        r = ensamblar(resultado, request.data.get("cantidad"), componentes, request.user, notas=request.data.get("notas", ""))
+    except KeyError:
+        return Response({"error": "Producto no encontrado en esta empresa"}, status=404)
+    except (ErrorProduccion, TypeError, ValueError, ArithmeticError) as err:
+        return Response({"error": str(err) or "Datos no válidos"}, status=400)
+    return Response({**_orden_json(r.orden), "avisos": r.avisos}, status=201)
+
+
+@api_view(["GET"])
+@permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
+def existencias(request):
+    """Existencias y valor por producto, con su clase (materia prima, en proceso, terminado…)."""
+    from django.db.models import Sum
+
+    e = empresa_activa(request)
+    saldos = {r["producto"]: r["t"] for r in
+              MovimientoInventario.objects.filter(empresa=e).values("producto").annotate(t=Sum("cantidad"))}
+    salida = []
+    for p in ProductoEmpresa.objects.filter(empresa=e, pk__in=saldos).select_related("producto__unidad"):
+        cantidad = saldos[p.id]
+        salida.append({"id": p.id, "codigo": p.producto.codigo, "nombre": p.producto.nombre, "clase": p.get_clase_display(),
+                       "unidad": p.producto.unidad.nombre, "existencia": cantidad, "costo_promedio": p.costo_promedio,
+                       "valor": (cantidad * p.costo_promedio).quantize(Decimal("1")), "negativa": cantidad < 0})
+    return Response(sorted(salida, key=lambda x: x["codigo"]))
