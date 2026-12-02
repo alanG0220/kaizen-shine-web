@@ -68,3 +68,7 @@ nav { display: flex; gap: 4px; }
 header small { color: var(--suave); }
 .empresa-fija { padding: 8px 12px; background: #eef2f6; border-radius: 6px; font-weight: 500; }
 .sinc { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 12px; align-items: end; margin-bottom: 12px; } .sinc label { margin: 0; }
+
+header .logo { height: 40px; width: auto; }
+.login-logo { background: #1a1414; border-radius: 8px; padding: 16px; margin: -4px -4px 18px; text-align: center; }
+.login-logo img { height: 72px; width: auto; }

@@ -9,9 +9,9 @@ import { APP_URL, whatsappLink } from "../config";
 function Titulo({ etiqueta, titulo, texto, oscuro = false }: { etiqueta: string; titulo: string; texto?: string; oscuro?: boolean }) {
   return (
     <div className="mx-auto max-w-3xl text-center">
-      <p className="etiqueta">{etiqueta}</p>
+      <p className={`etiqueta ${oscuro ? "!text-azul-brillo" : ""}`}>{etiqueta}</p>
       <h2 className={`mt-3 text-3xl font-bold md:text-5xl ${oscuro ? "text-hueso" : ""}`}>{titulo}</h2>
-      {texto && <p className={`mt-4 md:text-lg ${oscuro ? "text-hueso/70" : "text-gris"}`}>{texto}</p>}
+      {texto && <p className={`mt-4 md:text-lg ${oscuro ? "text-hueso/80" : "text-gris"}`}>{texto}</p>}
     </div>
   );
 }
@@ -21,6 +21,7 @@ export function Portada() {
     <section id="inicio" className="relative overflow-hidden bg-tinta text-hueso">
       <img src={fondo} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover opacity-50" fetchPriority="high" />
       <div className="absolute inset-0 bg-gradient-to-r from-tinta via-tinta/90 to-tinta/30" aria-hidden="true" />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_left,rgba(36,108,180,0.35),transparent_60%)]" aria-hidden="true" />
       <div className="contenedor relative py-24 md:py-36">
         <div className="max-w-3xl">
           <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-carmesi/40 bg-carmesi/10 px-4 py-1.5 text-xs font-medium uppercase tracking-wider text-hueso/90">
@@ -57,7 +58,7 @@ export function Cifras() {
       <div className="contenedor grid grid-cols-2 gap-8 py-12 md:grid-cols-4">
         {items.map((s) => (
           <div key={s.texto} className="text-center">
-            <div className="font-display text-4xl font-bold text-carmesi md:text-5xl">{s.valor}</div>
+            <div className="metal-texto font-display text-4xl font-bold md:text-5xl">{s.valor}</div>
             <div className="mt-1 text-xs uppercase tracking-wider text-gris md:text-sm">{s.texto}</div>
           </div>
         ))}
@@ -92,7 +93,7 @@ export function Nosotros() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {bloques.map((b) => (
             <div key={b.t} className="rounded-xl border border-linea bg-white p-6">
-              <h3 className="text-xl font-bold text-carmesi">{b.t}</h3>
+              <h3 className="text-xl font-bold text-azul">{b.t}</h3>
               <p className="mt-2 text-sm text-gris">{b.d}</p>
             </div>
           ))}
@@ -120,8 +121,8 @@ export function Servicios() {
         <Titulo etiqueta="Servicios" titulo="Soluciones financieras integrales" texto="Todo lo que su empresa necesita para tener la contabilidad, los impuestos y los costos bajo control." />
         <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           {SERVICIOS.map((s) => (
-            <article key={s.t} className="group rounded-xl border border-linea bg-white p-6 transition hover:-translate-y-0.5 hover:border-carmesi/40 hover:shadow-lg hover:shadow-black/5">
-              <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-lg bg-carmesi/10 text-carmesi transition group-hover:bg-carmesi group-hover:text-white">
+            <article key={s.t} className="group rounded-xl border border-linea bg-white p-6 transition hover:-translate-y-0.5 hover:border-azul/40 hover:shadow-lg hover:shadow-black/5">
+              <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-lg bg-azul/10 text-azul transition group-hover:bg-azul group-hover:text-white">
                 <s.i className="h-5 w-5" />
               </div>
               <h3 className="text-lg font-bold">{s.t}</h3>
@@ -145,17 +146,18 @@ const FUNCIONES = [
 
 export function Plataforma() {
   return (
-    <section id="plataforma" className="relative overflow-hidden bg-tinta py-20 text-hueso md:py-28">
-      <img src={fondo} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover opacity-15" loading="lazy" />
+    <section id="plataforma" className="relative overflow-hidden bg-azul-profundo py-20 text-hueso md:py-28">
+      <div className="metal absolute inset-0 opacity-35" aria-hidden="true" />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(180,228,252,0.25),transparent_55%)]" aria-hidden="true" />
       <div className="contenedor relative">
         <Titulo oscuro etiqueta="Plataforma Kaizen" titulo="Tecnología propia al servicio de su contabilidad"
           texto="Nuestro equipo trabaja con una plataforma desarrollada por Kaizen. Usted recibe su información más rápido y con menos errores." />
         <div className="mt-14 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           {FUNCIONES.map((f) => (
-            <article key={f.t} className="rounded-xl border border-tinta-3 bg-tinta-2/80 p-6 backdrop-blur">
-              <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-lg bg-carmesi text-white"><f.i className="h-5 w-5" /></div>
+            <article key={f.t} className="rounded-xl border border-white/15 bg-white/8 p-6 backdrop-blur">
+              <div className="metal mb-4 inline-flex h-11 w-11 items-center justify-center rounded-lg text-white shadow-md shadow-black/20"><f.i className="h-5 w-5" /></div>
               <h3 className="text-xl font-bold">{f.t}</h3>
-              <p className="mt-2 text-sm text-hueso/70">{f.d}</p>
+              <p className="mt-2 text-sm text-hueso/80">{f.d}</p>
             </article>
           ))}
         </div>
@@ -179,7 +181,7 @@ export function Sectores() {
         <div className="mt-14 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
           {s.map((x) => (
             <div key={x.t} className="flex flex-col items-center gap-3 rounded-xl border border-linea bg-white p-6 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-carmesi/10 text-carmesi"><x.i className="h-7 w-7" /></div>
+              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-azul/10 text-azul"><x.i className="h-7 w-7" /></div>
               <div className="text-sm font-semibold">{x.t}</div>
             </div>
           ))}
@@ -205,7 +207,7 @@ export function PorQue() {
         <div className="mt-14 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           {r.map((x) => (
             <div key={x.t} className="flex gap-4 rounded-xl border border-linea bg-white p-6">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-tinta text-carmesi"><x.i className="h-5 w-5" /></div>
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-tinta text-azul-claro"><x.i className="h-5 w-5" /></div>
               <div><h3 className="text-lg font-bold">{x.t}</h3><p className="mt-1 text-sm text-gris">{x.d}</p></div>
             </div>
           ))}

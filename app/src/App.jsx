@@ -31,7 +31,8 @@ function Login({ alEntrar }) {
   return (
     <main className="login">
       <form onSubmit={enviar} className="tarjeta">
-        <h1>Kaizen Causación</h1>
+        <div className="login-logo"><img src="/logo-kaizen-claro.png" alt="Kaizen GB" width="480" height="343" /></div>
+        <h1>Plataforma Kaizen</h1>
         <p className="sub">Ingresa con tu usuario de Kaizen</p>
         <label>
           Usuario
@@ -201,7 +202,7 @@ export default function App() {
   return (
     <>
       <header>
-        <b>Kaizen Causación</b>
+        <img src="/logo-kaizen-claro.png" alt="Kaizen" className="logo" width="480" height="343" />
         {yo.organizacion && <small>{yo.organizacion}</small>}
         {yo.selector ? (
           <select value={empresaId} onChange={(e) => setEmpresaId(e.target.value)}>

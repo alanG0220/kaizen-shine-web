@@ -29,7 +29,7 @@ export function Contacto() {
   }
 
   const textoWhatsApp = `Hola Kaizen GB, soy ${f.nombre || "…"}${f.empresa ? ` de ${f.empresa}` : ""}. ${f.mensaje}`;
-  const campo = "mt-1 w-full rounded-md border border-linea bg-white px-3 py-2.5 text-sm focus:border-carmesi focus:outline-none";
+  const campo = "mt-1 w-full rounded-md border border-linea bg-white px-3 py-2.5 text-sm focus:border-azul focus:outline-none";
 
   return (
     <section id="contacto" className="py-20 md:py-28">
@@ -48,8 +48,8 @@ export function Contacto() {
               { i: MapPin, t: "Oficina", v: EMPRESA.direccion, h: EMPRESA.mapa },
             ].map((c) => (
               <a key={c.t} href={c.h} target={c.h.startsWith("http") ? "_blank" : undefined} rel="noopener noreferrer"
-                className="flex items-start gap-4 rounded-xl border border-linea bg-white p-5 transition hover:border-carmesi">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-carmesi/10 text-carmesi"><c.i className="h-5 w-5" /></div>
+                className="flex items-start gap-4 rounded-xl border border-linea bg-white p-5 transition hover:border-azul">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-azul/10 text-azul"><c.i className="h-5 w-5" /></div>
                 <div><div className="text-xs uppercase tracking-wider text-gris">{c.t}</div><div className="mt-0.5 font-semibold break-all">{c.v}</div></div>
               </a>
             ))}

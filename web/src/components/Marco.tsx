@@ -2,26 +2,16 @@ import { useEffect, useState } from "react";
 import { LogIn, Mail, MapPin, Menu, Phone, X } from "lucide-react";
 import { APP_URL, EMPRESA, whatsappLink } from "../config";
 
-/**
- * Logo provisional en texto. Cuando esté el archivo del logo, guardarlo en
- * web/public/logo-kaizen.svg (o .png) y poner USAR_IMAGEN = true.
- */
-const USAR_IMAGEN = false;
-
-export function Logo({ claro = true }: { claro?: boolean }) {
-  if (USAR_IMAGEN) {
-    return <img src="/logo-kaizen.svg" alt="Kaizen GB S.A.S." className="h-11 w-auto" width={180} height={44} />;
-  }
+/** Logo oficial de Kaizen. `claro` = trazos claros para fondos oscuros (encabezado y pie). */
+export function Logo({ claro = true, className = "h-14 md:h-[68px]" }: { claro?: boolean; className?: string }) {
   return (
-    <span className="flex items-center gap-2.5" aria-label="Kaizen GB S.A.S.">
-      <svg viewBox="0 0 32 32" className="h-8 w-8" aria-hidden="true">
-        <rect x="6" y="6" width="20" height="20" transform="rotate(45 16 16)" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-carmesi" />
-        <rect x="11" y="11" width="10" height="10" transform="rotate(45 16 16)" className="fill-carmesi" />
-      </svg>
-      <span className={`font-display text-xl font-bold tracking-tight ${claro ? "text-hueso" : "text-tinta"}`}>
-        Kaizen <span className="text-carmesi">GB</span>
-      </span>
-    </span>
+    <img
+      src={claro ? "/logo-kaizen-claro.png" : "/logo-kaizen-oscuro.png"}
+      alt="Kaizen GB S.A.S."
+      className={`w-auto ${className}`}
+      width={480}
+      height={343}
+    />
   );
 }
 
@@ -45,7 +35,7 @@ export function Encabezado() {
 
   return (
     <header className={`sticky top-0 z-40 border-b transition-colors ${desplazado ? "border-tinta-3 bg-tinta/95 backdrop-blur" : "border-transparent bg-tinta"}`}>
-      <div className="contenedor flex h-16 items-center justify-between md:h-20">
+      <div className="contenedor flex h-[72px] items-center justify-between md:h-[88px]">
         <a href="/" className="shrink-0"><Logo /></a>
         <nav className="hidden items-center gap-7 lg:flex" aria-label="Principal">
           {ENLACES.map((l) => (
@@ -62,6 +52,7 @@ export function Encabezado() {
           {abierto ? <X /> : <Menu />}
         </button>
       </div>
+      <div className="metal-linea h-px w-full opacity-70" aria-hidden="true" />
       {abierto && (
         <nav className="border-t border-tinta-3 bg-tinta px-5 pb-5 lg:hidden" aria-label="Menú móvil">
           {ENLACES.map((l) => (
@@ -104,9 +95,10 @@ export function Redes({ className = "" }: { className?: string }) {
 export function Pie() {
   return (
     <footer className="bg-tinta text-hueso">
+      <div className="metal-linea h-px w-full opacity-70" aria-hidden="true" />
       <div className="contenedor grid gap-10 py-14 md:grid-cols-4">
         <div className="md:col-span-2">
-          <Logo />
+          <Logo className="h-24" />
           <p className="mt-4 max-w-sm text-sm text-hueso/65">
             Firma de consultoría contable y financiera con más de 20 años impulsando la eficiencia de las empresas en Colombia.
           </p>
@@ -123,9 +115,9 @@ export function Pie() {
         <div>
           <h2 className="mb-4 font-sans text-sm font-semibold uppercase tracking-wider text-hueso/50">Contacto</h2>
           <ul className="space-y-3 text-sm text-hueso/75">
-            <li className="flex gap-2"><Phone className="mt-0.5 h-4 w-4 shrink-0 text-carmesi" /><a href={`tel:${EMPRESA.telefonoLink}`} className="hover:text-hueso">{EMPRESA.telefono}</a></li>
-            <li className="flex gap-2"><Mail className="mt-0.5 h-4 w-4 shrink-0 text-carmesi" /><a href={`mailto:${EMPRESA.correo}`} className="break-all hover:text-hueso">{EMPRESA.correo}</a></li>
-            <li className="flex gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-carmesi" />{EMPRESA.direccion}</li>
+            <li className="flex gap-2"><Phone className="mt-0.5 h-4 w-4 shrink-0 text-azul-claro" /><a href={`tel:${EMPRESA.telefonoLink}`} className="hover:text-hueso">{EMPRESA.telefono}</a></li>
+            <li className="flex gap-2"><Mail className="mt-0.5 h-4 w-4 shrink-0 text-azul-claro" /><a href={`mailto:${EMPRESA.correo}`} className="break-all hover:text-hueso">{EMPRESA.correo}</a></li>
+            <li className="flex gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-azul-claro" />{EMPRESA.direccion}</li>
           </ul>
         </div>
       </div>
