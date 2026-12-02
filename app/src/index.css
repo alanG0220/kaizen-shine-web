@@ -75,3 +75,15 @@ header small { color: var(--suave); }
 .modulo span { font-size: 13px; color: var(--suave); }
 .modulo.activo { opacity: 1; border-color: #246cb4; background: #f3f8fd; }
 .modulo.activo span { color: #246cb4; font-weight: 600; }
+
+/* Bandeja de revisión */
+.acciones { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.aviso-ok { color: #067647; font-size: 14px; }
+.asiento { display: grid; gap: 10px; }
+.asiento .lineas { color: var(--suave); }
+.origen { margin: 0; }
+.movimientos { background: #fff; }
+.movimientos select { max-width: 320px; }
+.movimientos .total td { font-weight: 600; border-top: 2px solid var(--borde); }
+.sin-cuenta td { background: #fffaeb; }
+.avisos { margin: 0; padding-left: 18px; color: #b54708; }

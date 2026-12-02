@@ -58,6 +58,8 @@ export async function api(ruta, opciones = {}, reintento = true) {
   const r = await fetch(`${API}${ruta}`, {
     ...opciones,
     headers: {
+      // Un cuerpo en texto es JSON; los archivos (FormData) llevan su propio tipo.
+      ...(typeof opciones.body === "string" ? { "Content-Type": "application/json" } : {}),
       ...(opciones.headers || {}),
       Authorization: `Bearer ${tokens?.access}`,
       ...(empresaActiva && !opciones.sinEmpresa ? { "X-Empresa": empresaActiva } : {}),
@@ -67,9 +69,17 @@ export async function api(ruta, opciones = {}, reintento = true) {
     await refrescar();
     return api(ruta, opciones, false);
   }
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Error ${r.status}`);
+  if (!r.ok) throw new Error(mensajeDeError(await r.json().catch(() => ({})), r.status));
   return r.json();
 }
 
 export const enviar = (ruta, datos) =>
   api(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
+
+/** Texto legible del error que devuelve el backend ({error}, {detail} o errores por campo). */
+function mensajeDeError(cuerpo, estado) {
+  if (cuerpo.error) return cuerpo.error;
+  if (cuerpo.detail) return cuerpo.detail;
+  const campos = Object.values(cuerpo).flat().filter((v) => typeof v === "string");
+  return campos.length ? campos.join(" ") : `No se pudo completar (error ${estado}).`;
+}
