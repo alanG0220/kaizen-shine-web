@@ -1,0 +1,43 @@
+from django.contrib import admin
+from django.http import JsonResponse
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
+from rest_framework_simplejwt.views import TokenRefreshView
+
+from actividad import api as actividad
+from empresas import api as empresas_api
+from facturacion_electronica.radian import lote_radian
+from inventario import api as inventario_api
+from publico.api import contacto
+
+from documentos import api
+
+admin.site.site_header = "Kaizen Causación — Administración"
+admin.site.site_title = "Kaizen Causación"
+# El panel de administración es solo para los operadores de la plataforma (Kaizen).
+admin.site.has_permission = lambda request: request.user.is_active and request.user.is_superuser
+
+router = DefaultRouter()
+router.register("documentos", api.DocumentoViewSet, basename="documento")
+router.register("terceros", api.TerceroViewSet, basename="tercero")
+
+urlpatterns = [
+    path("admin/", admin.site.urls),
+    path("api/publico/contacto/", contacto),
+    path("api/auth/login/", actividad.EntrarView.as_view()),
+    path("api/auth/salir/", actividad.salir),
+    path("api/actividad/latido/", actividad.latido),
+    path("api/actividad/evento/", actividad.evento),
+    path("api/actividad/productividad/", actividad.reporte_productividad),
+    path("api/auth/refresh/", TokenRefreshView.as_view()),
+    path("api/yo/", api.yo),
+    path("api/documentos/cargar/", api.cargar),
+    path("api/dian/sincronizar/", api.sincronizar_dian),
+    path("api/radian/lote/", lote_radian),
+    path("api/parametrizacion/origenes/", empresas_api.origenes),
+    path("api/parametrizacion/copiar/", empresas_api.copiar_parametrizacion),
+    path("api/inventario/catalogo/", inventario_api.catalogo),
+    path("api/inventario/activar/", inventario_api.activar_productos),
+    path("api/", include(router.urls)),
+    path("salud/", lambda r: JsonResponse({"ok": True})),
+]

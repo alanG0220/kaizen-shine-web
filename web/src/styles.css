@@ -1,0 +1,36 @@
+@import "tailwindcss";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+@import "@fontsource/playfair-display/600.css";
+@import "@fontsource/playfair-display/700.css";
+
+/* Paleta Kaizen: negro profundo, hueso y rojo carmesí (del logo) */
+@theme {
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --color-tinta: oklch(0.14 0.01 20);
+  --color-tinta-2: oklch(0.19 0.012 20);
+  --color-tinta-3: oklch(0.25 0.012 20);
+  --color-hueso: oklch(0.97 0.005 80);
+  --color-hueso-2: oklch(0.94 0.008 80);
+  --color-carmesi: oklch(0.55 0.22 25);
+  --color-carmesi-oscuro: oklch(0.45 0.19 25);
+  --color-gris: oklch(0.47 0.01 20);
+  --color-linea: oklch(0.9 0.006 80);
+}
+
+@layer base {
+  html { scroll-behavior: smooth; scroll-padding-top: 5rem; }
+  body { @apply bg-hueso text-tinta font-sans antialiased; }
+  h1, h2, h3 { @apply font-display; letter-spacing: -0.02em; }
+  :focus-visible { outline: 2px solid var(--color-carmesi); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } }
+}
+
+@utility contenedor { @apply mx-auto w-full max-w-7xl px-5 md:px-8; }
+@utility etiqueta { @apply text-xs font-semibold uppercase tracking-[0.2em] text-carmesi; }
+@utility boton { @apply inline-flex items-center justify-center gap-2 rounded-md px-6 py-3 font-semibold transition; }
+@utility boton-primario { @apply boton bg-carmesi text-white hover:bg-carmesi-oscuro; }
+@utility boton-borde { @apply boton border border-hueso/30 text-hueso hover:bg-hueso hover:text-tinta; }
