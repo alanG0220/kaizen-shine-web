@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "actividad",
     "inventario",
     "publico",
+    "tributario",
 ]
 
 MIDDLEWARE = [

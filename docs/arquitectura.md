@@ -175,3 +175,19 @@ orden obligatorio, sin repetir, reclamo y aceptación excluyentes. Solo contador
 El envío firmado lo hace el software de facturación de la empresa (Kaizen como PT o un PT contratado):
 **pendiente Mateo** implementar el `Enviador` real; si falla queda Rechazado y se puede reintentar.
 API: `POST /api/radian/lote/` con `documentos` y `ciclo_completo` o `tipos`.
+
+
+## Tablas de tarifas tributarias (app `tributario`)
+
+Las tarifas no van por año sino por **vigencia** (desde/hasta) con la **norma** que las soporta, porque cambian a mitad de año
+(en 2026: Decreto 0572, su suspensión el 8 de mayo y su restablecimiento el 1 de julio; ICA de Bogotá con el Acuerdo 1084).
+- `TablaTarifas` nacional: UVT, ReteIVA y conceptos de retención (base mínima en UVT, tarifa declarante y no declarante).
+- `TablaTarifas` municipal: tarifas ICA por actividad (CIIU o código municipal), tarifas residuales y bases mínimas de ReteICA.
+- Estados: **Borrador** (no se usa) y **Validada** (en uso, con quién y cuándo la validó). No se pueden cruzar dos validadas.
+- **Nueva versión**: copia una tabla completa como borrador para el siguiente cambio; al validarla, la anterior se cierra sola el día antes.
+- Cada factura se calcula con la tabla vigente en **su** fecha.
+- `calcular_retenciones()` devuelve cada retención con base, tarifa, valor, norma y el **motivo** (por qué aplica o no):
+  agente de retención, autorretenedor (O-15), régimen simple (O-47), gran contribuyente (O-13, sin ReteIVA), base mínima,
+  declarante o no, agente de ReteICA en el municipio y tarifa por actividad o residual.
+- Carga inicial 2026 en **borrador** (UVT $52.374; Decreto 0572 y su suspensión; ICA Bogotá restaurantes 13,8 por mil).
+  Carlos debe verificarla contra la norma y validarla en el administrador antes del piloto.

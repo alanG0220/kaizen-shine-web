@@ -14,6 +14,10 @@ class Tercero(models.Model):
     responsabilidades = models.CharField(max_length=100, blank=True)
     ciiu = models.CharField("CIIU", max_length=10, blank=True)
     municipio = models.CharField("Municipio (código DANE)", max_length=10, blank=True)
+    declarante = models.BooleanField(
+        "Declarante de renta", null=True, blank=True,
+        help_text="Define la tarifa de retención. Vacío = se asume declarante y se avisa al contador.",
+    )
     history = HistoricalRecords()
 
     class Meta:
