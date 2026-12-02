@@ -102,3 +102,62 @@ class SincronizacionDIAN(models.Model):
 
     def __str__(self):
         return f"{self.empresa} {self.desde}→{self.hasta} {self.get_estado_display()}"
+
+
+class Causacion(models.Model):
+    """
+    Propuesta de asiento contable de un documento. Cada vez que se vuelve a causar
+    se crea una versión nueva; la vigente es la de mayor versión.
+    """
+
+    class Origen(models.TextChoices):
+        REGLA_AUTOMATICA = "regla_automatica", "Proveedor aprendido (automática)"
+        REGLA = "regla", "Regla del proveedor"
+        ITEM = "item", "Productos conocidos"
+        IA = "ia", "Propuesta de la IA"
+        MANUAL = "manual", "Contador"
+        NINGUNA = "ninguna", "Sin historial"
+
+    documento = models.ForeignKey(Documento, on_delete=models.CASCADE, related_name="causaciones")
+    version = models.PositiveIntegerField(default=1)
+    origen = models.CharField(max_length=20, choices=Origen.choices, default=Origen.NINGUNA)
+    confianza = models.DecimalField(max_digits=4, decimal_places=2, default=0)
+    motivo = models.CharField(max_length=300, blank=True)
+    concepto_retencion = models.CharField(max_length=60, blank=True)
+    avisos = models.TextField(blank=True, help_text="Uno por línea.")
+    completa = models.BooleanField(default=False, help_text="Todas las líneas tienen cuenta y el asiento cuadra.")
+    creada = models.DateTimeField(auto_now_add=True)
+    creada_por = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        unique_together = [("documento", "version")]
+        ordering = ["documento", "-version"]
+
+    def __str__(self):
+        return f"{self.documento} v{self.version}"
+
+
+class MovimientoContable(models.Model):
+    class Clase(models.TextChoices):
+        GASTO = "GAS", "Costo, gasto o inventario"
+        IVA = "IVA", "IVA descontable"
+        RETENCION = "RET", "Retención"
+        PAGAR = "CXP", "Cuenta por pagar"
+
+    causacion = models.ForeignKey(Causacion, on_delete=models.CASCADE, related_name="movimientos")
+    orden = models.PositiveSmallIntegerField(default=0)
+    clase = models.CharField(max_length=3, choices=Clase.choices)
+    cuenta = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True)
+    tercero = models.ForeignKey("terceros.Tercero", on_delete=models.PROTECT, null=True, blank=True)
+    centro_costo = models.CharField(max_length=20, blank=True)
+    descripcion = models.CharField(max_length=300, blank=True)
+    linea = models.ForeignKey(LineaDocumento, on_delete=models.SET_NULL, null=True, blank=True)
+    debito = models.DecimalField(max_digits=16, decimal_places=2, default=0)
+    credito = models.DecimalField(max_digits=16, decimal_places=2, default=0)
+    motivo = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["causacion", "orden"]
+
+    def __str__(self):
+        return f"{self.cuenta or 'SIN CUENTA'} D{self.debito} C{self.credito}"
