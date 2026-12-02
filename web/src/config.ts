@@ -6,7 +6,7 @@
  */
 export const EMPRESA = {
   nombre: "Kaizen GB S.A.S.",
-  nit: "", // PENDIENTE: NIT de Kaizen GB S.A.S. para la política de datos
+  nit: "901.382.749-4",
   telefono: "+57 318 274 4629",
   telefonoLink: "+573182744629",
   whatsapp: "573182744629",

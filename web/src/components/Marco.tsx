@@ -123,7 +123,7 @@ export function Pie() {
       </div>
       <div className="border-t border-tinta-3">
         <div className="contenedor flex flex-col gap-2 py-6 text-xs text-hueso/45 md:flex-row md:justify-between">
-          <span>© {new Date().getFullYear()} {EMPRESA.nombre} Todos los derechos reservados.</span>
+          <span>© {new Date().getFullYear()} {EMPRESA.nombre} · NIT {EMPRESA.nit} · Todos los derechos reservados.</span>
           <a href="/privacidad" className="hover:text-hueso">Tratamiento de datos personales (Ley 1581 de 2012)</a>
         </div>
       </div>
