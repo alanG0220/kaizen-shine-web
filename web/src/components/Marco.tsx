@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { LogIn, Mail, MapPin, Menu, Phone, X } from "lucide-react";
 import { APP_URL, EMPRESA, whatsappLink } from "../config";
 
@@ -77,19 +77,31 @@ export function Encabezado() {
   );
 }
 
-function Red({ href, label, children }: { href: string; label: string; children: ReactNode }) {
-  if (!href) return null;
+// Íconos oficiales simplificados de cada red (SVG propio, sin depender de librerías externas)
+const ICONOS: Record<string, { label: string; d: string }> = {
+  instagram: { label: "Instagram", d: "M12 2.2c3.2 0 3.6 0 4.8.1 1.2.1 1.8.2 2.2.4.6.2 1 .5 1.4.9.4.4.7.8.9 1.4.2.4.4 1 .4 2.2.1 1.3.1 1.6.1 4.8s0 3.6-.1 4.8c-.1 1.2-.2 1.8-.4 2.2-.2.6-.5 1-.9 1.4-.4.4-.8.7-1.4.9-.4.2-1 .4-2.2.4-1.3.1-1.6.1-4.8.1s-3.6 0-4.8-.1c-1.2-.1-1.8-.2-2.2-.4-.6-.2-1-.5-1.4-.9-.4-.4-.7-.8-.9-1.4-.2-.4-.4-1-.4-2.2C2.2 15.6 2.2 15.2 2.2 12s0-3.6.1-4.8c.1-1.2.2-1.8.4-2.2.2-.6.5-1 .9-1.4.4-.4.8-.7 1.4-.9.4-.2 1-.4 2.2-.4C8.4 2.2 8.8 2.2 12 2.2zm0 4.7a5.1 5.1 0 100 10.2 5.1 5.1 0 000-10.2zm0 8.4a3.3 3.3 0 110-6.6 3.3 3.3 0 010 6.6zm5.3-9.8a1.2 1.2 0 100 2.4 1.2 1.2 0 000-2.4z" },
+  facebook: { label: "Facebook", d: "M22 12a10 10 0 10-11.6 9.9v-7H7.9V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.5h-1.3c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.3v7A10 10 0 0022 12z" },
+  linkedin: { label: "LinkedIn", d: "M20.4 20.5h-3.6v-5.6c0-1.3 0-3-1.8-3s-2.1 1.4-2.1 2.9v5.7H9.3V9h3.4v1.6h.1c.5-.9 1.6-1.8 3.4-1.8 3.6 0 4.3 2.4 4.3 5.5v6.2zM5.3 7.4a2.1 2.1 0 110-4.2 2.1 2.1 0 010 4.2zm1.8 13.1H3.5V9h3.6v11.5zM22.2 0H1.8C.8 0 0 .8 0 1.7v20.6c0 .9.8 1.7 1.8 1.7h20.4c1 0 1.8-.8 1.8-1.7V1.7C24 .8 23.2 0 22.2 0z" },
+  tiktok: { label: "TikTok", d: "M19.6 6.7a4.8 4.8 0 01-3.8-4.2V2h-3.4v13.7a2.9 2.9 0 01-5.2 1.7 2.9 2.9 0 013.2-4.5V9.4a6.3 6.3 0 00-5.4 10.7 6.3 6.3 0 0010.8-4.4V8.7a8.2 8.2 0 004.8 1.5V6.8a4.8 4.8 0 01-1-.1z" },
+  youtube: { label: "YouTube", d: "M23.5 6.2a3 3 0 00-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 00.5 6.2 31.4 31.4 0 000 12a31.4 31.4 0 00.5 5.8 3 3 0 002.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 002.1-2.1A31.4 31.4 0 0024 12a31.4 31.4 0 00-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z" },
+};
+
+export function Redes({ className = "" }: { className?: string }) {
+  const activas = Object.entries(EMPRESA.redes).filter(([red, url]) => url && ICONOS[red]);
+  if (!activas.length) return null;
   return (
-    <a href={href} aria-label={label} target="_blank" rel="noopener noreferrer"
-      className="flex h-10 w-10 items-center justify-center rounded-full border border-tinta-3 text-hueso/80 transition hover:border-carmesi hover:bg-carmesi hover:text-white">
-      {children}
-    </a>
+    <div className={`flex gap-3 ${className}`}>
+      {activas.map(([red, url]) => (
+        <a key={red} href={url} aria-label={`Kaizen GB en ${ICONOS[red].label}`} target="_blank" rel="noopener noreferrer"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-tinta-3 text-hueso/80 transition hover:border-carmesi hover:bg-carmesi hover:text-white">
+          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true"><path d={ICONOS[red].d} /></svg>
+        </a>
+      ))}
+    </div>
   );
 }
 
 export function Pie() {
-  const { redes } = EMPRESA;
-  const hayRedes = redes.facebook || redes.instagram || redes.linkedin;
   return (
     <footer className="bg-tinta text-hueso">
       <div className="contenedor grid gap-10 py-14 md:grid-cols-4">
@@ -98,13 +110,7 @@ export function Pie() {
           <p className="mt-4 max-w-sm text-sm text-hueso/65">
             Firma de consultoría contable y financiera con más de 20 años impulsando la eficiencia de las empresas en Colombia.
           </p>
-          {hayRedes && (
-            <div className="mt-5 flex gap-3">
-              <Red href={redes.facebook} label="Facebook">f</Red>
-              <Red href={redes.instagram} label="Instagram">ig</Red>
-              <Red href={redes.linkedin} label="LinkedIn">in</Red>
-            </div>
-          )}
+          <Redes className="mt-5" />
         </div>
         <div>
           <h2 className="mb-4 font-sans text-sm font-semibold uppercase tracking-wider text-hueso/50">Enlaces</h2>

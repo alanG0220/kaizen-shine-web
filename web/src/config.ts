@@ -1,7 +1,8 @@
 /**
  * Datos de la empresa en un solo lugar. Cambiar aquí actualiza toda la página.
- * PENDIENTE confirmar con Carlos: teléfono (la página publicada muestra +57 304 486 3405),
- * cifras y redes sociales.
+ * Teléfono confirmado (2 dic 2026): +57 318 274 4629, mientras llega la línea corporativa.
+ * Al cambiarlo, actualizar también el teléfono del JSON-LD en web/index.html.
+ * PENDIENTE: cifras y redes sociales.
  */
 export const EMPRESA = {
   nombre: "Kaizen GB S.A.S.",
@@ -12,8 +13,15 @@ export const EMPRESA = {
   correo: "administracion@kaizengbsas.com",
   direccion: "Av. 68 #75a – 50, Bogotá, Colombia",
   mapa: "https://www.google.com/maps?q=Av.+68+%2375a-50,+Bogota,+Colombia",
-  // Dejar vacío lo que no exista: el pie de página solo muestra las redes con enlace real.
-  redes: { facebook: "", instagram: "", linkedin: "" },
+  // Pegar aquí la dirección completa de cada perfil (https://...).
+  // Las que queden vacías NO se muestran en la página: nunca hay enlaces sin destino.
+  redes: {
+    instagram: "",
+    facebook: "",
+    linkedin: "",
+    tiktok: "",
+    youtube: "",
+  },
 };
 
 export const API_URL = import.meta.env.VITE_API_URL ?? "https://api.kaizengbsas.com";
