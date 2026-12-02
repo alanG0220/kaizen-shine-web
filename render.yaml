@@ -1,0 +1,49 @@
+# Blueprint de Render: backend Django en api.kaizengbsas.com.
+# Región virginia: la más cercana a Supabase (us-east-1).
+# Las variables con "sync: false" se llenan a mano en Render (ver TAREAS-MATEO.md).
+services:
+  - type: web
+    name: kaizen-api
+    runtime: python
+    region: virginia
+    plan: free            # cambiar a starter (7 USD/mes) para el piloto: no se duerme
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate --noinput
+    startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120
+    healthCheckPath: /salud/
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.1
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_ALLOWED_HOSTS
+        value: api.kaizengbsas.com,.onrender.com
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://kaizengbsas.com,https://www.kaizengbsas.com,https://app.kaizengbsas.com
+      - key: CSRF_TRUSTED_ORIGINS
+        value: https://app.kaizengbsas.com,https://api.kaizengbsas.com
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: "1"
+      - key: S3_BUCKET
+        value: xml-dian
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_REGION
+        value: us-east-1
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: CORREO_REMITENTE
+        value: Kaizen GB <notificaciones@kaizengbsas.com>
+      - key: CONTACTO_DESTINO
+        value: administracion@kaizengbsas.com
+      - key: DIAN_CLIENTE
+        value: documentos.dian.cliente.ClienteDIANPortal
