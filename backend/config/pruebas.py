@@ -36,6 +36,9 @@ def usuario(nombre, organizacion=None, admin_org=False, plataforma=False, acceso
 def cliente(nombre, empresa=None):
     c = APIClient()
     r = c.post("/api/auth/login/", {"username": nombre, "password": CLAVE})
+    if "access" not in r.data:  # pide segundo factor (plataforma): en pruebas se emite el token directo
+        from rest_framework_simplejwt.tokens import RefreshToken
+        r.data = {"access": str(RefreshToken.for_user(User.objects.get(username=nombre)).access_token), **r.data}
     extra = {"HTTP_AUTHORIZATION": f"Bearer {r.data['access']}"}
     if empresa is not None:
         extra["HTTP_X_EMPRESA"] = str(empresa.id)

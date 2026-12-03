@@ -35,6 +35,9 @@ class Organizacion(models.Model):
     plan = models.CharField(max_length=6, choices=Plan.choices, default=Plan.PRUEBA)
     max_empresas = models.PositiveIntegerField(default=5)
     max_usuarios = models.PositiveIntegerField(default=5)
+    exigir_segundo_factor = models.BooleanField(
+        "Exigir segundo factor a sus usuarios", default=False,
+        help_text="Al entrar, cada usuario debe activar y usar el código de su app de autenticación.")
     activa = models.BooleanField(default=True)
     creada = models.DateTimeField(auto_now_add=True)
     history = HistoricalRecords()

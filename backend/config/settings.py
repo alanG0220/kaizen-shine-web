@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "nomina",
     "publico",
     "tributario",
+    "seguridad",
     "tareas",
 ]
 

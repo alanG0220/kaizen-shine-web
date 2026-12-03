@@ -38,7 +38,22 @@ export async function entrar(usuario, clave) {
     body: JSON.stringify({ username: usuario, password: clave }),
   });
   if (!r.ok) throw new Error("Usuario o contraseña incorrectos");
-  guardar(await r.json());
+  const datos = await r.json();
+  if (datos.access) guardar(datos);
+  return datos; // {segundo_factor: "verificar"|"configurar", desafio} cuando falta el código
+}
+
+/** Pasos del segundo factor sin sesión todavía (con el desafío que dejó la contraseña). */
+export async function pasoSegundoFactor(paso, datos) {
+  const r = await fetch(`${API}/api/auth/2fa/${paso}/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(datos),
+  });
+  const cuerpo = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(cuerpo.error || cuerpo.detail || "No se pudo completar.");
+  if (cuerpo.access) guardar(cuerpo);
+  return cuerpo;
 }
 
 async function refrescar() {
