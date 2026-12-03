@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, enviar } from "./api";
 import { InformeCaja } from "./InformeCaja";
+import "./estilos/pos.css";
 
 const pesos = (v) =>
   Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
@@ -416,6 +417,15 @@ function Cuenta({ venta, mesaNueva, cambiarPersonas, reloj, punto, formas, hacer
 
       {punto?.es_restaurante && <Ajuste etiqueta="Propina" modo={venta.propina_modo} valor={venta.propina_valor ?? punto.propina_sugerida}
         conSinValor guardar={(modo, valor) => accion("ajustar", { propina_modo: modo, propina_valor: valor })} />}
+      {venta.canal === "DOM" && (
+        <div className="ajuste">
+          <span>Domiciliario</span>
+          <select value={venta.domicilio_por} onChange={(e) => accion("ajustar", { domicilio_por: e.target.value })}>
+            <option value="PRO">Propio (ingreso del negocio)</option>
+            <option value="TER">Tercero (para terceros)</option>
+          </select>
+        </div>
+      )}
       {venta.canal === "DOM" && <Ajuste etiqueta="Recargo domicilio" modo={venta.recargo_modo || "VAL"} valor={venta.recargo_valor ?? ""}
         guardar={(modo, valor) => accion("ajustar", { recargo_modo: modo, recargo_valor: valor })} />}
 
@@ -478,7 +488,7 @@ function Cobro({ total, formas, cobrar, cancelar }) {
   const falta = Math.max(total - pagado, 0) < 1 ? 0 : total - pagado;
   const cambio = Math.max(Math.round(pagado - total), 0);
   const editar = (i, campo, valor) =>
-    setPagos(pagos.map((p, j) => (j !== i ? p : campo === "forma" ? { ...p, forma: valor, forma_pago: cuentaSugerida(formas, valor) } : { ...p, [campo]: valor })));
+    setPagos(pagos.map((p, j) => (j !== i ? p : campo === "forma" ? { ...p, forma: valor, tipo: "", forma_pago: cuentaSugerida(formas, valor) } : { ...p, [campo]: valor })));
   const redondeos = [...new Set([aPagar, Math.ceil(total / 10000) * 10000, Math.ceil(total / 50000) * 50000, Math.ceil(total / 100000) * 100000])];
 
   return (
@@ -492,7 +502,15 @@ function Cobro({ total, formas, cobrar, cancelar }) {
           <input type="number" min="0" value={p.valor} onChange={(e) => editar(i, "valor", e.target.value)} />
           {p.forma !== "EFE" && (
             <>
-              <input placeholder={p.forma === "TAR" ? "Franquicia (Visa…)" : "Nequi, Daviplata, QR…"} value={p.tipo} onChange={(e) => editar(i, "tipo", e.target.value)} />
+              {p.forma === "TAR" ? (
+                <select value={p.tipo} onChange={(e) => editar(i, "tipo", e.target.value)} className={p.tipo ? "" : "falta"}>
+                  <option value="">¿Crédito o débito?</option>
+                  <option>Crédito</option>
+                  <option>Débito</option>
+                </select>
+              ) : (
+                <input placeholder="Nequi, Daviplata, QR…" value={p.tipo} onChange={(e) => editar(i, "tipo", e.target.value)} />
+              )}
               <input placeholder={p.forma === "TAR" ? "N.º voucher" : "Referencia"} value={p.referencia} onChange={(e) => editar(i, "referencia", e.target.value)} />
             </>
           )}
@@ -513,7 +531,9 @@ function Cobro({ total, formas, cobrar, cancelar }) {
       </p>
       <div className="acciones">
         <button className="secundario" onClick={cancelar}>Volver</button>
-        <button disabled={falta > 0} onClick={() => cobrar(pagos.map((p) => ({ ...p, forma_pago: Number(p.forma_pago) })))}>
+        <button disabled={falta > 0 || pagos.some((p) => p.forma === "TAR" && (!p.tipo || !p.referencia))}
+          title={pagos.some((p) => p.forma === "TAR" && (!p.tipo || !p.referencia)) ? "En tarjeta indique crédito o débito y el voucher" : ""}
+          onClick={() => cobrar(pagos.map((p) => ({ ...p, forma_pago: Number(p.forma_pago) })))}>
           Cerrar y enviar a la DIAN
         </button>
       </div>

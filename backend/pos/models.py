@@ -33,6 +33,11 @@ def _validar_cuenta_terceros(cuenta, campo):
         raise ValidationError({campo: "Debe ser una cuenta 28 (ingresos recibidos para terceros): no es ingreso del negocio."})
 
 
+class Domicilio(models.TextChoices):
+    PROPIO = "PRO", "Domiciliario propio (ingreso del negocio)"
+    TERCERO = "TER", "Tercero: mensajero externo o plataforma (ingreso para terceros)"
+
+
 class PuntoVenta(models.Model):
     class Facturacion(models.TextChoices):
         POS = "POS", "Documento equivalente POS (restaurantes)"
@@ -54,9 +59,15 @@ class PuntoVenta(models.Model):
                                         related_name="+", help_text="Cuenta 28: ingresos recibidos para terceros.")
     recargo_domicilio_modo = models.CharField(max_length=3, choices=Modo.choices, default=Modo.NINGUNO)
     recargo_domicilio = models.DecimalField("Recargo de domicilio (% o valor)", max_digits=12, decimal_places=2, default=0)
+    domicilio_por_defecto = models.CharField(
+        max_length=3, choices=Domicilio.choices, default=Domicilio.TERCERO,
+        help_text="Los dos escenarios pueden darse en el mismo negocio: se elige en cada domicilio.")
     cuenta_recargo_domicilio = models.ForeignKey(
         "empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
-        help_text="Cuenta 28 si el domicilio lo presta un tercero; de ingreso si lo presta el negocio.")
+        verbose_name="Cuenta del recargo cuando lo presta un tercero", help_text="Cuenta 28 (ingresos para terceros).")
+    cuenta_domicilio_propio = models.ForeignKey(
+        "empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        verbose_name="Cuenta del recargo cuando lo presta el negocio", help_text="Cuenta de ingreso (clase 4).")
     cuenta_ingresos = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True,
                                         related_name="+", help_text="Ej. 4140 hoteles y restaurantes.")
     cuenta_inventario = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True,
@@ -81,6 +92,9 @@ class PuntoVenta(models.Model):
 
     def clean(self):
         _validar_cuenta_terceros(self.cuenta_propinas, "cuenta_propinas")
+        _validar_cuenta_terceros(self.cuenta_recargo_domicilio, "cuenta_recargo_domicilio")
+        if self.cuenta_domicilio_propio_id and not self.cuenta_domicilio_propio.codigo.startswith("4"):
+            raise ValidationError({"cuenta_domicilio_propio": "El domicilio propio es ingreso del negocio: use una cuenta clase 4."})
         clase = "POS" if self.facturacion == self.Facturacion.POS else "FV"
         if self.tipo_comprobante_id and self.tipo_comprobante.clase != clase:
             raise ValidationError({"tipo_comprobante": f"Este punto factura con {self.get_facturacion_display()}: "
@@ -378,6 +392,8 @@ class Venta(models.Model):
     recargo_modo = models.CharField(max_length=3, choices=Modo.choices, blank=True,
                                     help_text="Vacío = el configurado en el punto de venta.")
     recargo_valor = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    domicilio_por = models.CharField(max_length=3, choices=Domicilio.choices, blank=True,
+                                     help_text="Vacío = el del punto de venta.")
     # Totales guardados al cerrar
     base = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     inc = models.DecimalField(max_digits=14, decimal_places=2, default=0)
@@ -446,6 +462,8 @@ class SeleccionLinea(models.Model):
 
 
 class Pago(models.Model):
+    TIPOS_TARJETA = ("Crédito", "Débito")
+
     class Forma(models.TextChoices):
         EFECTIVO = "EFE", "Efectivo"
         TARJETA = "TAR", "Tarjeta"
@@ -453,7 +471,9 @@ class Pago(models.Model):
 
     venta = models.ForeignKey(Venta, on_delete=models.CASCADE, related_name="pagos")
     forma = models.CharField(max_length=3, choices=Forma.choices)
-    tipo = models.CharField(max_length=40, blank=True, help_text="Ej. Visa, Mastercard, Nequi, Daviplata, QR.")
+    tipo = models.CharField(max_length=40, blank=True,
+                            help_text="Tarjeta: solo Crédito o Débito (no se discrimina franquicia ni datáfono). "
+                                      "Pago en línea: Nequi, Daviplata, QR…")
     referencia = models.CharField("Voucher o referencia", max_length=60, blank=True)
     valor = models.DecimalField(max_digits=14, decimal_places=2)
     forma_pago = models.ForeignKey("empresas.FormaPago", on_delete=models.PROTECT, null=True, blank=True,
