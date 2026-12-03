@@ -7,6 +7,7 @@ import SincronizarDIAN from "./SincronizarDIAN";
 import Productividad from "./Productividad";
 import Caja from "./Caja";
 import AuditoriaCaja from "./InformeCaja";
+import Tareas from "./Tareas";
 
 const pesos = (v) =>
   Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
@@ -151,6 +152,7 @@ export default function App() {
   // Venta por módulos: solo se muestra lo que la empresa tiene contratado.
   const modulos = empresa?.modulos || [];
   const pestanas = [
+    ...(!yo.cliente ? [{ id: "tareas", nombre: "Tareas" }] : []),
     { id: "documentos", nombre: "Causación", modulo: "CONT" },
     { id: "productos", nombre: "Productos", modulo: "COST" },
     { id: "caja", nombre: "Caja", modulo: "POS" },
@@ -183,8 +185,10 @@ export default function App() {
         <span className="usuario">{yo.nombre}{empresa?.rol && ` · ${empresa.rol}`}</span>
         <button className="secundario" onClick={async () => { await salir(); setSesion(false); setYo(null); }}>Salir</button>
       </header>
-      <main>
-        {!empresa ? (
+      <main className={vistaActual === "tareas" ? "ancho-completo" : ""}>
+        {vistaActual === "tareas" ? (
+          <Tareas />
+        ) : !empresa ? (
           <p className="centro">No tienes empresas asignadas. Pide acceso al administrador.</p>
         ) : vistaActual === "modulos" ? (
           <Modulos empresa={empresa} catalogo={yo.catalogo_modulos} />

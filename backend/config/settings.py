@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "pos",
     "publico",
     "tributario",
+    "tareas",
 ]
 
 MIDDLEWARE = [
