@@ -101,7 +101,12 @@ Primero se aprueba y se une (*merge*) el pull request a `main`.
 1. Render → **New → Blueprint** → repositorio `SAAS-MULTINTENANT-KAIZEN`, rama `main`. Render lee `render.yaml`.
 2. Llena las variables que pide (las marcadas `sync: false`): `DATABASE_URL`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `RESEND_API_KEY`. `DJANGO_SECRET_KEY` la genera Render sola.
 3. Cuando termine el despliegue: servicio `kaizen-api` → **Settings → Custom Domains** → `api.kaizengbsas.com`. Crea el CNAME del paso 4 con el nombre exacto que muestra.
-4. Crea el primer administrador de la plataforma: servicio → **Shell** → `python manage.py createsuperuser`.
+4. Crea el primer administrador de la plataforma (el plan Free no tiene Shell):
+   1. En **Environment** agrega `ADMIN_INICIAL_USUARIO`, `ADMIN_INICIAL_CORREO` y `ADMIN_INICIAL_CLAVE` (larga, mínimo 12 caracteres; la escribe quien será el administrador, nunca en el chat).
+   2. Guarda: Render despliega y el build crea el usuario (en el log sale «Administrador inicial … creado»).
+   3. **Borra `ADMIN_INICIAL_CLAVE`** del panel. Si el usuario ya existe, el comando no lo toca ni cambia su clave.
+   4. Al entrar por primera vez, el sistema pide activar el segundo factor (obligatorio para el administrador de la plataforma).
+   - Con plan Starter también se puede usar **Shell** → `python manage.py createsuperuser`.
 5. Prueba: `https://api.kaizengbsas.com/salud/` debe responder `{"ok": true}`.
 
 El plan **Free** se duerme sin uso (la primera carga tarda unos 30 segundos). Para el piloto, cambia a **Starter (7 USD/mes)** en `render.yaml` (`plan: starter`).

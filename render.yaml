@@ -8,7 +8,7 @@ services:
     region: virginia
     plan: free            # cambiar a starter (7 USD/mes) para el piloto: no se duerme
     rootDir: backend
-    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate --noinput
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate --noinput && python manage.py crear_administrador
     startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120
     healthCheckPath: /salud/
     autoDeploy: true
@@ -45,5 +45,12 @@ services:
         value: Kaizen GB <notificaciones@kaizengbsas.com>
       - key: CONTACTO_DESTINO
         value: administracion@kaizengbsas.com
+      # Primer administrador sin Shell (plan Free): llenar en el panel, desplegar y luego BORRAR la clave
+      - key: ADMIN_INICIAL_USUARIO
+        sync: false
+      - key: ADMIN_INICIAL_CORREO
+        sync: false
+      - key: ADMIN_INICIAL_CLAVE
+        sync: false
       - key: DIAN_CLIENTE
         value: documentos.dian.cliente.ClienteDIANPortal
