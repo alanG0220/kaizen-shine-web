@@ -5,6 +5,7 @@ from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from actividad import api as actividad
+from nomina import api as nomina_api
 from empresas import api as empresas_api
 from facturacion_electronica.radian import lote_radian
 from inventario import api as inventario_api
@@ -54,6 +55,18 @@ urlpatterns = [
     path("api/inventario/produccion/<int:pk>/<str:paso>/", inventario_api.ejecutar_orden),
     path("api/inventario/ensamble/", inventario_api.ensamble),
     path("api/inventario/existencias/", inventario_api.existencias),
+    path("api/nomina/", nomina_api.resumen),
+    path("api/nomina/configuracion/", nomina_api.configuracion),
+    path("api/nomina/configuracion/sugerir/", nomina_api.sugerir_cuentas),
+    path("api/nomina/empleados/", nomina_api.empleados),
+    path("api/nomina/empleados/<int:pk>/", nomina_api.empleado),
+    path("api/nomina/periodos/", nomina_api.periodos),
+    path("api/nomina/periodos/<int:pk>/", nomina_api.periodo),
+    path("api/nomina/periodos/<int:pk>/novedades/", nomina_api.novedades),
+    path("api/nomina/periodos/<int:pk>/liquidar/", nomina_api.liquidar),
+    path("api/nomina/periodos/<int:pk>/aprobar/", nomina_api.aprobar),
+    path("api/nomina/novedades/<int:pk>/", nomina_api.novedad),
+    path("api/nomina/liquidaciones/<int:pk>/", nomina_api.desprendible),
     path("api/pos/carta/", pos_api.carta),
     path("api/pos/puntos/<int:pk>/estado/", pos_api.estado),
     path("api/pos/turnos/abrir/", pos_api.abrir_turno),

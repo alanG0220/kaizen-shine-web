@@ -1,0 +1,318 @@
+"""API de nómina (módulo NOM). Todo se limita a la empresa activa (X-Empresa); el cliente no entra."""
+import calendar
+from datetime import date
+
+from django.core.exceptions import ValidationError as ErrorModelo
+from django.db import transaction
+from rest_framework import serializers
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.response import Response
+
+from empresas.models import CuentaPUC, Sede
+from empresas.modulos import NOMINA, ConModulo
+from empresas.tenancy import ConEmpresaActiva, empresa_activa, rol_en
+
+from . import liquidar as L
+from . import reglas as R
+from .models import (Concepto, ConfiguracionNomina, CuentaNomina, Empleado, Liquidacion, Novedad, ParametroAnual,
+                     Periodo)
+
+PERMISOS = [ConEmpresaActiva, ConModulo(NOMINA)]
+OPERA = ("ADM", "CON", "AUX")  # empleados y novedades
+APRUEBA = ("ADM", "CON")  # aprobar, contabilizar y configurar
+
+
+def _rol(request, roles=OPERA):
+    e = empresa_activa(request)
+    if rol_en(request, e) not in roles:
+        raise PermissionDenied("Esta acción de nómina es del administrador o el contador." if roles == APRUEBA
+                               else "La nómina la maneja el equipo contable de la empresa.")
+    return e
+
+
+def _obj(modelo, empresa, pk, campo="empresa"):
+    o = modelo.objects.filter(pk=pk, **{campo: empresa}).first()
+    if o is None:
+        raise NotFound("No encontrado en esta empresa.")
+    return o
+
+
+def _guardar(obj):
+    try:
+        obj.full_clean()
+    except ErrorModelo as e:
+        raise serializers.ValidationError(e.message_dict if hasattr(e, "message_dict") else {"error": e.messages})
+    obj.save()
+    return obj
+
+
+def _opciones(choices):
+    return [{"id": v, "nombre": n} for v, n in choices]
+
+
+# --------------------------------------------------------------------------- resumen y configuración
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def resumen(request):
+    return Response(_resumen(request, _rol(request)))
+
+
+def _resumen(request, e):
+    hoy = date.today()
+    p = ParametroAnual.objects.filter(anio=hoy.year).first()
+    config = ConfiguracionNomina.objects.get_or_create(empresa=e)[0]
+    return {
+        "puede_aprobar": rol_en(request, e) in APRUEBA,
+        "parametros": p and {"anio": p.anio, "salario_minimo": p.salario_minimo, "auxilio_transporte": p.auxilio_transporte,
+                             "uvt": p.uvt, "horas_semana": R.horas_semana(hoy), "recargo_dominical": R.recargo_dominical(hoy) * 100},
+        "config": {"exonerada_aportes": config.exonerada_aportes},
+        "cuentas": [{"concepto": c.value, "nombre": c.label,
+                     "cuenta": next(({"id": x.cuenta_id, "texto": str(x.cuenta)} for x in e.cuentas_nomina.select_related("cuenta")
+                                     if x.concepto == c.value), None)} for c in Concepto],
+        "catalogo_cuentas": [{"id": c.id, "texto": str(c)} for c in CuentaPUC.objects.filter(empresa=e, movimiento=True)
+                             .filter(codigo__regex=r"^(5|7|2)")],
+        "sedes": [{"id": s.id, "nombre": str(s)} for s in Sede.objects.filter(empresa=e)],
+        "opciones": {"tipo_documento": _opciones(Empleado.TipoDocumento.choices), "contrato": _opciones(Empleado.Contrato.choices),
+                     "clase_riesgo": _opciones(Empleado.Riesgo.choices), "novedad": _opciones(Novedad.Tipo.choices),
+                     "horas": Novedad.HORAS, "dias": Novedad.DIAS},
+        "periodos": [_periodo_corto(x) for x in Periodo.objects.filter(empresa=e)[:36]],
+    }
+
+
+@api_view(["PUT"])
+@permission_classes(PERMISOS)
+def configuracion(request):
+    e = _rol(request, APRUEBA)
+    config = ConfiguracionNomina.objects.get_or_create(empresa=e)[0]
+    if "exonerada_aportes" in request.data:
+        config.exonerada_aportes = bool(request.data["exonerada_aportes"])
+        config.save()
+    errores = {}
+    with transaction.atomic():
+        for concepto, cuenta in (request.data.get("cuentas") or {}).items():
+            if concepto not in Concepto.values:
+                errores[concepto] = ["Concepto desconocido."]
+            elif not cuenta:
+                CuentaNomina.objects.filter(empresa=e, concepto=concepto).delete()
+            elif (c := CuentaPUC.objects.filter(empresa=e, pk=cuenta).first()) is None:
+                errores[concepto] = ["La cuenta no es de esta empresa."]
+            else:
+                CuentaNomina.objects.update_or_create(empresa=e, concepto=concepto, defaults={"cuenta": c})
+        if errores:
+            transaction.set_rollback(True)
+            return Response(errores, status=400)
+    return Response(_resumen(request, e))
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def sugerir_cuentas(request):
+    e = _rol(request, APRUEBA)
+    return Response({"asignadas": L.sugerir_cuentas(e)})
+
+
+# --------------------------------------------------------------------------- empleados
+class EmpleadoSerializer(serializers.ModelSerializer):
+    nombre = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = Empleado
+        exclude = ["empresa"]
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+def empleados(request):
+    e = _rol(request)
+    if request.method == "GET":
+        qs = Empleado.objects.filter(empresa=e)
+        if request.query_params.get("activos") == "1":
+            qs = qs.filter(activo=True)
+        return Response(EmpleadoSerializer(qs, many=True).data)
+    s = EmpleadoSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    if s.validated_data.get("sede") and s.validated_data["sede"].empresa_id != e.id:
+        raise serializers.ValidationError({"sede": ["No es de esta empresa."]})
+    if Empleado.objects.filter(empresa=e, documento=s.validated_data["documento"]).exists():
+        raise serializers.ValidationError({"documento": ["Ya hay un empleado con ese documento."]})
+    obj = _guardar(Empleado(empresa=e, **s.validated_data))
+    return Response(EmpleadoSerializer(obj).data, status=201)
+
+
+@api_view(["GET", "PATCH"])
+@permission_classes(PERMISOS)
+def empleado(request, pk):
+    e = _rol(request)
+    obj = _obj(Empleado, e, pk)
+    if request.method == "PATCH":
+        s = EmpleadoSerializer(obj, data=request.data, partial=True)
+        s.is_valid(raise_exception=True)
+        if s.validated_data.get("sede") and s.validated_data["sede"].empresa_id != e.id:
+            raise serializers.ValidationError({"sede": ["No es de esta empresa."]})
+        for k, v in s.validated_data.items():
+            setattr(obj, k, v)
+        _guardar(obj)
+    return Response(EmpleadoSerializer(obj).data)
+
+
+# --------------------------------------------------------------------------- periodos
+def _periodo_corto(p):
+    return {"id": p.id, "tipo": p.tipo, "desde": p.desde, "hasta": p.hasta, "estado": p.estado,
+            "estado_nombre": p.get_estado_display(), "nombre": str(p)}
+
+
+class NuevoPeriodo(serializers.Serializer):
+    tipo = serializers.ChoiceField(choices=Periodo.Tipo.choices)
+    anio = serializers.IntegerField(min_value=2024, max_value=2100)
+    mes = serializers.IntegerField(min_value=1, max_value=12)
+    quincena = serializers.IntegerField(min_value=1, max_value=2, required=False)
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def periodos(request):
+    """Crea el periodo de un mes o una quincena: {tipo, anio, mes, quincena}."""
+    e = _rol(request)
+    s = NuevoPeriodo(data=request.data)
+    s.is_valid(raise_exception=True)
+    d = s.validated_data
+    ultimo = calendar.monthrange(d["anio"], d["mes"])[1]
+    if d["tipo"] == Periodo.Tipo.MENSUAL:
+        desde, hasta = date(d["anio"], d["mes"], 1), date(d["anio"], d["mes"], ultimo)
+    else:
+        q = d.get("quincena") or 1
+        desde, hasta = (date(d["anio"], d["mes"], 1), date(d["anio"], d["mes"], 15)) if q == 1 else \
+                       (date(d["anio"], d["mes"], 16), date(d["anio"], d["mes"], ultimo))
+    if Periodo.objects.filter(empresa=e, desde__lte=hasta, hasta__gte=desde).exists():
+        return Response({"error": "Ya existe un periodo de nómina que cubre esas fechas."}, status=400)
+    if R.parametros(hasta.year, falla=False) is None:
+        return Response({"error": f"Faltan los parámetros de nómina de {hasta.year} (salario mínimo, auxilio y UVT)."}, status=400)
+    p = Periodo.objects.create(empresa=e, tipo=d["tipo"], desde=desde, hasta=hasta)
+    return Response(_periodo_corto(p), status=201)
+
+
+def _novedad_json(n):
+    return {"id": n.id, "empleado": n.empleado_id, "empleado_nombre": n.empleado.nombre, "tipo": n.tipo,
+            "tipo_nombre": n.get_tipo_display(), "fecha": n.fecha, "cantidad": n.cantidad, "valor": n.valor,
+            "descripcion": n.descripcion}
+
+
+@api_view(["GET", "DELETE"])
+@permission_classes(PERMISOS)
+def periodo(request, pk):
+    e = _rol(request)
+    p = _obj(Periodo, e, pk)
+    if request.method == "DELETE":
+        if p.estado == Periodo.Estado.APROBADO:
+            return Response({"error": "Un periodo aprobado no se borra."}, status=400)
+        p.delete()
+        return Response(status=204)
+    return Response(_detalle(p))
+
+
+def _detalle(p):
+    liqs = list(p.liquidaciones.select_related("empleado"))
+    datos = {**_periodo_corto(p), "avisos": [a for a in p.avisos.splitlines() if a],
+             "novedades": [_novedad_json(n) for n in p.novedades.select_related("empleado")],
+             "liquidaciones": [{"id": l.id, "empleado": l.empleado_id, "nombre": l.empleado.nombre, "documento": l.empleado.documento,
+                                "dias": l.dias, "ibc": l.ibc, "devengado": l.devengado, "deducido": l.deducido, "neto": l.neto,
+                                "aportes": l.aportes, "provisiones": l.provisiones, "costo": l.costo} for l in liqs]}
+    datos["totales"] = {k: sum(x[k] for x in datos["liquidaciones"]) for k in
+                        ("devengado", "deducido", "neto", "aportes", "provisiones", "costo")}
+    if p.estado == Periodo.Estado.APROBADO:
+        movs, faltan = list(p.movimientos.select_related("cuenta")), []
+    elif p.estado == Periodo.Estado.LIQUIDADO:
+        movs, faltan = L.asiento(p)
+    else:
+        movs, faltan = [], []
+    datos["asiento"] = [{"cuenta": str(m.cuenta) if m.cuenta else None, "descripcion": m.descripcion,
+                         "debito": m.debito, "credito": m.credito} for m in movs]
+    datos["faltan_cuentas"] = faltan
+    return datos
+
+
+class NovedadSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Novedad
+        fields = ["empleado", "tipo", "fecha", "cantidad", "valor", "descripcion"]
+
+
+def _abierto(p):
+    if p.estado == Periodo.Estado.APROBADO:
+        raise serializers.ValidationError({"error": "El periodo ya está aprobado: no admite cambios."})
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def novedades(request, pk):
+    e = _rol(request)
+    p = _obj(Periodo, e, pk)
+    _abierto(p)
+    s = NovedadSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    if s.validated_data["empleado"].empresa_id != e.id:
+        raise serializers.ValidationError({"empleado": ["No es de esta empresa."]})
+    fecha = s.validated_data.get("fecha")
+    if fecha and not (p.desde <= fecha <= p.hasta):
+        raise serializers.ValidationError({"fecha": ["Debe estar dentro del periodo."]})
+    n = _guardar(Novedad(periodo=p, **s.validated_data))
+    if p.estado == Periodo.Estado.LIQUIDADO:
+        p.estado = Periodo.Estado.BORRADOR  # hay que volver a liquidar
+        p.save(update_fields=["estado"])
+    return Response(_novedad_json(n), status=201)
+
+
+@api_view(["DELETE"])
+@permission_classes(PERMISOS)
+def novedad(request, pk):
+    e = _rol(request)
+    n = _obj(Novedad, e, pk, "periodo__empresa")
+    _abierto(n.periodo)
+    p = n.periodo
+    n.delete()
+    if p.estado == Periodo.Estado.LIQUIDADO:
+        p.estado = Periodo.Estado.BORRADOR
+        p.save(update_fields=["estado"])
+    return Response(status=204)
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def liquidar(request, pk):
+    e = _rol(request)
+    p = _obj(Periodo, e, pk)
+    try:
+        L.liquidar(p)
+    except (L.ErrorNomina, ErrorModelo) as err:
+        return Response({"error": str(err.messages[0] if hasattr(err, "messages") else err)}, status=400)
+    return Response(_detalle(Periodo.objects.get(pk=p.pk)))
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def aprobar(request, pk):
+    e = _rol(request, APRUEBA)
+    p = _obj(Periodo, e, pk)
+    try:
+        L.aprobar(p, request.user)
+    except L.ErrorNomina as err:
+        return Response({"error": str(err)}, status=400)
+    return Response(_detalle(Periodo.objects.get(pk=p.pk)))
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def desprendible(request, pk):
+    """Comprobante de pago de un empleado en un periodo."""
+    e = _rol(request)
+    l = _obj(Liquidacion, e, pk, "periodo__empresa")
+    emp = l.empleado
+    return Response({
+        "empresa": e.razon_social, "nit": e.nit, "periodo": str(l.periodo), "empleado": emp.nombre, "documento": emp.documento,
+        "cargo": emp.cargo, "salario": emp.salario, "dias": l.dias, "ibc": l.ibc,
+        "lineas": [{"clase": x.clase, "descripcion": x.descripcion, "cantidad": x.cantidad, "base": x.base, "valor": x.valor}
+                   for x in l.lineas.all()],
+        "devengado": l.devengado, "deducido": l.deducido, "neto": l.neto, "aportes": l.aportes,
+        "provisiones": l.provisiones, "costo": l.costo,
+    })

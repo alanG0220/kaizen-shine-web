@@ -1,0 +1,436 @@
+import { useEffect, useState } from "react";
+import { api } from "./api";
+import "./estilos/nomina.css";
+
+const pesos = (v) => (v == null || v === "" ? "—" : Number(v).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }));
+const fecha = (v) => (v ? new Date(`${v}T00:00:00`).toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" }) : "");
+const enviarJSON = (ruta, metodo, datos) => api(ruta, { method: metodo, body: datos === undefined ? undefined : JSON.stringify(datos) });
+const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+
+/** Módulo de nómina: periodos con novedades y liquidación, empleados y configuración contable. */
+export default function Nomina({ empresa }) {
+  const [resumen, setResumen] = useState(null);
+  const [vista, setVista] = useState("periodos");
+  const [mensaje, setMensaje] = useState(null);
+  const [recarga, setRecarga] = useState(0);
+
+  useEffect(() => {
+    api("/api/nomina/").then(setResumen).catch((e) => setMensaje({ error: e.message }));
+  }, [recarga]);
+  if (!resumen) return <p className="vacio">{mensaje?.error || "Cargando la nómina…"}</p>;
+  const p = resumen.parametros;
+  const recargar = () => setRecarga((n) => n + 1);
+
+  return (
+    <section className="nomina">
+      <div className="cabeza-nomina">
+        <div className="vistas">
+          {[["periodos", "Periodos"], ["empleados", "Empleados"], ...(resumen.puede_aprobar ? [["configuracion", "Configuración"]] : [])]
+            .map(([id, nombre]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null))}>{nombre}</button>)}
+        </div>
+        {p ? (
+          <div className="parametros" title="Valores legales vigentes">
+            <span>Mínimo {pesos(p.salario_minimo)}</span><span>Auxilio {pesos(p.auxilio_transporte)}</span>
+            <span>UVT {pesos(p.uvt)}</span><span>Jornada {p.horas_semana} h</span><span>Dominical {Number(p.recargo_dominical)} %</span>
+          </div>
+        ) : <span className="error">Faltan los parámetros legales del año.</span>}
+      </div>
+      {mensaje?.error && <p className="error">{mensaje.error}</p>}
+      {mensaje?.ok && <p className="aviso-ok">{mensaje.ok}</p>}
+      {vista === "periodos" && <Periodos resumen={resumen} recargar={recargar} setMensaje={setMensaje} />}
+      {vista === "empleados" && <Empleados resumen={resumen} setMensaje={setMensaje} />}
+      {vista === "configuracion" && <Configuracion resumen={resumen} setResumen={setResumen} setMensaje={setMensaje} />}
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------------------------------- periodos
+function Periodos({ resumen, recargar, setMensaje }) {
+  const hoy = new Date();
+  const [elegido, setElegido] = useState(resumen.periodos[0]?.id || null);
+  const [nuevo, setNuevo] = useState({ tipo: "MEN", anio: hoy.getFullYear(), mes: hoy.getMonth() + 1, quincena: 1 });
+
+  async function crear(e) {
+    e.preventDefault();
+    try {
+      const p = await enviarJSON("/api/nomina/periodos/", "POST", nuevo);
+      setElegido(p.id);
+      setMensaje({ ok: `Se creó la ${p.nombre}.` });
+      recargar();
+    } catch (err) {
+      setMensaje({ error: err.message });
+    }
+  }
+  return (
+    <div className="periodos-nomina">
+      <aside>
+        <form className="tarjeta nuevo-periodo" onSubmit={crear}>
+          <h4>Nuevo periodo</h4>
+          <select value={nuevo.tipo} onChange={(e) => setNuevo({ ...nuevo, tipo: e.target.value })}>
+            <option value="MEN">Mensual</option><option value="QUI">Quincenal</option>
+          </select>
+          <div className="fila">
+            <select value={nuevo.mes} onChange={(e) => setNuevo({ ...nuevo, mes: Number(e.target.value) })}>
+              {MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+            </select>
+            <input type="number" min="2024" max="2100" value={nuevo.anio} onChange={(e) => setNuevo({ ...nuevo, anio: Number(e.target.value) })} />
+          </div>
+          {nuevo.tipo === "QUI" && (
+            <select value={nuevo.quincena} onChange={(e) => setNuevo({ ...nuevo, quincena: Number(e.target.value) })}>
+              <option value={1}>Primera quincena (1 al 15)</option><option value={2}>Segunda quincena (16 al fin de mes)</option>
+            </select>
+          )}
+          <button>Crear periodo</button>
+        </form>
+        <div className="lista-periodos">
+          {resumen.periodos.map((p) => (
+            <button key={p.id} className={elegido === p.id ? "activa" : ""} onClick={() => setElegido(p.id)}>
+              <b>{fecha(p.desde)} – {fecha(p.hasta)}</b><span className={`estado-periodo e-${p.estado}`}>{p.estado_nombre}</span>
+            </button>
+          ))}
+          {!resumen.periodos.length && <p className="sub">Aún no hay periodos.</p>}
+        </div>
+      </aside>
+      {elegido ? <Periodo key={elegido} id={elegido} resumen={resumen} recargar={recargar} setMensaje={setMensaje}
+        alBorrar={() => (setElegido(null), recargar())} /> : <p className="vacio">Cree el primer periodo de nómina.</p>}
+    </div>
+  );
+}
+
+function Periodo({ id, resumen, recargar, setMensaje, alBorrar }) {
+  const [p, setP] = useState(null);
+  const [empleados, setEmpleados] = useState([]);
+  const [desprendible, setDesprendible] = useState(null);
+  const [trabajando, setTrabajando] = useState(false);
+
+  const cargar = () => api(`/api/nomina/periodos/${id}/`).then(setP).catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => {
+    cargar();
+    api("/api/nomina/empleados/?activos=1").then(setEmpleados).catch(() => {});
+  }, [id]);
+  if (!p) return <p className="vacio">Cargando…</p>;
+  const aprobado = p.estado === "APR";
+
+  async function accion(ruta, ok) {
+    setTrabajando(true);
+    setMensaje(null);
+    try {
+      setP(await enviarJSON(`/api/nomina/periodos/${id}/${ruta}/`, "POST"));
+      setMensaje({ ok });
+      recargar();
+    } catch (e) {
+      setMensaje({ error: e.message });
+    } finally {
+      setTrabajando(false);
+    }
+  }
+  async function borrar() {
+    if (!confirm("¿Borrar este periodo con sus novedades?")) return;
+    try {
+      await enviarJSON(`/api/nomina/periodos/${id}/`, "DELETE");
+      alBorrar();
+    } catch (e) {
+      setMensaje({ error: e.message });
+    }
+  }
+
+  return (
+    <div className="detalle-periodo">
+      <div className="barra">
+        <div><h3>{p.nombre}</h3><span className={`estado-periodo e-${p.estado}`}>{p.estado_nombre}</span></div>
+        {!aprobado && (
+          <div className="acciones">
+            <button className="secundario" onClick={borrar}>Borrar</button>
+            <button disabled={trabajando} onClick={() => accion("liquidar", "Nómina liquidada.")}>{p.estado === "LIQ" ? "Volver a liquidar" : "Liquidar"}</button>
+            {resumen.puede_aprobar && p.estado === "LIQ" && (
+              <button disabled={trabajando || p.faltan_cuentas.length > 0} onClick={() => accion("aprobar", "Nómina aprobada y contabilizada.")}
+                title={p.faltan_cuentas.length ? "Configure las cuentas que faltan" : ""}>Aprobar y contabilizar</button>
+            )}
+          </div>
+        )}
+      </div>
+      {p.avisos.length > 0 && <ul className="avisos-nomina">{p.avisos.map((a, i) => <li key={i}>{a}</li>)}</ul>}
+
+      {p.liquidaciones.length > 0 && (
+        <div className="desliza">
+          <table className="tabla-nomina">
+            <thead><tr><th>Empleado</th><th>Días</th><th>Devengado</th><th>Deducciones</th><th>Neto a pagar</th><th>Aportes</th><th>Prestaciones</th><th>Costo empresa</th></tr></thead>
+            <tbody>
+              {p.liquidaciones.map((l) => (
+                <tr key={l.id} onClick={() => api(`/api/nomina/liquidaciones/${l.id}/`).then(setDesprendible)} title="Ver desprendible">
+                  <td><b>{l.nombre}</b><br /><small className="sub">{l.documento}</small></td><td>{Number(l.dias)}</td>
+                  <td>{pesos(l.devengado)}</td><td>{pesos(l.deducido)}</td><td><b>{pesos(l.neto)}</b></td>
+                  <td>{pesos(l.aportes)}</td><td>{pesos(l.provisiones)}</td><td>{pesos(l.costo)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot><tr><td>Total</td><td /><td>{pesos(p.totales.devengado)}</td><td>{pesos(p.totales.deducido)}</td><td><b>{pesos(p.totales.neto)}</b></td>
+              <td>{pesos(p.totales.aportes)}</td><td>{pesos(p.totales.provisiones)}</td><td>{pesos(p.totales.costo)}</td></tr></tfoot>
+          </table>
+        </div>
+      )}
+
+      <Novedades periodo={p} empleados={empleados} opciones={resumen.opciones} bloqueado={aprobado}
+        alCambiar={cargar} setMensaje={setMensaje} />
+
+      {p.asiento.length > 0 && (
+        <div className="tarjeta">
+          <h4>{aprobado ? "Asiento contable" : "Asiento que se va a contabilizar"}</h4>
+          {p.faltan_cuentas.length > 0 && <p className="alerta">Faltan cuentas para: {p.faltan_cuentas.join(", ")}. Configúrelas en «Configuración».</p>}
+          <table className="tabla-nomina asiento-nomina">
+            <thead><tr><th>Cuenta</th><th>Descripción</th><th>Débito</th><th>Crédito</th></tr></thead>
+            <tbody>
+              {p.asiento.map((m, i) => (
+                <tr key={i} className={m.cuenta ? "" : "sin-cuenta"}>
+                  <td>{m.cuenta || "Sin cuenta"}</td><td>{m.descripcion}</td>
+                  <td>{Number(m.debito) ? pesos(m.debito) : ""}</td><td>{Number(m.credito) ? pesos(m.credito) : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {desprendible && <Desprendible d={desprendible} cerrar={() => setDesprendible(null)} />}
+    </div>
+  );
+}
+
+function Novedades({ periodo, empleados, opciones, bloqueado, alCambiar, setMensaje }) {
+  const vacia = { empleado: "", tipo: "HED", cantidad: "", valor: "", fecha: "", descripcion: "" };
+  const [n, setN] = useState(vacia);
+  const porHoras = opciones.horas.includes(n.tipo), porDias = opciones.dias.includes(n.tipo);
+
+  async function agregar(e) {
+    e.preventDefault();
+    const cuerpo = { empleado: Number(n.empleado), tipo: n.tipo, descripcion: n.descripcion };
+    if (porHoras || porDias) cuerpo.cantidad = n.cantidad; else cuerpo.valor = n.valor;
+    if (n.fecha) cuerpo.fecha = n.fecha;
+    try {
+      await enviarJSON(`/api/nomina/periodos/${periodo.id}/novedades/`, "POST", cuerpo);
+      setN({ ...vacia, empleado: n.empleado, tipo: n.tipo });
+      alCambiar();
+    } catch (err) {
+      setMensaje({ error: err.message });
+    }
+  }
+  async function quitar(id) {
+    try {
+      await enviarJSON(`/api/nomina/novedades/${id}/`, "DELETE");
+      alCambiar();
+    } catch (err) {
+      setMensaje({ error: err.message });
+    }
+  }
+  return (
+    <div className="tarjeta">
+      <h4>Novedades del periodo</h4>
+      {!bloqueado && (
+        <form className="nueva-novedad" onSubmit={agregar}>
+          <select required value={n.empleado} onChange={(e) => setN({ ...n, empleado: e.target.value })}>
+            <option value="">Empleado…</option>
+            {empleados.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+          </select>
+          <select value={n.tipo} onChange={(e) => setN({ ...n, tipo: e.target.value })}>
+            {opciones.novedad.map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}
+          </select>
+          {porHoras || porDias ? (
+            <input required type="number" min="0.5" step="0.5" value={n.cantidad} onChange={(e) => setN({ ...n, cantidad: e.target.value })}
+              placeholder={porHoras ? "Horas" : "Días"} />
+          ) : (
+            <input required type="number" min="1" step="1" value={n.valor} onChange={(e) => setN({ ...n, valor: e.target.value })} placeholder="Valor" />
+          )}
+          {porHoras && <input type="date" min={periodo.desde} max={periodo.hasta} value={n.fecha} onChange={(e) => setN({ ...n, fecha: e.target.value })} title="Fecha de las horas" />}
+          <input value={n.descripcion} onChange={(e) => setN({ ...n, descripcion: e.target.value })} placeholder="Detalle (opcional)" maxLength={200} />
+          <button>Agregar</button>
+        </form>
+      )}
+      {periodo.novedades.length === 0 ? <p className="sub">Sin novedades: se liquida el salario, el auxilio y las prestaciones.</p> : (
+        <table className="tabla-nomina">
+          <tbody>
+            {periodo.novedades.map((x) => (
+              <tr key={x.id}>
+                <td>{x.empleado_nombre}</td><td>{x.tipo_nombre}{x.descripcion ? ` · ${x.descripcion}` : ""}</td>
+                <td>{Number(x.cantidad) ? `${Number(x.cantidad)} ${opciones.horas.includes(x.tipo) ? "h" : "días"}` : pesos(x.valor)}</td>
+                <td>{fecha(x.fecha)}</td>
+                <td>{!bloqueado && <button className="enlace" onClick={() => quitar(x.id)}>Quitar</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function Desprendible({ d, cerrar }) {
+  const grupo = (clase, titulo) => {
+    const ls = d.lineas.filter((l) => l.clase === clase);
+    return ls.length > 0 && (
+      <>
+        <tr className="grupo"><td colSpan={3}>{titulo}</td></tr>
+        {ls.map((l, i) => <tr key={`${clase}${i}`}><td>{l.descripcion}</td><td className="sub">{l.cantidad ? Number(l.cantidad) : ""}</td><td>{pesos(l.valor)}</td></tr>)}
+      </>
+    );
+  };
+  return (
+    <div className="modal" onClick={cerrar}>
+      <div className="tarjeta desprendible" onClick={(e) => e.stopPropagation()}>
+        <div className="barra">
+          <div><h3>Comprobante de pago</h3><span className="sub">{d.empresa} · NIT {d.nit}</span></div>
+          <div className="acciones"><button className="secundario" onClick={() => window.print()}>Imprimir</button><button className="secundario" onClick={cerrar}>Cerrar</button></div>
+        </div>
+        <p><b>{d.empleado}</b> · {d.documento}{d.cargo ? ` · ${d.cargo}` : ""}<br /><span className="sub">{d.periodo} · Salario {pesos(d.salario)} · {Number(d.dias)} días · IBC {pesos(d.ibc)}</span></p>
+        <table className="tabla-nomina">
+          <tbody>
+            {grupo("DEV", "Devengos")}
+            <tr className="total"><td>Total devengado</td><td /><td>{pesos(d.devengado)}</td></tr>
+            {grupo("DED", "Deducciones")}
+            <tr className="total"><td>Total deducciones</td><td /><td>{pesos(d.deducido)}</td></tr>
+            <tr className="neto"><td>Neto a pagar</td><td /><td>{pesos(d.neto)}</td></tr>
+          </tbody>
+        </table>
+        <details>
+          <summary>Costo para la empresa: {pesos(d.costo)}</summary>
+          <table className="tabla-nomina"><tbody>{grupo("APO", "Aportes del empleador")}{grupo("PRO", "Provisión de prestaciones")}</tbody></table>
+        </details>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------- empleados
+const CAMPOS_EMPLEADO = [
+  ["nombres", "Nombres", "texto", true], ["apellidos", "Apellidos", "texto", true], ["tipo_documento", "Tipo de documento", "tipo_documento"],
+  ["documento", "Documento", "texto", true], ["cargo", "Cargo", "texto"], ["correo", "Correo (desprendibles)", "correo"],
+  ["contrato", "Contrato", "contrato"], ["fecha_ingreso", "Ingreso", "fecha", true], ["fecha_retiro", "Retiro", "fecha"],
+  ["salario", "Salario mensual", "dinero", true], ["salario_integral", "Salario integral", "si"], ["clase_riesgo", "Riesgo ARL", "clase_riesgo"],
+  ["sede", "Centro de costo", "sede"], ["eps", "EPS", "texto"], ["fondo_pension", "Fondo de pensión", "texto"],
+  ["fondo_cesantias", "Fondo de cesantías", "texto"], ["caja", "Caja de compensación", "texto"], ["pensionado", "Pensionado", "si"],
+  ["dependientes", "Tiene dependientes (retención)", "si"], ["medicina_prepagada", "Medicina prepagada mensual", "dinero"],
+  ["intereses_vivienda", "Intereses de vivienda mensuales", "dinero"], ["aportes_voluntarios", "Aportes voluntarios / AFC", "dinero"],
+  ["activo", "Activo", "si"],
+];
+
+function Empleados({ resumen, setMensaje }) {
+  const [lista, setLista] = useState(null);
+  const [editando, setEditando] = useState(null);
+  const cargar = () => api("/api/nomina/empleados/").then(setLista).catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => { cargar(); }, []);
+  if (!lista) return <p className="vacio">Cargando…</p>;
+  const nuevo = { tipo_documento: "13", contrato: "IND", clase_riesgo: "1", activo: true, salario_integral: false, pensionado: false,
+    dependientes: false, medicina_prepagada: 0, intereses_vivienda: 0, aportes_voluntarios: 0 };
+  return (
+    <div className="empleados-nomina">
+      <div className="barra"><h3>Empleados ({lista.filter((x) => x.activo).length} activos)</h3><button onClick={() => setEditando(nuevo)}>+ Empleado</button></div>
+      {editando && <FichaEmpleado inicial={editando} resumen={resumen} cerrar={() => setEditando(null)}
+        alGuardar={(x) => (setEditando(null), setMensaje({ ok: `${x.nombre} guardado.` }), cargar())} />}
+      <div className="desliza">
+        <table className="tabla-nomina">
+          <thead><tr><th>Empleado</th><th>Cargo</th><th>Contrato</th><th>Ingreso</th><th>Salario</th><th /></tr></thead>
+          <tbody>
+            {lista.map((x) => (
+              <tr key={x.id} className={x.activo ? "" : "inactivo"}>
+                <td><b>{x.nombre}</b><br /><small className="sub">{x.documento}</small></td><td>{x.cargo}</td>
+                <td>{resumen.opciones.contrato.find((c) => c.id === x.contrato)?.nombre}</td><td>{fecha(x.fecha_ingreso)}</td>
+                <td>{pesos(x.salario)}{x.salario_integral ? " (integral)" : ""}</td>
+                <td><button className="secundario" onClick={() => setEditando(x)}>Editar</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!lista.length && <p className="vacio">Aún no hay empleados.</p>}
+      </div>
+    </div>
+  );
+}
+
+function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
+  const [datos, setDatos] = useState(inicial);
+  const [errores, setErrores] = useState({});
+  const listas = { ...resumen.opciones, sede: resumen.sedes.map((s) => ({ id: s.id, nombre: s.nombre })) };
+
+  async function guardar(e) {
+    e.preventDefault();
+    const cuerpo = Object.fromEntries(CAMPOS_EMPLEADO.map(([k]) => [k, datos[k] === "" || datos[k] === undefined ? null : datos[k]])
+      .filter(([k, v]) => v !== null || ["fecha_retiro", "sede"].includes(k)));
+    try {
+      const x = await enviarJSON(inicial.id ? `/api/nomina/empleados/${inicial.id}/` : "/api/nomina/empleados/", inicial.id ? "PATCH" : "POST", cuerpo);
+      alGuardar(x);
+    } catch (err) {
+      setErrores({ ...(err.campos || {}), error: err.message });
+    }
+  }
+  return (
+    <form className="tarjeta ficha-empleado" onSubmit={guardar}>
+      <h4>{inicial.id ? `Editar ${inicial.nombre}` : "Nuevo empleado"}</h4>
+      <div className="campos">
+        {CAMPOS_EMPLEADO.map(([k, etiqueta, tipo, requerido]) => (
+          <label key={k} className={tipo === "si" ? "campo-si" : ""}>
+            {tipo !== "si" && etiqueta}
+            {tipo === "si" ? (
+              <><input type="checkbox" checked={!!datos[k]} onChange={(e) => setDatos({ ...datos, [k]: e.target.checked })} />{etiqueta}</>
+            ) : listas[tipo] ? (
+              <select value={datos[k] ?? ""} onChange={(e) => setDatos({ ...datos, [k]: e.target.value })}>
+                {tipo === "sede" && <option value="">—</option>}
+                {listas[tipo].map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}
+              </select>
+            ) : (
+              <input required={requerido} type={{ fecha: "date", dinero: "number", correo: "email" }[tipo] || "text"} min={tipo === "dinero" ? 0 : undefined}
+                value={datos[k] ?? ""} onChange={(e) => setDatos({ ...datos, [k]: e.target.value })} />
+            )}
+            {errores[k] && <small className="error">{[].concat(errores[k]).join(" ")}</small>}
+          </label>
+        ))}
+      </div>
+      {errores.error && <p className="error">{errores.error}</p>}
+      <div className="acciones"><button type="button" className="secundario" onClick={cerrar}>Cancelar</button><button>Guardar</button></div>
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------------------------------- configuración
+function Configuracion({ resumen, setResumen, setMensaje }) {
+  const [cuentas, setCuentas] = useState(Object.fromEntries(resumen.cuentas.map((c) => [c.concepto, c.cuenta?.id || ""])));
+  const [exonerada, setExonerada] = useState(resumen.config.exonerada_aportes);
+
+  async function guardar(e) {
+    e.preventDefault();
+    try {
+      setResumen(await enviarJSON("/api/nomina/configuracion/", "PUT", { exonerada_aportes: exonerada, cuentas }));
+      setMensaje({ ok: "Configuración guardada." });
+    } catch (err) {
+      setMensaje({ error: err.message });
+    }
+  }
+  async function sugerir() {
+    try {
+      const r = await enviarJSON("/api/nomina/configuracion/sugerir/", "POST");
+      const nuevo = await api("/api/nomina/");
+      setResumen(nuevo);
+      setCuentas(Object.fromEntries(nuevo.cuentas.map((c) => [c.concepto, c.cuenta?.id || ""])));
+      setMensaje({ ok: r.asignadas ? `Se asignaron ${r.asignadas} cuentas del PUC.` : "No se encontraron más cuentas habituales en el PUC de la empresa." });
+    } catch (err) {
+      setMensaje({ error: err.message });
+    }
+  }
+  return (
+    <form className="tarjeta configuracion-nomina" onSubmit={guardar}>
+      <label className="campo-si">
+        <input type="checkbox" checked={exonerada} onChange={(e) => setExonerada(e.target.checked)} />
+        Exonerada de salud del empleador, SENA e ICBF (art. 114-1 E.T.: persona jurídica, trabajadores con menos de 10 salarios mínimos)
+      </label>
+      <div className="barra"><h4>Cuentas contables</h4><button type="button" className="secundario" onClick={sugerir}>Proponer cuentas del PUC</button></div>
+      <div className="cuentas-nomina">
+        {resumen.cuentas.map((c) => (
+          <label key={c.concepto}>{c.nombre}
+            <select value={cuentas[c.concepto]} onChange={(e) => setCuentas({ ...cuentas, [c.concepto]: e.target.value })}>
+              <option value="">Sin cuenta</option>
+              {resumen.catalogo_cuentas.map((x) => <option key={x.id} value={x.id}>{x.texto}</option>)}
+            </select>
+          </label>
+        ))}
+      </div>
+      <button>Guardar configuración</button>
+    </form>
+  );
+}

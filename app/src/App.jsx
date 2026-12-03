@@ -7,6 +7,7 @@ import SincronizarDIAN from "./SincronizarDIAN";
 import Productividad from "./Productividad";
 import Caja from "./Caja";
 import AuditoriaCaja from "./InformeCaja";
+import Nomina from "./Nomina";
 
 const pesos = (v) =>
   Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
@@ -156,6 +157,7 @@ export default function App() {
     { id: "caja", nombre: "Caja", modulo: "POS" },
     ...(["Administrador", "Contador"].includes(empresa?.rol)
       ? [{ id: "auditoria-caja", nombre: "Auditoría de caja", modulo: "POS" }] : []),
+    ...(!yo.cliente ? [{ id: "nomina", nombre: "Nómina", modulo: "NOM" }] : []),
     ...(!yo.cliente ? [{ id: "productividad", nombre: "Productividad" }] : []),
     { id: "modulos", nombre: "Módulos" },
   ].filter((p) => !p.modulo || modulos.includes(p.modulo));
@@ -188,6 +190,8 @@ export default function App() {
           <p className="centro">No tienes empresas asignadas. Pide acceso al administrador.</p>
         ) : vistaActual === "modulos" ? (
           <Modulos empresa={empresa} catalogo={yo.catalogo_modulos} />
+        ) : vistaActual === "nomina" ? (
+          <Nomina key={empresa.id} empresa={empresa} />
         ) : vistaActual === "productividad" ? (
           <Productividad key={empresa.id} empresa={empresa} />
         ) : vistaActual === "caja" ? (
