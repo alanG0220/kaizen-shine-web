@@ -3,6 +3,7 @@ import { useLatido } from "./actividad";
 import { api, entrar, haySesion, salir, setEmpresaActiva } from "./api";
 import Bandeja from "./Bandeja";
 import Nomina from "./Nomina";
+import Plataforma from "./Plataforma";
 import Productos from "./Productos";
 import SincronizarDIAN from "./SincronizarDIAN";
 import Productividad from "./Productividad";
@@ -155,6 +156,7 @@ export default function App() {
   const [empresaId, setEmpresaId] = useState("");
   const [version, setVersion] = useState(0);
   const [vista, setVista] = useState("documentos");
+  const [recargaYo, setRecargaYo] = useState(0);
   useLatido(sesion);
 
   useEffect(() => {
@@ -162,10 +164,12 @@ export default function App() {
     api("/api/yo/", { sinEmpresa: true })
       .then((r) => {
         setYo(r);
-        if (r.empresas.length) setEmpresaId(String(r.empresas[0].id));
+        // Sin empresas todavía: el administrador arranca en «Empresas y usuarios»
+        if (!r.empresas.length && (r.plataforma || r.administrador)) setVista("plataforma");
+        setEmpresaId((actual) => (r.empresas.some((e) => String(e.id) === actual) ? actual : r.empresas.length ? String(r.empresas[0].id) : ""));
       })
       .catch(() => { salir(); setSesion(false); });
-  }, [sesion]);
+  }, [sesion, recargaYo]);
 
   if (!sesion) return <Login alEntrar={() => setSesion(true)} />;
   if (!yo) return <p className="centro">Cargando…</p>;
@@ -184,6 +188,7 @@ export default function App() {
     ...(!yo.cliente ? [{ id: "nomina", nombre: "Nómina", modulo: "NOM" }] : []),
     ...(!yo.cliente ? [{ id: "productividad", nombre: "Productividad" }] : []),
     { id: "modulos", nombre: "Módulos" },
+    ...(yo.plataforma || yo.administrador ? [{ id: "plataforma", nombre: "Empresas y usuarios" }] : []),
     { id: "seguridad", nombre: "Seguridad" },
   ].filter((p) => !p.modulo || modulos.includes(p.modulo));
   const vistaActual = pestanas.some((p) => p.id === vista) ? vista : pestanas[0].id;
@@ -193,7 +198,7 @@ export default function App() {
       <header>
         <img src="/logo-kaizen-claro.png" alt="Kaizen" className="logo" width="480" height="343" />
         {yo.organizacion && <small>{yo.organizacion}</small>}
-        {yo.selector ? (
+        {yo.selector ? (yo.empresas.length > 0 &&
           <select value={empresaId} onChange={(e) => setEmpresaId(e.target.value)}>
             {yo.empresas.map((e) => (
               <option key={e.id} value={e.id}>{e.es_plantilla ? "📋 Plantilla: " : ""}{e.razon_social} · {e.programa_contable === "WO" ? "World Office" : "SIIGO"}</option>
@@ -215,6 +220,8 @@ export default function App() {
           <Tareas />
         ) : vistaActual === "seguridad" ? (
           <Seguridad empresa={empresa} yo={yo} />
+        ) : vistaActual === "plataforma" ? (
+          <Plataforma alCambiar={() => setRecargaYo((n) => n + 1)} />
         ) : !empresa ? (
           <p className="centro">No tienes empresas asignadas. Pide acceso al administrador.</p>
         ) : vistaActual === "modulos" ? (
