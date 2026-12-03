@@ -1,0 +1,30 @@
+/* ======================================================= Producción */
+.produccion .barra { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.subtabs { display: flex; gap: 4px; }
+.subtabs .tab, .produccion .categorias .tab { background: transparent; color: var(--texto); border: 1px solid var(--borde); }
+.subtabs .tab.activa, .produccion .categorias .tab.activa { background: var(--texto); color: #fff; }
+.produccion .tabla { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; }
+.produccion .tabla th, .produccion .tabla td { padding: 6px 8px; border-bottom: 1px solid var(--borde); text-align: left; }
+.produccion .tabla .num { text-align: right; font-variant-numeric: tabular-nums; }
+.produccion tr.clic { cursor: pointer; }
+.produccion tr.abierta td { background: #eff8ff; }
+.dos-columnas { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: start; }
+.detalle-orden { width: 460px; display: grid; gap: 8px; }
+.detalle-orden .barra { justify-content: space-between; }
+.detalle-orden h3 { margin: 0; }
+input.cantidad { width: 100px; text-align: right; }
+.terminar { display: grid; gap: 8px; }
+.pildora { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; background: #f2f4f7; }
+.pildora.p-PLA { background: #f2f4f7; }
+.pildora.p-PRO { background: #fffaeb; color: #b54708; }
+.pildora.p-TER { background: #ecfdf3; color: #067647; }
+.pildora.p-ANU { background: #fef3f2; color: #b42318; text-decoration: line-through; }
+.formulario { display: grid; gap: 10px; max-width: 620px; }
+.formulario label { display: grid; gap: 4px; }
+.formulario .fila, .existencias .fila { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.formulario .fila select { flex: 1; min-width: 0; }
+.existencias { display: grid; gap: 10px; }
+@media (max-width: 1000px) { .dos-columnas { grid-template-columns: 1fr; } .detalle-orden { width: auto; } }
+button.cerrar-detalle { background: transparent; color: var(--suave); border: 0; font-size: 18px; padding: 2px 6px; height: fit-content; }
+.existencias .fila input, .existencias .fila select { width: auto; }
+.existencias .fila .sub { margin-left: auto; }

@@ -84,15 +84,19 @@ def recetas(request):
     from .recetas import ErrorCosteo, costear
 
     salida = []
-    for r in Receta.objects.filter(empresa=empresa_activa(request)).exclude(estado="INA"):
+    for r in Receta.objects.filter(empresa=empresa_activa(request)).exclude(estado="INA").select_related(
+            "producto_resultado__producto__unidad"):
         try:
             c = costear(r)
             datos = {"costo_porcion": c.costo_porcion, "precio_sugerido": c.precio_sugerido,
                      "precio_carta": c.precio_carta, "costo_pct_carta": c.costo_pct_carta, "avisos": c.avisos}
         except ErrorCosteo as err:
             datos = {"error": str(err)}
+        pr = r.producto_resultado
         salida.append({"id": r.id, "codigo": r.codigo, "nombre": r.nombre, "tipo": r.get_tipo_display(),
-                       "estado": r.get_estado_display(), **datos})
+                       "estado": r.get_estado_display(), **datos,
+                       "produce": {"id": pr.id, "nombre": pr.producto.nombre, "unidad": pr.producto.unidad.nombre,
+                                   "clase": pr.get_clase_display()} if pr else None})
     return Response(salida)
 
 
@@ -170,7 +174,7 @@ def ejecutar_orden(request, pk, paso):
     paso = terminar: {cantidad_real}
     """
     from .models import OrdenProduccion
-    from .produccion import ErrorProduccion, iniciar, terminar
+    from .produccion import ErrorProduccion, anular, iniciar, terminar
 
     e = empresa_activa(request)
     if not _puede_operar(request, e):
@@ -186,6 +190,9 @@ def ejecutar_orden(request, pk, paso):
             r = iniciar(o, request.data.get("ajustes", {}), adicionales)
         elif paso == "terminar":
             r = terminar(o, request.data.get("cantidad_real"))
+        elif paso == "anular":
+            anular(o)
+            return Response({**_orden_json(o), "avisos": []})
         else:
             return Response({"error": "Paso no válido"}, status=404)
     except (ErrorProduccion, KeyError, TypeError, ValueError, ArithmeticError) as err:
@@ -225,9 +232,13 @@ def existencias(request):
     saldos = {r["producto"]: r["t"] for r in
               MovimientoInventario.objects.filter(empresa=e).values("producto").annotate(t=Sum("cantidad"))}
     salida = []
-    for p in ProductoEmpresa.objects.filter(empresa=e, pk__in=saldos).select_related("producto__unidad"):
-        cantidad = saldos[p.id]
+    qs = ProductoEmpresa.objects.filter(empresa=e).select_related("producto__unidad")
+    # ?todos=1: también los productos activos sin movimientos (para elegir componentes de un ensamble)
+    qs = qs.filter(Q(pk__in=saldos) | Q(activo=True)) if request.query_params.get("todos") == "1" else qs.filter(pk__in=saldos)
+    for p in qs:
+        cantidad = saldos.get(p.id, Decimal("0"))
         salida.append({"id": p.id, "codigo": p.producto.codigo, "nombre": p.producto.nombre, "clase": p.get_clase_display(),
+                       "clase_codigo": p.clase,
                        "unidad": p.producto.unidad.nombre, "existencia": cantidad, "costo_promedio": p.costo_promedio,
                        "valor": (cantidad * p.costo_promedio).quantize(Decimal("1")), "negativa": cantidad < 0})
     return Response(sorted(salida, key=lambda x: x["codigo"]))
