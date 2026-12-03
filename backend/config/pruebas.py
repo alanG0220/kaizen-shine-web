@@ -11,10 +11,15 @@ def org(nombre="Kaizen", nit="900000001", **kw):
     return Organizacion.objects.create(nombre=nombre, nit=nit, slug=nombre.lower().replace(" ", "-"), **kw)
 
 
-def empresa(organizacion, nit, nombre=None, programa="SIIGO"):
-    return Empresa.objects.create(
+def empresa(organizacion, nit, nombre=None, programa="SIIGO", modulos=None):
+    """Empresa de prueba; por defecto con todos los módulos contratados."""
+    from empresas.modulos import CATALOGO, activar
+
+    e = Empresa.objects.create(
         organizacion=organizacion, nit=nit, razon_social=nombre or f"Empresa {nit}", programa_contable=programa
     )
+    activar(e, *([m.codigo for m in CATALOGO] if modulos is None else modulos))
+    return e
 
 
 def usuario(nombre, organizacion=None, admin_org=False, plataforma=False, accesos=(), cliente_de=None):

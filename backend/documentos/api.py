@@ -1,3 +1,4 @@
+from empresas.modulos import CATALOGO as CATALOGO_MODULOS, CONTABILIDAD, ConModulo, activos as modulos_activos
 from django.db.models import Q
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import api_view, parser_classes, permission_classes
@@ -63,8 +64,9 @@ def yo(request):
             "cliente": es_cliente(u),
             # El selector de empresas es solo para el personal de la firma (Kaizen)
             "selector": not es_cliente(u),
+            "catalogo_modulos": [{"codigo": m.codigo, "nombre": m.nombre} for m in CATALOGO_MODULOS],
             "empresas": [
-                {**EmpresaSerializer(e).data,
+                {**EmpresaSerializer(e).data, "modulos": sorted(modulos_activos(e)),
                  "rol": "Administrador" if admin else ("Cliente" if es_cliente(u) else roles.get(e.id))}
                 for e in empresas_de(u).filter(activa=True).order_by("es_plantilla", "razon_social")
             ],
@@ -73,6 +75,7 @@ def yo(request):
 
 
 class DocumentoViewSet(PorEmpresaMixin, viewsets.ReadOnlyModelViewSet):
+    permission_classes = [ConEmpresaActiva, ConModulo(CONTABILIDAD)]
     serializer_class = DocumentoSerializer
     queryset = Documento.objects.select_related("tercero").prefetch_related("lineas")
 
@@ -100,7 +103,7 @@ class TerceroViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 @api_view(["POST"])
-@permission_classes([ConEmpresaActiva])
+@permission_classes([ConEmpresaActiva, ConModulo(CONTABILIDAD)])
 @parser_classes([MultiPartParser])
 def cargar(request):
     """Sube el ZIP de XML y/o el listado Excel de la DIAN a la empresa activa."""
@@ -146,7 +149,7 @@ class SincronizacionSerializer(serializers.ModelSerializer):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([ConEmpresaActiva])
+@permission_classes([ConEmpresaActiva, ConModulo(CONTABILIDAD)])
 def sincronizar_dian(request):
     """
     GET: últimas sincronizaciones de la empresa activa (para ver el avance).
@@ -174,3 +177,140 @@ def sincronizar_dian(request):
     lanzar(sinc, e.validated_data["token"])
     sinc.refresh_from_db()
     return Response(SincronizacionSerializer(sinc).data, status=202)
+
+
+# ====================================================================== causación y bandeja de revisión
+def _puede(request, empresa, *roles):
+    from empresas.tenancy import rol_en
+
+    return rol_en(request, empresa) in roles
+
+
+def _causacion_json(c):
+    from .causacion import totales
+
+    if c is None:
+        return None
+    t = totales(c)
+    return {
+        "version": c.version, "origen": c.origen, "origen_nombre": c.get_origen_display(), "confianza": c.confianza,
+        "motivo": c.motivo, "concepto_retencion": c.concepto_retencion, "completa": c.completa,
+        "avisos": [a for a in c.avisos.splitlines() if a],
+        "debitos": t.debitos, "creditos": t.creditos, "cuadra": t.cuadra,
+        "movimientos": [
+            {"id": m.id, "clase": m.clase, "cuenta_id": m.cuenta_id,
+             "cuenta": f"{m.cuenta.codigo} {m.cuenta.nombre}" if m.cuenta_id else None,
+             "descripcion": m.descripcion, "centro_costo": m.centro_costo,
+             "debito": m.debito, "credito": m.credito, "motivo": m.motivo}
+            for m in c.movimientos.select_related("cuenta")
+        ],
+    }
+
+
+def _documento(request, pk):
+    from rest_framework.exceptions import NotFound
+
+    d = Documento.objects.filter(empresa=empresa_activa(request), pk=pk).select_related("tercero").first()
+    if d is None:
+        raise NotFound("Documento no encontrado")
+    return d
+
+
+class CausarEntrada(serializers.Serializer):
+    concepto = serializers.CharField(required=False, allow_blank=True, max_length=60)
+    cuentas_por_linea = serializers.DictField(child=serializers.IntegerField(), required=False)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(CONTABILIDAD)])
+def causacion(request, pk):
+    """GET: causación vigente del documento. POST: volver a causar (opcional: concepto y cuentas por línea)."""
+    from .causacion import NoSePuedeAprobar, causar, vigente
+
+    d = _documento(request, pk)
+    if request.method == "GET":
+        registrar(request.user, Evento.Accion.VER, d.empresa, d)
+        return Response({"documento": DocumentoSerializer(d).data, "causacion": _causacion_json(vigente(d))})
+    if not _puede(request, d.empresa, "ADM", "CON", "AUX"):
+        return Response({"error": "No tiene permiso para causar"}, status=403)
+    e = CausarEntrada(data=request.data)
+    e.is_valid(raise_exception=True)
+    cuentas = {int(k): v for k, v in e.validated_data.get("cuentas_por_linea", {}).items()}
+    try:
+        c = causar(d, request.user, e.validated_data.get("concepto") or None, cuentas)
+    except NoSePuedeAprobar as err:
+        return Response({"error": str(err)}, status=400)
+    d.refresh_from_db()
+    return Response({"documento": DocumentoSerializer(d).data, "causacion": _causacion_json(c)})
+
+
+class AprobarEntrada(serializers.Serializer):
+    cambios = serializers.DictField(child=serializers.IntegerField(), required=False)
+    solo_revisar = serializers.BooleanField(default=False)
+
+
+@api_view(["POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(CONTABILIDAD)])
+def aprobar_documento(request, pk):
+    """
+    Aprueba la causación vigente (contador o administrador). El auxiliar solo puede
+    corregir y marcarla revisada (solo_revisar=true) para que el contador la apruebe.
+    """
+    from .causacion import NoSePuedeAprobar, aprobar
+
+    d = _documento(request, pk)
+    e = AprobarEntrada(data=request.data)
+    e.is_valid(raise_exception=True)
+    solo = e.validated_data["solo_revisar"]
+    if not _puede(request, d.empresa, *(("ADM", "CON", "AUX") if solo else ("ADM", "CON"))):
+        return Response({"error": "Solo el contador o un administrador aprueba; el auxiliar marca revisado."}, status=403)
+    try:
+        c = aprobar(d, request.user, {int(k): v for k, v in e.validated_data.get("cambios", {}).items()}, solo)
+    except NoSePuedeAprobar as err:
+        return Response({"error": str(err)}, status=400)
+    d.refresh_from_db()
+    return Response({"documento": DocumentoSerializer(d).data, "causacion": _causacion_json(c)})
+
+
+class LoteEntrada(serializers.Serializer):
+    ids = serializers.ListField(child=serializers.IntegerField(), min_length=1, max_length=500)
+
+
+@api_view(["POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(CONTABILIDAD)])
+def aprobar_lote(request):
+    """Aprueba en lote las causaciones completas; devuelve las que no se pudieron con su motivo."""
+    from .causacion import aprobar_lote as aprobar_varios
+
+    empresa = empresa_activa(request)
+    if not _puede(request, empresa, "ADM", "CON"):
+        return Response({"error": "Solo el contador o un administrador aprueba"}, status=403)
+    e = LoteEntrada(data=request.data)
+    e.is_valid(raise_exception=True)
+    aprobados, errores = aprobar_varios(empresa, e.validated_data["ids"], request.user)
+    return Response({"aprobados": aprobados, "errores": errores})
+
+
+@api_view(["POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(CONTABILIDAD)])
+def causar_pendientes(request):
+    """Causa todos los documentos importados de la empresa activa."""
+    from .causacion import causar_pendientes as causar_todos
+
+    empresa = empresa_activa(request)
+    if not _puede(request, empresa, "ADM", "CON", "AUX"):
+        return Response({"error": "No tiene permiso para causar"}, status=403)
+    return Response(causar_todos(empresa, request.user))
+
+
+@api_view(["GET"])
+@permission_classes([ConEmpresaActiva, ConModulo(CONTABILIDAD)])
+def cuentas(request):
+    """Cuentas del plan de la empresa activa que aceptan movimiento (para elegir en la bandeja)."""
+    from empresas.models import CuentaPUC
+
+    qs = CuentaPUC.objects.filter(empresa=empresa_activa(request), movimiento=True)
+    if request.query_params.get("buscar"):
+        b = request.query_params["buscar"]
+        qs = qs.filter(Q(codigo__startswith=b) | Q(nombre__icontains=b))
+    return Response([{"id": c.id, "codigo": c.codigo, "nombre": c.nombre} for c in qs[:300]])
