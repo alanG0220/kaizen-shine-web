@@ -1,9 +1,10 @@
 from django.contrib import admin
-from import_export import resources
+from import_export import fields, resources
+from import_export.widgets import ForeignKeyWidget
 from import_export.admin import ImportExportMixin
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import Acceso, Bodega, CuentaPUC, Empresa, FormaPago, Impuesto, Organizacion, PerfilUsuario, Sede, TipoComprobante
+from .models import ModuloEmpresa, Acceso, Bodega, CuentaPUC, Empresa, FormaPago, Impuesto, Organizacion, PerfilUsuario, Sede, TipoComprobante
 
 
 class SedeInline(admin.TabularInline):
@@ -38,13 +39,64 @@ class EmpresaRecurso(resources.ModelResource):
                   "agente_retencion_iva", "gran_contribuyente", "autorretenedor", "regimen_simple", "municipios_ica", "activa")
 
 
+class ModuloInline(admin.TabularInline):
+    """Venta por módulos: lo que el cliente contrató (POS, contabilidad, nómina…)."""
+
+    model = ModuloEmpresa
+    extra = 0
+    fields = ("modulo", "activo", "desde", "hasta", "nota")
+
+
+class ModuloRecurso(resources.ModelResource):
+    """Activación masiva por Excel. Columnas: empresa (NIT), modulo (CONT/FACT/POS/NOM/COST), activo, desde, hasta, nota."""
+
+    empresa = fields.Field(attribute="empresa", column_name="empresa", widget=ForeignKeyWidget(Empresa, "nit"))
+
+    class Meta:
+        model = ModuloEmpresa
+        import_id_fields = ("empresa", "modulo")
+        fields = ("empresa", "modulo", "activo", "desde", "hasta", "nota")
+
+
+@admin.register(ModuloEmpresa)
+class ModuloEmpresaAdmin(ImportExportMixin, SimpleHistoryAdmin):
+    resource_classes = [ModuloRecurso]
+    list_display = ("empresa", "modulo", "activo", "desde", "hasta", "nota")
+    list_filter = ("modulo", "activo", "empresa__organizacion")
+    search_fields = ("empresa__razon_social", "empresa__nit")
+
+
 @admin.register(Empresa)
 class EmpresaAdmin(ImportExportMixin, SimpleHistoryAdmin):
     resource_classes = [EmpresaRecurso]
     list_display = ("razon_social", "nit", "organizacion", "programa_contable", "es_plantilla", "plantilla_publica", "activa")
     list_filter = ("organizacion", "programa_contable", "es_plantilla", "activa")
     search_fields = ("razon_social", "nit")
-    inlines = [SedeInline, ComprobanteInline, AccesoInline]
+    inlines = [ModuloInline, SedeInline, ComprobanteInline, AccesoInline]
+    actions = ["crear_predeterminados", "auditar_impuestos"]
+
+    @admin.action(description="Crear retenciones y tipos de documento predeterminados")
+    def crear_predeterminados(self, request, queryset):
+        from .impuestos import crear_predeterminados
+        from .tipos_documento import crear_tipos
+
+        for e in queryset:
+            r, t = crear_predeterminados(e), crear_tipos(e)
+            self.message_user(request, f"{e}: {len(r)} retenciones y {len(t)} tipos de documento creados.")
+
+    @admin.action(description="Auditar impuestos (tarifas manuales y cuentas de otra tarifa)")
+    def auditar_impuestos(self, request, queryset):
+        from django.contrib import messages
+
+        from .impuestos import auditar
+
+        for e in queryset:
+            hallazgos = auditar(e)
+            if not hallazgos:
+                self.message_user(request, f"{e}: sin hallazgos.")
+            for h in hallazgos:
+                self.message_user(request, f"{e} · {h.impuesto}: {h.problema} → {h.correccion}",
+                                  messages.ERROR if h.gravedad == "error" else messages.WARNING)
 
 
 @admin.register(Sede)
@@ -80,8 +132,9 @@ class ComprobanteAdmin(ImportExportMixin, SimpleHistoryAdmin):
 
 @admin.register(Impuesto)
 class ImpuestoAdmin(ImportExportMixin, SimpleHistoryAdmin):
-    list_display = ("empresa", "tipo", "nombre", "porcentaje", "cuenta", "concepto", "activo")
-    list_filter = ("empresa", "tipo")
+    list_display = ("empresa", "tipo", "nombre", "porcentaje", "cuenta", "clave_legal", "predeterminado", "activo")
+    list_filter = ("empresa", "tipo", "predeterminado")
+    readonly_fields = ("clave_legal", "predeterminado")
 
 
 @admin.register(FormaPago)

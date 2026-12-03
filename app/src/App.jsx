@@ -104,6 +104,24 @@ function Carga({ empresa, alTerminar }) {
   );
 }
 
+function Modulos({ empresa, catalogo }) {
+  const activos = empresa.modulos || [];
+  return (
+    <section>
+      <h2>Módulos de {empresa.razon_social}</h2>
+      <p className="ayuda">Kaizen se contrata por módulos. Para activar uno nuevo, comunícate con tu asesor de Kaizen.</p>
+      <div className="modulos">
+        {catalogo.map((m) => (
+          <div key={m.codigo} className={activos.includes(m.codigo) ? "modulo activo" : "modulo"}>
+            <b>{m.nombre}</b>
+            <span>{activos.includes(m.codigo) ? "Contratado" : "Disponible para contratar"}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Documentos({ empresa, version }) {
   const [docs, setDocs] = useState([]);
   const [estado, setEstado] = useState("");
@@ -197,6 +215,15 @@ export default function App() {
   if (!yo) return <p className="centro">Cargando…</p>;
   const empresa = yo.empresas.find((e) => String(e.id) === empresaId);
   setEmpresaActiva(empresa?.id);
+  // Venta por módulos: solo se muestra lo que la empresa tiene contratado.
+  const modulos = empresa?.modulos || [];
+  const pestanas = [
+    { id: "documentos", nombre: "Documentos", modulo: "CONT" },
+    { id: "productos", nombre: "Productos", modulo: "COST" },
+    ...(!yo.cliente ? [{ id: "productividad", nombre: "Productividad" }] : []),
+    { id: "modulos", nombre: "Módulos" },
+  ].filter((p) => !p.modulo || modulos.includes(p.modulo));
+  const vistaActual = pestanas.some((p) => p.id === vista) ? vista : pestanas[0].id;
 
   return (
     <>
@@ -213,11 +240,9 @@ export default function App() {
           <b className="empresa-fija">{empresa?.razon_social}</b>
         )}
         <nav>
-          <button className={vista === "documentos" ? "tab activa" : "tab"} onClick={() => setVista("documentos")}>Documentos</button>
-          <button className={vista === "productos" ? "tab activa" : "tab"} onClick={() => setVista("productos")}>Productos</button>
-          {!yo.cliente && (
-            <button className={vista === "productividad" ? "tab activa" : "tab"} onClick={() => setVista("productividad")}>Productividad</button>
-          )}
+          {pestanas.map((p) => (
+            <button key={p.id} className={vistaActual === p.id ? "tab activa" : "tab"} onClick={() => setVista(p.id)}>{p.nombre}</button>
+          ))}
         </nav>
         <span className="usuario">{yo.nombre}{empresa?.rol && ` · ${empresa.rol}`}</span>
         <button className="secundario" onClick={async () => { await salir(); setSesion(false); setYo(null); }}>Salir</button>
@@ -225,9 +250,11 @@ export default function App() {
       <main>
         {!empresa ? (
           <p className="centro">No tienes empresas asignadas. Pide acceso al administrador.</p>
-        ) : vista === "productividad" && !yo.cliente ? (
+        ) : vistaActual === "modulos" ? (
+          <Modulos empresa={empresa} catalogo={yo.catalogo_modulos} />
+        ) : vistaActual === "productividad" ? (
           <Productividad key={empresa.id} empresa={empresa} />
-        ) : vista === "productos" ? (
+        ) : vistaActual === "productos" ? (
           <Productos key={empresa.id} empresa={empresa} />
         ) : (
           <>

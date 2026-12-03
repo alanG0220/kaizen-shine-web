@@ -1,3 +1,4 @@
+from empresas.modulos import COSTOS, ConModulo
 from django.db.models import Exists, OuterRef, Q
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
@@ -11,7 +12,7 @@ from .servicios import activar
 
 
 @api_view(["GET"])
-@permission_classes([ConEmpresaActiva])
+@permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
 def catalogo(request):
     """Catálogo visible para la organización, marcando qué está activo en la empresa activa."""
     e = empresa_activa(request)
@@ -44,7 +45,7 @@ class ActivarEntrada(serializers.Serializer):
 
 
 @api_view(["POST"])
-@permission_classes([ConEmpresaActiva])
+@permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
 def activar_productos(request):
     """Activa o desactiva productos/grupos en la empresa activa. Solo contador o administrador."""
     e = empresa_activa(request)

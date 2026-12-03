@@ -18,12 +18,12 @@ class MunicipioRecurso(resources.ModelResource):
 
 
 class ConceptoRecurso(resources.ModelResource):
-    """Columnas: tabla (id), codigo, nombre, tipo (COM/SER/HON/ARR/TRA/OTR), base_minima_uvt, tarifa_declarante, tarifa_no_declarante, nota."""
+    """Columnas: tabla (id), codigo, nombre, tipo (COM/SER/HON/ARR/TRA/OTR), base_minima_uvt, tarifa_declarante, tarifa_no_declarante, cuenta_puc, nota."""
 
     class Meta:
         model = ConceptoRetencion
         import_id_fields = ("tabla", "codigo")
-        fields = ("tabla", "codigo", "nombre", "tipo", "base_minima_uvt", "tarifa_declarante", "tarifa_no_declarante", "nota")
+        fields = ("tabla", "codigo", "nombre", "tipo", "base_minima_uvt", "tarifa_declarante", "tarifa_no_declarante", "cuenta_puc", "nota")
 
 
 class TarifaICARecurso(resources.ModelResource):
@@ -40,7 +40,7 @@ class TablaRecurso(resources.ModelResource):
 
     class Meta:
         model = TablaTarifas
-        fields = ("id", "nombre", "alcance", "municipio", "vigente_desde", "vigente_hasta", "norma", "uvt", "reteiva_porcentaje",
+        fields = ("id", "nombre", "alcance", "municipio", "vigente_desde", "vigente_hasta", "norma", "uvt", "reteiva_porcentaje", "cuenta_reteiva", "cuenta_reteica",
                   "reteica_base_compras_uvt", "reteica_base_servicios_uvt", "tarifa_residual_comercio",
                   "tarifa_residual_servicios", "estado", "notas")
 

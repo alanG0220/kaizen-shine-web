@@ -55,6 +55,10 @@ class TablaTarifas(models.Model):
     # Nacional
     uvt = models.DecimalField("Valor UVT", max_digits=10, decimal_places=0, null=True, blank=True)
     reteiva_porcentaje = models.DecimalField("ReteIVA (% del IVA)", max_digits=5, decimal_places=2, null=True, blank=True)
+    cuenta_reteiva = models.CharField("Cuenta PUC de ReteIVA", max_length=8, blank=True, default="2367",
+                                      help_text="Cuenta (o grupo) del PUC donde debe quedar el ReteIVA. Predeterminada.")
+    cuenta_reteica = models.CharField("Cuenta PUC de ReteICA", max_length=8, blank=True, default="2368",
+                                      help_text="Cuenta (o grupo) del PUC donde debe quedar el ReteICA. Predeterminada.")
     # Municipal (ReteICA)
     reteica_base_compras_uvt = models.DecimalField("ReteICA: base mínima compras (UVT)", max_digits=8, decimal_places=2, null=True, blank=True)
     reteica_base_servicios_uvt = models.DecimalField("ReteICA: base mínima servicios (UVT)", max_digits=8, decimal_places=2, null=True, blank=True)
@@ -123,6 +127,8 @@ class ConceptoRetencion(models.Model):
     base_minima_uvt = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     tarifa_declarante = models.DecimalField("Tarifa declarante (%)", max_digits=5, decimal_places=2)
     tarifa_no_declarante = models.DecimalField("Tarifa no declarante (%)", max_digits=5, decimal_places=2)
+    cuenta_puc = models.CharField("Cuenta PUC", max_length=8, default="2365",
+                                  help_text="Subcuenta del PUC (Decreto 2650/93) donde debe quedar esta retención, ej. 236540 compras.")
     nota = models.CharField(max_length=250, blank=True)
     history = HistoricalRecords()
 
