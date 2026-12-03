@@ -16,7 +16,7 @@ export const EMPRESA = {
   // Pegar aquí la dirección completa de cada perfil (https://...).
   // Las que queden vacías NO se muestran en la página: nunca hay enlaces sin destino.
   redes: {
-    instagram: "",
+    instagram: "https://www.instagram.com/kayzensas/",
     facebook: "https://www.facebook.com/profile.php?id=100063617646846",
     linkedin: "",
     tiktok: "",
