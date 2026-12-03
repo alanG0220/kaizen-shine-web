@@ -1,0 +1,25 @@
+/* ======================================================= Configuración del POS */
+.config-pos .barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.config-cuerpo { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 12px; }
+.config-menu { display: grid; gap: 12px; position: sticky; top: 12px; }
+.config-menu h4 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); }
+.config-menu button { display: block; width: 100%; text-align: left; background: transparent; color: var(--texto); border: 0; padding: 7px 10px; border-radius: 6px; }
+.config-menu button:hover { background: rgba(60, 132, 204, .1); }
+.config-menu button.activa { background: #dce5ff; color: #0060b9; font-weight: 600; }
+.config-contenido { display: grid; gap: 12px; min-width: 0; }
+.config-contenido .punto { max-width: 320px; }
+.editor .barra h3 { margin: 0; }
+.formulario-config { display: grid; gap: 12px; }
+.formulario-config .campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 14px; }
+.formulario-config .campo { margin: 0; min-width: 0; }
+.formulario-config .campo input:not([type=checkbox]), .formulario-config .campo select { width: 100%; min-width: 0; }
+.formulario-config .campo-bool { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 8px; }
+.formulario-config .acciones { display: flex; gap: 8px; justify-content: flex-end; }
+button.enlace { background: none; border: 0; color: #246cb4; padding: 0; justify-self: start; }
+.tabla-config { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--tarjeta); }
+.tabla-config th, .tabla-config td { padding: 6px 8px; border-bottom: 1px solid var(--borde); text-align: left; white-space: nowrap; }
+.tabla-config tr.inactiva td { color: var(--suave); text-decoration: line-through; }
+.acciones-fila { display: flex; gap: 6px; justify-content: flex-end; }
+.desliza { overflow-x: auto; }
+@media (max-width: 900px) { .config-cuerpo { grid-template-columns: 1fr; } .config-menu { position: static; } }
+.config-contenido > *, .editor { min-width: 0; }

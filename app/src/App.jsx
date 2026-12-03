@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useLatido } from "./actividad";
 import { api, entrar, haySesion, salir, setEmpresaActiva } from "./api";
 import Bandeja from "./Bandeja";
+import Nomina from "./Nomina";
 import Productos from "./Productos";
 import SincronizarDIAN from "./SincronizarDIAN";
 import Productividad from "./Productividad";
@@ -180,6 +181,7 @@ export default function App() {
     { id: "caja", nombre: "Caja", modulo: "POS" },
     ...(["Administrador", "Contador"].includes(empresa?.rol)
       ? [{ id: "auditoria-caja", nombre: "Auditoría de caja", modulo: "POS" }] : []),
+    ...(!yo.cliente ? [{ id: "nomina", nombre: "Nómina", modulo: "NOM" }] : []),
     ...(!yo.cliente ? [{ id: "productividad", nombre: "Productividad" }] : []),
     { id: "modulos", nombre: "Módulos" },
     { id: "seguridad", nombre: "Seguridad" },
@@ -225,6 +227,8 @@ export default function App() {
           <Caja key={empresa.id} empresa={empresa} />
         ) : vistaActual === "auditoria-caja" ? (
           <AuditoriaCaja key={empresa.id} empresa={empresa} />
+        ) : vistaActual === "nomina" ? (
+          <Nomina key={empresa.id} empresa={empresa} />
         ) : vistaActual === "productos" ? (
           <Productos key={empresa.id} empresa={empresa} />
         ) : (

@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "actividad",
     "inventario",
     "pos",
+    "nomina",
     "publico",
     "tributario",
     "seguridad",
