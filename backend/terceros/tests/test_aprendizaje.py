@@ -19,7 +19,7 @@ class AprendizajeTest(TestCase):
         self.c_gasto = CuentaPUC.objects.create(empresa=self.wiki, codigo="5195", nombre="Diversos")
         self.carnes = Tercero.objects.create(nit="900123456", nombre="Carnes SAS")
         self.nuevo = Tercero.objects.create(nit="800111222", nombre="Fruver Nuevo SAS")
-        activar(self.wiki, grupos=[GrupoInventario.objects.get(codigo="FRUV").id])
+        activar(self.wiki, grupos=[GrupoInventario.objects.get(codigo="FRU").id])
 
     def test_reconoce_producto_por_sinonimo_de_factura(self):
         self.assertEqual(reconocer_producto(self.wiki, "CEB. CABEZONA BLANCA X KG").nombre, "Cebolla cabezona blanca")

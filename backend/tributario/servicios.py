@@ -98,6 +98,9 @@ class Retencion:
     concepto: str = ""
     motivo: str = ""
     norma: str = ""
+    cuenta_puc: str = ""  # cuenta (o grupo) PUC predeterminada por la tabla legal
+    clave: str = ""  # identifica la tarifa legal: une el cálculo con el impuesto de la empresa
+    municipio: str = ""  # código DANE (solo ICA)
 
 
 @dataclass
@@ -116,6 +119,29 @@ def _redondear(v):
 
 def _responsabilidades(tercero):
     return {r.strip().upper() for r in (tercero.responsabilidades or "").split(";") if r.strip()}
+
+
+def _p(v):
+    """$2.000.000"""
+    return "$" + f"{Decimal(v):,.0f}".replace(",", ".")
+
+
+def _n(v):
+    """2,5 · 13,8 · 27"""
+    return f"{Decimal(v).normalize():f}".replace(".", ",")
+
+
+def clave_legal(tipo, tarifa, concepto="", municipio=""):
+    """
+    Llave estable de una tarifa legal: RTF:COMPRAS_GENERALES:2.50 · RIV:15.00 · RIC:11001:13.800.
+    Une el cálculo con el impuesto configurado en la empresa, para que cada tarifa
+    tenga siempre su propia cuenta (nunca una cuenta de otra tarifa).
+    """
+    if tipo == "RTF":
+        return f"RTF:{concepto}:{Decimal(tarifa):.2f}"
+    if tipo == "RIC":
+        return f"RIC:{municipio}:{Decimal(tarifa):.3f}"
+    return f"{tipo}:{Decimal(tarifa):.2f}"
 
 
 def calcular_retenciones(empresa, tercero, fecha, base, iva=CERO, concepto_codigo="COMPRAS_GENERALES",
@@ -140,7 +166,8 @@ def calcular_retenciones(empresa, tercero, fecha, base, iva=CERO, concepto_codig
         base_min = nal.pesos(concepto.base_minima_uvt)
         declarante = tercero.declarante if tercero.declarante is not None else True
         tarifa = concepto.tarifa_declarante if declarante else concepto.tarifa_no_declarante
-        ret = Retencion("RENTA", False, base, tarifa, CERO, concepto.nombre, "", nal.norma)
+        ret = Retencion("RENTA", False, base, tarifa, CERO, concepto.nombre, "", nal.norma,
+                        cuenta_puc=concepto.cuenta_puc, clave=clave_legal("RTF", tarifa, concepto=concepto.codigo))
         if empresa.regimen_simple:
             ret.motivo = "La empresa pertenece al régimen simple: no practica retención en la fuente."
         elif not empresa.agente_retencion:
@@ -150,18 +177,19 @@ def calcular_retenciones(empresa, tercero, fecha, base, iva=CERO, concepto_codig
         elif "O-47" in resp:
             ret.motivo = "El proveedor pertenece al régimen simple (O-47)."
         elif base < base_min:
-            ret.motivo = f"Base ${base:,.0f} menor que la mínima de {concepto.base_minima_uvt} UVT (${base_min:,.0f})."
+            ret.motivo = f"Base {_p(base)} menor que la mínima de {_n(concepto.base_minima_uvt)} UVT ({_p(base_min)})."
         else:
             ret.aplica, ret.valor = True, _redondear(base * tarifa / 100)
-            ret.motivo = (f"{concepto.nombre}: {tarifa}% ({'declarante' if declarante else 'no declarante'}) "
-                          f"sobre ${base:,.0f}; base mínima {concepto.base_minima_uvt} UVT.")
+            ret.motivo = (f"{concepto.nombre}: {_n(tarifa)} % ({'declarante' if declarante else 'no declarante'}) "
+                          f"sobre {_p(base)}; base mínima {_n(concepto.base_minima_uvt)} UVT.")
             if tercero.declarante is None:
                 r.avisos.append("No se sabe si el proveedor es declarante: se usó la tarifa de declarante. Confírmelo en su ficha.")
         r.retenciones.append(ret)
 
     # ---- ReteIVA
     if iva > 0:
-        rv = Retencion("IVA", False, iva, nal.reteiva_porcentaje or CERO, CERO, "ReteIVA", "", nal.norma)
+        rv = Retencion("IVA", False, iva, nal.reteiva_porcentaje or CERO, CERO, "ReteIVA", "", nal.norma,
+                       cuenta_puc=nal.cuenta_reteiva, clave=clave_legal("RIV", nal.reteiva_porcentaje or CERO))
         base_min_iva = nal.pesos(concepto.base_minima_uvt) if concepto else CERO
         if not empresa.agente_retencion_iva:
             rv.motivo = "La empresa no es agente de retención de IVA."
@@ -174,10 +202,10 @@ def calcular_retenciones(empresa, tercero, fecha, base, iva=CERO, concepto_codig
         elif not nal.reteiva_porcentaje:
             rv.motivo = "La tabla vigente no define el porcentaje de ReteIVA."
         elif base < base_min_iva:
-            rv.motivo = f"La compra (${base:,.0f}) no supera la base mínima (${base_min_iva:,.0f})."
+            rv.motivo = f"La compra ({_p(base)}) no supera la base mínima ({_p(base_min_iva)})."
         else:
             rv.aplica, rv.valor = True, _redondear(iva * nal.reteiva_porcentaje / 100)
-            rv.motivo = f"{nal.reteiva_porcentaje}% del IVA (${iva:,.0f})."
+            rv.motivo = f"{_n(nal.reteiva_porcentaje)} % del IVA ({_p(iva)})."
         r.retenciones.append(rv)
 
     # ---- ReteICA
@@ -205,14 +233,16 @@ def calcular_retenciones(empresa, tercero, fecha, base, iva=CERO, concepto_codig
         base_uvt = mun.reteica_base_servicios_uvt if es_servicio else mun.reteica_base_compras_uvt
         base_min = mun.pesos(base_uvt or 0, nal.uvt)
         ri.tarifa = por_mil or CERO
+        ri.cuenta_puc, ri.municipio = mun.cuenta_reteica or "2368", municipio.codigo_dane
+        ri.clave = clave_legal("RIC", ri.tarifa, municipio=municipio.codigo_dane)
         if mun.reteica_excluye_regimen_simple and "O-47" in resp:
             ri.motivo = "El proveedor pertenece al régimen simple: no se le practica ReteICA en este municipio."
         elif not por_mil:
             ri.motivo = "No hay tarifa ICA definida para esta actividad."
         elif base < base_min:
-            ri.motivo = f"Base ${base:,.0f} menor que la mínima de {base_uvt} UVT (${base_min:,.0f})."
+            ri.motivo = f"Base {_p(base)} menor que la mínima de {_n(base_uvt)} UVT ({_p(base_min)})."
         else:
             ri.aplica, ri.valor = True, _redondear(base * por_mil / 1000)
-            ri.motivo = f"{por_mil} por mil sobre ${base:,.0f} ({municipio.nombre})."
+            ri.motivo = f"{_n(por_mil)} por mil sobre {_p(base)} ({municipio.nombre})."
         r.retenciones.append(ri)
     return r

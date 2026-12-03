@@ -4,8 +4,18 @@ empresa → sede (centro de costo) → bodega, plan de cuentas, tipos de comprob
 y acceso de usuarios por empresa con rol.
 """
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from simple_history.models import HistoricalRecords
+
+from .modulos import CHOICES as MODULOS
+from .tipos_documento import CHOICES as CLASES_DOCUMENTO
+
+
+def _hoy():
+    from django.utils import timezone
+
+    return timezone.localdate()
 
 
 class Organizacion(models.Model):
@@ -147,6 +157,27 @@ class Empresa(models.Model):
                 )
 
 
+class ModuloEmpresa(models.Model):
+    """Módulo contratado por una empresa (venta por módulos: solo POS, solo nómina, etc.)."""
+
+    empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, related_name="modulos")
+    modulo = models.CharField(max_length=4, choices=MODULOS)
+    activo = models.BooleanField(default=True)
+    desde = models.DateField(default=_hoy)
+    hasta = models.DateField(null=True, blank=True, help_text="Vacío = sin fecha de fin.")
+    nota = models.CharField("Nota comercial (plan, contrato)", max_length=200, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        unique_together = [("empresa", "modulo")]
+        ordering = ["empresa", "modulo"]
+        verbose_name = "módulo contratado"
+        verbose_name_plural = "módulos contratados"
+
+    def __str__(self):
+        return f"{self.empresa} · {self.get_modulo_display()}"
+
+
 class Sede(models.Model):
     """Equivale al centro de costo de SIIGO."""
 
@@ -202,17 +233,24 @@ class TipoComprobante(models.Model):
     (una empresa puede tener varios del mismo tipo, ej. dos FC).
     """
 
-    class Clase(models.TextChoices):
-        FACTURA = "FC", "Factura de compra"
-        NOTA_CREDITO = "NC", "Nota crédito (compra)"
-        NOTA_DEBITO = "ND", "Nota débito (compra)"
-        DOC_SOPORTE = "DS", "Documento soporte"
-        CONTABLE = "CC", "Comprobante contable"
+    class Clase:  # compatibilidad: el catálogo completo está en tipos_documento.py
+        FACTURA, NOTA_CREDITO, NOTA_DEBITO, DOC_SOPORTE, CONTABLE = "FC", "NC", "ND", "DS", "CC"
+
+    OPCIONES_COPIABLES = ("titulo", "habilita_reteiva", "habilita_reteica", "maneja_aiu", "incluye_decimales",
+                          "otros_impuestos_cargo")
 
     empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, related_name="comprobantes")
-    clase = models.CharField(max_length=2, choices=Clase.choices)
+    clase = models.CharField(max_length=3, choices=CLASES_DOCUMENTO)
     codigo_programa = models.CharField("Código en el programa contable", max_length=20)
     nombre = models.CharField(max_length=100)
+    titulo = models.CharField("Título impreso en el documento", max_length=100, blank=True)
+    habilita_reteiva = models.BooleanField("Permite ReteIVA", default=True)
+    habilita_reteica = models.BooleanField("Permite ReteICA", default=True)
+    maneja_aiu = models.BooleanField("Maneja AIU (administración, imprevistos y utilidad)", default=False)
+    incluye_decimales = models.BooleanField(default=False)
+    otros_impuestos_cargo = models.BooleanField("Otros impuestos cargo (bebidas, ultraprocesados…)", default=False)
+    cuenta_descuentos = models.ForeignKey(CuentaPUC, on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+                                          help_text="Cuenta para descuentos por ítem.")
     id_externo = models.CharField("ID en SIIGO / World Office", max_length=60, blank=True)
     pide_centro_costo = models.BooleanField(default=False)
     centro_costo_obligatorio = models.BooleanField(default=False)
@@ -230,12 +268,22 @@ class TipoComprobante(models.Model):
     def __str__(self):
         return f"{self.clase}-{self.codigo_programa} {self.nombre}"
 
+    @property
+    def definicion(self):
+        from .tipos_documento import POR_CODIGO
+
+        return POR_CODIGO.get(self.clase)
+
 
 class Impuesto(models.Model):
     """
-    Impuestos y retenciones configurados en el programa contable de la empresa
-    (taxes de SIIGO). La tarifa y la base mínima legales viven en la tabla de
-    tarifas por año; aquí está cómo se llama y a qué cuenta va en el programa.
+    Impuestos y retenciones de la empresa con su cuenta contable.
+
+    Mejora Kaizen frente a SIIGO: allí cada impuesto se crea a mano, con cualquier
+    tarifa y cualquier cuenta (se ven ReteICA del 10 por mil contabilizados en la
+    cuenta del 13,8). Aquí las retenciones son PREDETERMINADAS: nacen de la tabla
+    legal vigente (clave_legal), con su propia cuenta auxiliar bajo la cuenta PUC
+    que fija la ley; no se aceptan tarifas manuales ni cuentas de otra tarifa.
     """
 
     class Tipo(models.TextChoices):
@@ -244,14 +292,28 @@ class Impuesto(models.Model):
         RETEFUENTE = "RTF", "Retención en la fuente"
         RETEIVA = "RIV", "ReteIVA"
         RETEICA = "RIC", "ReteICA"
+        BEBIDAS = "IBA", "Bebidas azucaradas"
+        ULTRAPROCESADOS = "IUP", "Comestibles ultraprocesados"
+        AD_VALOREM = "ADV", "Ad-Valorem"
+
+    RETENCIONES = ("RTF", "RIV", "RIC")
 
     empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, related_name="impuestos")
     tipo = models.CharField(max_length=3, choices=Tipo.choices)
     nombre = models.CharField(max_length=120)
-    porcentaje = models.DecimalField(max_digits=7, decimal_places=4)
-    cuenta = models.ForeignKey(CuentaPUC, on_delete=models.PROTECT, null=True, blank=True)
+    porcentaje = models.DecimalField("Tarifa (%)", max_digits=7, decimal_places=4,
+                                     help_text="ReteICA también en %: 13,8 por mil = 1,38 %.")
+    por_valor = models.BooleanField("Se liquida por valor (no por %)", default=False)
+    cuenta = models.ForeignKey(CuentaPUC, on_delete=models.PROTECT, null=True, blank=True,
+                               help_text="Cuenta de compras (la que usa la causación).")
+    cuenta_ventas = models.ForeignKey(CuentaPUC, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    cuenta_devolucion_ventas = models.ForeignKey(CuentaPUC, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    cuenta_devolucion_compras = models.ForeignKey(CuentaPUC, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     concepto = models.CharField("Concepto de retención (ej. compras, servicios)", max_length=60, blank=True)
     municipio = models.CharField("Municipio (solo ReteICA)", max_length=10, blank=True)
+    clave_legal = models.CharField("Tarifa legal", max_length=60, blank=True, db_index=True,
+                                   help_text="Une el impuesto con la tabla de tarifas, ej. RIC:11001:13.800.")
+    predeterminado = models.BooleanField("Creado por Kaizen desde la tabla legal", default=False)
     id_externo = models.CharField("ID en SIIGO / World Office", max_length=60, blank=True)
     activo = models.BooleanField(default=True)
     history = HistoricalRecords()
@@ -261,6 +323,13 @@ class Impuesto(models.Model):
 
     def __str__(self):
         return f"{self.get_tipo_display()} {self.nombre} {self.porcentaje}%"
+
+    def clean(self):
+        from .impuestos import errores_impuesto
+
+        errores = errores_impuesto(self)
+        if errores:
+            raise ValidationError(errores)
 
 
 class FormaPago(models.Model):
