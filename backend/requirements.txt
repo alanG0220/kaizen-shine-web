@@ -13,3 +13,4 @@ python-dotenv>=1.0
 django-storages[s3]>=1.14
 django-import-export[xlsx]>=4.3
 Pillow>=11.0
+cryptography>=43

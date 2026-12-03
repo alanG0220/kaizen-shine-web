@@ -6,6 +6,7 @@ import Productos from "./Productos";
 import SincronizarDIAN from "./SincronizarDIAN";
 import Productividad from "./Productividad";
 import Caja from "./Caja";
+import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Seguridad";
 import AuditoriaCaja from "./InformeCaja";
 
 const pesos = (v) =>
@@ -16,20 +17,39 @@ function Login({ alEntrar }) {
   const [clave, setClave] = useState("");
   const [error, setError] = useState("");
   const [cargando, setCargando] = useState(false);
+  const [paso, setPaso] = useState(null); // {segundo_factor, desafio} cuando la contraseña pide el código
 
   async function enviar(e) {
     e.preventDefault();
     setError("");
     setCargando(true);
     try {
-      await entrar(usuario, clave);
-      alEntrar();
+      const r = await entrar(usuario, clave);
+      if (r.segundo_factor) setPaso(r);
+      else alEntrar();
     } catch (err) {
       setError(err.message);
     } finally {
       setCargando(false);
     }
   }
+
+  if (paso)
+    return (
+      <main className="login">
+        <div className="tarjeta">
+          <div className="login-logo"><img src="/logo-kaizen-claro.png" alt="Kaizen GB" width="480" height="343" /></div>
+          {paso.segundo_factor === "verificar" ? (
+            <VerificarSegundoFactor desafio={paso.desafio} alEntrar={() => alEntrar()} volver={() => (setPaso(null), setClave(""))} />
+          ) : (
+            <>
+              <p className="aviso-ok">Por seguridad, su cuenta debe usar un segundo factor antes de entrar.</p>
+              <ActivarSegundoFactor desafio={paso.desafio} alTerminar={() => alEntrar()} />
+            </>
+          )}
+        </div>
+      </main>
+    );
 
   return (
     <main className="login">
@@ -158,6 +178,7 @@ export default function App() {
       ? [{ id: "auditoria-caja", nombre: "Auditoría de caja", modulo: "POS" }] : []),
     ...(!yo.cliente ? [{ id: "productividad", nombre: "Productividad" }] : []),
     { id: "modulos", nombre: "Módulos" },
+    { id: "seguridad", nombre: "Seguridad" },
   ].filter((p) => !p.modulo || modulos.includes(p.modulo));
   const vistaActual = pestanas.some((p) => p.id === vista) ? vista : pestanas[0].id;
 
@@ -184,7 +205,9 @@ export default function App() {
         <button className="secundario" onClick={async () => { await salir(); setSesion(false); setYo(null); }}>Salir</button>
       </header>
       <main>
-        {!empresa ? (
+        {vistaActual === "seguridad" ? (
+          <Seguridad empresa={empresa} yo={yo} />
+        ) : !empresa ? (
           <p className="centro">No tienes empresas asignadas. Pide acceso al administrador.</p>
         ) : vistaActual === "modulos" ? (
           <Modulos empresa={empresa} catalogo={yo.catalogo_modulos} />

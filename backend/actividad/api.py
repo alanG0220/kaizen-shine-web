@@ -21,22 +21,39 @@ def _ip(request):
     return fwd.split(",")[0].strip() if fwd else request.META.get("REMOTE_ADDR")
 
 
+def entregar_sesion(request, usuario):
+    """Entrega los tokens y abre la sesión de trabajo (cierra la anterior si quedó abierta)."""
+    from rest_framework_simplejwt.tokens import RefreshToken
+
+    for anterior in SesionTrabajo.objects.filter(usuario=usuario, fin__isnull=True):
+        anterior.cerrar("nueva_sesion", anterior.ultimo_latido)
+    sesion = SesionTrabajo.objects.create(
+        usuario=usuario, ip=_ip(request), navegador=request.META.get("HTTP_USER_AGENT", "")[:250]
+    )
+    registrar(usuario, Evento.Accion.ENTRAR)
+    refresh = RefreshToken.for_user(usuario)
+    return {"refresh": str(refresh), "access": str(refresh.access_token), "sesion": sesion.id}
+
+
 class EntrarView(TokenObtainPairView):
-    """Login que además abre una sesión de trabajo (y cierra la anterior si quedó abierta)."""
+    """
+    Login. Si el usuario tiene segundo factor (o su organización lo exige), la contraseña no entrega
+    acceso: devuelve un desafío de 5 minutos para escribir el código de la app (o configurarla).
+    """
 
     permission_classes = [AllowAny]
 
     def post(self, request, *args, **kwargs):
+        from seguridad import totp
+
         s = TokenObtainPairSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         usuario = s.user
-        for anterior in SesionTrabajo.objects.filter(usuario=usuario, fin__isnull=True):
-            anterior.cerrar("nueva_sesion", anterior.ultimo_latido)
-        sesion = SesionTrabajo.objects.create(
-            usuario=usuario, ip=_ip(request), navegador=request.META.get("HTTP_USER_AGENT", "")[:250]
-        )
-        registrar(usuario, Evento.Accion.ENTRAR)
-        return Response({**s.validated_data, "sesion": sesion.id})
+        if totp.activo(usuario):
+            return Response({"segundo_factor": "verificar", "desafio": totp.desafio(usuario, "verificar")})
+        if totp.exigido(usuario):
+            return Response({"segundo_factor": "configurar", "desafio": totp.desafio(usuario, "configurar")})
+        return Response(entregar_sesion(request, usuario))
 
 
 @api_view(["POST"])

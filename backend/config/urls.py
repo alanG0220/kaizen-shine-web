@@ -9,6 +9,7 @@ from empresas import api as empresas_api
 from facturacion_electronica.radian import lote_radian
 from inventario import api as inventario_api
 from pos import api as pos_api
+from seguridad import api as seguridad_api
 from publico.api import contacto
 
 from documentos import api
@@ -31,6 +32,12 @@ urlpatterns = [
     path("api/actividad/evento/", actividad.evento),
     path("api/actividad/productividad/", actividad.reporte_productividad),
     path("api/auth/refresh/", TokenRefreshView.as_view()),
+    path("api/auth/2fa/", seguridad_api.estado),
+    path("api/auth/2fa/verificar/", seguridad_api.verificar),
+    path("api/auth/2fa/iniciar/", seguridad_api.iniciar),
+    path("api/auth/2fa/activar/", seguridad_api.activar),
+    path("api/auth/2fa/desactivar/", seguridad_api.desactivar),
+    path("api/seguridad/respaldo/", seguridad_api.descargar_respaldo),
     path("api/yo/", api.yo),
     path("api/documentos/cargar/", api.cargar),
     path("api/documentos/causar-pendientes/", api.causar_pendientes),
