@@ -112,6 +112,32 @@ class POSTest(TestCase):
         agregar(mesa, self.gaseosa)
         self.assertEqual(calcular(mesa).recargo_domicilio, 0)
 
+    def test_domicilio_propio_o_de_tercero(self):
+        from pos.servicios import informe_turno
+        propio = CuentaPUC.objects.create(empresa=self.emp, codigo="41459501", nombre="Servicio de domicilio")
+        self.punto.cuenta_domicilio_propio = self.punto.cuenta_ingresos  # 4140: válida
+        self.punto.full_clean()
+        self.punto.cuenta_domicilio_propio = self.punto.cuenta_propinas  # 28: no es ingreso propio
+        with self.assertRaises(ValidationError):
+            self.punto.full_clean()
+        self.punto.cuenta_domicilio_propio = propio
+        self.punto.save()
+        pago = lambda: [{"forma": "EFE", "valor": "20000", "forma_pago": self.fp_efectivo}]
+        tercero = nueva_venta(self.punto, self.cajero, canal=Venta.Canal.DOMICILIO)  # por defecto: tercero
+        agregar(tercero, self.gaseosa)
+        tercero, _, _ = cerrar(tercero, pago(), self.cajero)
+        cuentas = {m.cuenta.codigo: m.credito for m in tercero.asiento.select_related("cuenta") if m.credito}
+        self.assertEqual(cuentas["28150502"], D("3000"))
+        mio = nueva_venta(self.punto, self.cajero, canal=Venta.Canal.DOMICILIO)
+        mio.domicilio_por = "PRO"  # el mismo restaurante también despacha con su domiciliario
+        mio.save()
+        agregar(mio, self.gaseosa)
+        mio, _, _ = cerrar(mio, pago(), self.cajero)
+        cuentas = {m.cuenta.codigo: m.credito for m in mio.asiento.select_related("cuenta") if m.credito}
+        self.assertEqual((cuentas["41459501"], "28150502" in cuentas), (D("3000"), False))
+        r = informe_turno(self.turno)["resumen"]
+        self.assertEqual((r["recargos_domicilio_propio"], r["recargos_domicilio_terceros"]), (D("3000"), D("3000")))
+
     def test_selecciones_obligatorias_maximo_y_precio(self):
         v = nueva_venta(self.punto, self.cajero)
         with self.assertRaises(ErrorPOS):
@@ -137,10 +163,12 @@ class POSTest(TestCase):
         agregar(v, self.gyoza, 1, [self.o_caja.id])
         with self.assertRaises(ErrorPOS):
             cerrar(v, [{"forma": "EFE", "valor": "10000", "forma_pago": self.fp_efectivo}], self.cajero)
+        with self.assertRaisesMessage(ErrorPOS, "crédito o débito"):  # la franquicia no sirve: solo crédito o débito
+            cerrar(v, [{"forma": "TAR", "valor": "20000", "tipo": "Visa", "referencia": "1", "forma_pago": self.fp_tarjeta}], self.cajero)
         with self.assertRaises(ErrorPOS):  # la tarjeta no da cambio
-            cerrar(v, [{"forma": "TAR", "valor": "20000", "referencia": "1", "forma_pago": self.fp_tarjeta}], self.cajero)
+            cerrar(v, [{"forma": "TAR", "valor": "20000", "tipo": "Débito", "referencia": "1", "forma_pago": self.fp_tarjeta}], self.cajero)
         v, t, avisos = cerrar(v, [
-            {"forma": "TAR", "valor": "10000", "tipo": "Visa", "referencia": "004512", "forma_pago": self.fp_tarjeta},
+            {"forma": "TAR", "valor": "10000", "tipo": "credito", "referencia": "004512", "forma_pago": self.fp_tarjeta},
             {"forma": "EFE", "valor": "10000", "forma_pago": self.fp_efectivo},
         ], self.cajero)
         self.assertEqual((v.numero, v.estado, v.cude), ("POS1", "ENV", "cude-prueba-POS1"))
@@ -214,7 +242,7 @@ class POSTest(TestCase):
         cerrar(v, [{"forma": "EFE", "valor": "10000", "forma_pago": self.fp_efectivo}], self.cajero)
         v2 = nueva_venta(self.punto, self.cajero, mesa="Mesa 2")
         agregar(v2, self.gaseosa)
-        cerrar(v2, [{"forma": "TAR", "tipo": "Visa", "referencia": "123", "valor": "5900", "forma_pago": self.fp_efectivo}],
+        cerrar(v2, [{"forma": "TAR", "tipo": "Débito", "referencia": "123", "valor": "5900", "forma_pago": self.fp_efectivo}],
                self.cajero)
         Venta.objects.filter(pk=v2.pk).update(estado=Venta.Estado.RECHAZADA)  # la DIAN rechaza, pero se cobró
         movimiento_caja(self.turno, "RET", D("20000"), "Pago de hielo", self.cajero)
@@ -225,7 +253,7 @@ class POSTest(TestCase):
         self.assertEqual((i["resumen"]["cantidad"], i["resumen"]["rechazadas_dian"]), (2, 1))
         self.assertEqual(i["resumen"]["total"], D("11800"))
         self.assertEqual({(f["forma"], f["tipo"]): f["valor"] for f in i["formas_pago"]},
-                         {("Efectivo", ""): D("10000"), ("Tarjeta", "Visa"): D("5900")})
+                         {("Efectivo", ""): D("10000"), ("Tarjeta", "Débito"): D("5900")})
         self.assertEqual((i["arqueo"]["esperado"], i["arqueo"]["diferencia"], i["arqueo"]["retiros"]),
                          (D("85900"), D("-400"), D("20000")))
         self.assertEqual(i["movimientos"][0]["motivo"], "Pago de hielo")

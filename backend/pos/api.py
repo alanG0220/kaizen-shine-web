@@ -10,7 +10,7 @@ from empresas.modulos import POS, ConModulo
 from empresas.tenancy import ConEmpresaActiva, empresa_activa, rol_en
 
 from . import servicios as S
-from .models import CategoriaCarta, Comanda, Impresora, ItemCarta, Mesa, Modo, PuntoVenta, Turno, Venta
+from .models import CategoriaCarta, Comanda, Domicilio, Impresora, ItemCarta, Mesa, Modo, PuntoVenta, Turno, Venta
 
 PERMISOS = [ConEmpresaActiva, ConModulo(POS)]
 ADMINISTRA = ("ADM",)  # revisa la caja
@@ -34,6 +34,7 @@ def _venta_json(v):
         "id": v.id, "numero": v.numero, "estado": v.estado, "estado_nombre": v.get_estado_display(), "canal": v.canal,
         "mesa": v.mesa, "mesa_id": v.mesa_ref_id, "personas": v.personas, "abierta": v.creada, "propina_modo": v.propina_modo, "propina_valor": v.propina_valor,
         "recargo_modo": v.recargo_modo, "recargo_valor": v.recargo_valor, "cambio": v.cambio,
+        "domicilio_por": v.domicilio_por or v.punto_venta.domicilio_por_defecto,
         "respuesta_dian": v.respuesta_dian,
         "lineas": [{"id": l.id, "descripcion": l.descripcion, "cantidad": l.cantidad, "precio": l.precio_unitario,
                     "observaciones": l.observaciones, "enviada": l.comanda_id is not None,
@@ -251,6 +252,7 @@ class AjusteEntrada(serializers.Serializer):
     propina_valor = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True, min_value=0)
     recargo_modo = serializers.ChoiceField(choices=Modo.choices, required=False)
     recargo_valor = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True, min_value=0)
+    domicilio_por = serializers.ChoiceField(choices=Domicilio.choices, required=False)
     personas = serializers.IntegerField(required=False, min_value=1, max_value=200)
 
 
