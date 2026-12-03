@@ -220,6 +220,61 @@ class ApiTareasTest(TestCase):
         self.assertEqual(self.c.post("/api/tareas/importar/", {}).status_code, 403)
 
 
+class FichasClientesTest(TestCase):
+    def setUp(self):
+        self.org = P.org()
+        importar_control(self.org, hojas_de_prueba())
+        self.ana = Integrante.objects.get(nombre="Ana Pérez")
+        self.ana.usuario = P.usuario("ana", self.org)
+        self.ana.save()
+        self.analista = P.cliente("ana")
+        P.usuario("jefe", self.org, admin_org=True)
+        self.jefe = P.cliente("jefe")
+        self.beta = FichaCliente.objects.get(empresa__nit="900222334").empresa
+        self.nuevo = Integrante.objects.create(organizacion=self.org, nombre="Luis Mora", rol="ANA")
+
+    def test_lista_y_honorarios_solo_para_gerencia(self):
+        r = self.analista.get("/api/tareas/clientes/").data
+        self.assertFalse(r["administra"])
+        beta = next(c for c in r["clientes"] if c["nit"] == "900222334")
+        self.assertEqual((beta["analista"]["nombre"], beta["abiertas"]), ("Ana Pérez", 1))
+        self.assertNotIn("honorario_mensual", beta)
+        alfa = next(c for c in self.jefe.get("/api/tareas/clientes/").data["clientes"] if c["nit"] == "900111221")
+        self.assertEqual(alfa["honorario_mensual"], 1200000)
+
+    def test_analista_corrige_contacto_pero_no_asignaciones(self):
+        url = f"/api/tareas/clientes/{self.beta.id}/"
+        r = self.analista.patch(url, {"correo_avisos": "conta@beta.test", "contacto": "Marta"}, format="json")
+        self.assertEqual((r.status_code, r.data["correo_avisos"]), (200, "conta@beta.test"))
+        self.assertEqual(len(r.data["tareas_abiertas"]), 1)
+        self.assertEqual(self.analista.patch(url, {"analista": self.nuevo.id}, format="json").status_code, 403)
+        self.assertEqual(self.analista.patch(url, {"honorario_mensual": "1"}, format="json").status_code, 403)
+        self.assertEqual(self.analista.patch(url, {"correo_avisos": "no-es-correo"}, format="json").status_code, 400)
+
+    def test_reasignar_y_obligaciones(self):
+        url = f"/api/tareas/clientes/{self.beta.id}/"
+        self.jefe.patch(url, {"analista": self.nuevo.id}, format="json")
+        self.assertEqual(Tarea.objects.get(empresa=self.beta).analista, self.ana)  # sin reasignar: la tarea sigue igual
+        r = self.jefe.patch(url, {"analista": self.nuevo.id, "reasignar_abiertas": True}, format="json")
+        self.assertEqual(r.data["tareas_abiertas"][0]["analista"]["nombre"], "Luis Mora")
+        pila = Obligacion.objects.get(nombre="PILA (seguridad social)")
+        r = self.jefe.patch(url, {"obligaciones": [pila.id]}, format="json")
+        self.assertEqual(r.data["obligaciones"], [pila.id])
+        creadas, _ = S.generar_periodo(self.org, pila, "Pago enero 2027")
+        self.assertEqual([t.empresa for t in creadas if t.empresa == self.beta], [self.beta])
+
+    def test_aislamiento_entre_firmas(self):
+        otra = P.org("Otra firma", "900999999")
+        ajena = Integrante.objects.create(organizacion=otra, nombre="Ajena")
+        obligacion_ajena = Obligacion.objects.create(
+            responsabilidad=Responsabilidad.objects.create(organizacion=otra, nombre="X"), nombre="Y")
+        url = f"/api/tareas/clientes/{self.beta.id}/"
+        r = self.jefe.patch(url, {"revisor": ajena.id, "obligaciones": [obligacion_ajena.id]}, format="json")
+        self.assertEqual(set(r.data), {"revisor", "obligaciones"})
+        P.usuario("ajeno", otra)
+        self.assertEqual(P.cliente("ajeno").get(url).status_code, 404)
+
+
 class CalendarioTest(TestCase):
     def test_festivos_colombia(self):
         from tareas.calendario import festivos_colombia

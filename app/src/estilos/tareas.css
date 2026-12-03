@@ -117,3 +117,31 @@ button.cerrar-detalle { background: transparent; color: var(--suave); border: 0;
 .tabla-avisos { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tabla-avisos td { padding: 6px 8px; border-bottom: 1px solid var(--borde); vertical-align: top; }
 .tabla-avisos tr.sin-correo td { background: #fffaeb; }
+
+/* ======================================================= Fichas de clientes */
+.fichas-layout { display: flex; gap: 0; align-items: flex-start; }
+.clientes-ficha { flex: 1; min-width: 0; }
+.tabla-fichas { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; }
+.tabla-fichas th { text-align: left; font-size: 12px; color: var(--suave); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--borde); white-space: nowrap; }
+.tabla-fichas td { padding: 8px 10px; border-bottom: 1px solid var(--borde); vertical-align: middle; }
+.tabla-fichas tbody tr { cursor: pointer; }
+.tabla-fichas tbody tr:hover { background: #f5f6f8; }
+.tabla-fichas tr.elegida { background: #dce5ff; }
+.tabla-fichas tr.inactiva td { color: var(--suave); }
+.tabla-fichas .contador { margin-left: 6px; }
+.persona-ficha { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.falta { color: #e2445c; font-size: 12px; font-weight: 600; }
+.formulario-ficha { display: grid; gap: 10px; margin: 12px 0 18px; }
+.formulario-ficha h4, .ficha-cliente > h4 { margin: 8px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); }
+.formulario-ficha label { display: grid; gap: 4px; font-size: 12px; color: var(--suave); min-width: 0; }
+.formulario-ficha input:not([type=checkbox]), .formulario-ficha select, .formulario-ficha textarea { width: 100%; min-width: 0; font-size: 14px; color: var(--texto); }
+.formulario-ficha .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.formulario-ficha .campo-bool { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--texto); }
+.formulario-ficha .ayuda { margin: 0; }
+.obligaciones-ficha { display: grid; gap: 8px; }
+.obligaciones-ficha fieldset { border: 1px solid var(--borde); border-radius: 6px; padding: 6px 10px 8px; margin: 0; display: grid; gap: 4px; }
+.obligaciones-ficha legend { font-size: 12px; font-weight: 600; padding: 0 4px; display: flex; align-items: center; gap: 6px; }
+.tareas-ficha { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 8px; font-size: 13px; }
+.tareas-ficha li { border-left: 3px solid #579bfc; padding-left: 8px; }
+.tareas-ficha li.rojo { border-color: #e2445c; }
+.tabla-fichas td:first-child small { white-space: nowrap; }
