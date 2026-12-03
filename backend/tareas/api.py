@@ -241,3 +241,23 @@ def importar(request):
     except Exception:  # archivo dañado o de otro formato
         return Response({"error": "No se pudo leer el archivo. Descárguelo de Google Sheets como Excel (.xlsx)."}, status=400)
     return Response(importar_control(org, hojas))
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+def avisos(request):
+    """GET ?dias=7: vista previa de los avisos a clientes. POST {dias, empresas?}: los envía por correo."""
+    from . import avisos as A
+
+    org = organizacion(request)
+    if not puede_administrar(request, org):
+        return Response({"error": "Solo la gerencia o el administrador envían avisos a los clientes."}, status=403)
+    datos = request.query_params if request.method == "GET" else request.data
+    try:
+        dias = max(1, min(int(datos.get("dias", 7)), 60))
+    except (TypeError, ValueError):
+        return Response({"error": "Días no válidos."}, status=400)
+    if request.method == "GET":
+        return Response(A.vista_previa(org, dias))
+    solo = datos.get("empresas")
+    return Response(A.enviar(org, request.user, dias, solo=set(map(int, solo)) if solo else None))
