@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 import { useLatido } from "./actividad";
 import { api, entrar, haySesion, salir, setEmpresaActiva } from "./api";
 import Bandeja from "./Bandeja";
+import Nomina from "./Nomina";
 import Productos from "./Productos";
 import SincronizarDIAN from "./SincronizarDIAN";
 import Productividad from "./Productividad";
 import Caja from "./Caja";
 import AuditoriaCaja from "./InformeCaja";
-import Nomina from "./Nomina";
 
 const pesos = (v) =>
   Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
@@ -190,14 +190,14 @@ export default function App() {
           <p className="centro">No tienes empresas asignadas. Pide acceso al administrador.</p>
         ) : vistaActual === "modulos" ? (
           <Modulos empresa={empresa} catalogo={yo.catalogo_modulos} />
-        ) : vistaActual === "nomina" ? (
-          <Nomina key={empresa.id} empresa={empresa} />
         ) : vistaActual === "productividad" ? (
           <Productividad key={empresa.id} empresa={empresa} />
         ) : vistaActual === "caja" ? (
           <Caja key={empresa.id} empresa={empresa} />
         ) : vistaActual === "auditoria-caja" ? (
           <AuditoriaCaja key={empresa.id} empresa={empresa} />
+        ) : vistaActual === "nomina" ? (
+          <Nomina key={empresa.id} empresa={empresa} />
         ) : vistaActual === "productos" ? (
           <Productos key={empresa.id} empresa={empresa} />
         ) : (
