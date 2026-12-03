@@ -172,6 +172,3 @@ button.cuenta b { grid-column: 1 / -1; }
 .estado-turno.t-CER { background: #fffaeb; color: #b54708; }
 .estado-turno.t-REV { background: #eff8ff; color: #175cd3; }
 .estado-turno.t-CON { background: #ecfdf3; color: #067647; }
-.cobro select.falta { border-color: #b54708; }
-.ajuste select { min-width: 0; flex: 1 1 auto; max-width: 62%; }
-.etiqueta-plataforma { font-style: normal; background: #ff441f; color: #fff; border-radius: 4px; padding: 0 6px; font-size: 12px; }
