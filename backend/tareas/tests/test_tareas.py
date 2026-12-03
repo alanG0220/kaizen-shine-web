@@ -1,0 +1,220 @@
+from datetime import date, datetime, timedelta
+
+from django.test import TestCase
+from django.utils import timezone
+
+from config import pruebas as P
+from tareas import servicios as S
+from tareas.importar import importar_control
+from tareas.models import Festivo, FichaCliente, Integrante, Obligacion, Responsabilidad, Tarea, Vencimiento
+
+
+def hojas_de_prueba():
+    """Un control pequeño con la misma forma del CONTROL_DE_TAREAS_KAIZEN (datos ficticios)."""
+    return {
+        "EQUIPO": [["Nombre", "Rol", "Correo", "Activo"], ["Ana Pérez", "Analista", "", "Sí"],
+                   ["Rita Gómez", "Revisor", "", "Sí"], ["Gloria Ruiz", "Gerente", "", "Sí"]],
+        "GUIA": [[None, None, None, "Obligaciones", "Estados", "Roles", "Aviso al cliente", "Régimen", "Responsabilidad", "Abreviatura"],
+                 [None, None, None, "Retención en la fuente", "Pendiente", None, None, None, "Retención en la fuente", "RTE FTE"],
+                 [None, None, None, "PILA (seguridad social)", None, None, None, None, "Seguridad social (PILA)", "PILA"],
+                 [None, None, None, "Conciliaciones bancarias", None, None, None, None, "Contabilidad mensual", "CONCILIACIÓN"]],
+        "CALENDARIO": [
+            [],
+            ["Clave", "Obligación", "Periodo", "Último dígito", "Fecha límite", "Fuente", "", "Festivos (Colombia)"],
+            ["x", "Retención en la fuente", "Noviembre 2026", "1", "11/12/2026", "DIAN", "", "08/12/2026"],
+            ["x", "Retención en la fuente", "Noviembre 2026", "4", "16/12/2026", "DIAN", "", "25/12/2026"],
+            ["x", "PILA (seguridad social)", "Pago diciembre 2026", "3", "03/12/2026", "Decreto 1990 de 2016"],
+            ["x", "Conciliaciones bancarias", "Noviembre 2026", "Todos", "03/12/2026", "Fecha interna Kaizen"],
+        ],
+        "CLIENTES": [
+            ["Cliente", "NIT", "DV", "Último dígito", "Tipo", "Régimen", "IVA", "Agente de retención", "ReteICA Bogotá",
+             "ICA Bogotá", "Anticipo SIMPLE", "Analista responsable", "Revisor", "Correo del cliente (avisos)",
+             "Contacto del cliente", "Estado", "Observaciones", "Seguridad social (PILA)", "Nómina electrónica",
+             "Contabilidad mensual", "Supersalud", "Telecomunicaciones (MinTIC y CRC)", "Programa contable",
+             "Programa externo", "Liquidación de nómina", "Afiliaciones", "Cobro del servicio", "Factura (quién)",
+             "Honorario mensual vigente"],
+            ["ALFA SAS", "900111221", "1", "", "Persona jurídica", "Ordinario", "No", "Sí", "No", "No", "No",
+             "Ana Pérez", "Rita Gómez", "", "", "Activo", "", "Sí", "No", "Sí", "No", "No", "World Office", "", "No",
+             "No", "Mensual", "Kaizen BG", "$1.200.000"],
+            ["BETA SAS", "900222334", "5", "", "Persona jurídica", "SIMPLE", "No", "Sí", "No", "No", "No",
+             "Ana Pérez", "Rita Gómez", "", "", "Activo", "", "No", "No", "No", "No", "No", "SIIGO", "", "No",
+             "No", "Anual", "", "-"],
+        ],
+        "TAREAS": [
+            [],
+            ["N°", "Cliente", "Entregado", "Obligación", "Periodo", "NIT", "Último dígito", "Analista",
+             "Revisor asignado", "Fecha límite legal", "Fecha interna", "Días", "Alerta", "Estado",
+             "Fecha de presentación", "N° de formulario", "Valor pagado", "Revisado por", "Fecha de revisión",
+             "Soporte (enlace)", "Aviso al cliente", "Observaciones"],
+            ["1", "ALFA SAS", "TRUE", "Retención en la fuente", "Noviembre 2026", "900111221", "1", "Ana Pérez",
+             "Rita Gómez", "11/12/2026", "", "", "", "Presentada y pagada", "10/12/2026", "3501", "$450.000",
+             "Rita Gómez", "09/12/2026", "", "Enviado", ""],
+            # Sin último dígito ni fecha: el sistema la calcula con el NIT
+            ["2", "BETA SAS", "FALSE", "Retención en la fuente", "Noviembre 2026", "900222334", "", "Ana Pérez",
+             "Rita Gómez", "", "", "", "Sin fecha", "Pendiente", "", "", "", "", "", "", "Pendiente", ""],
+            ["3", "ALFA SAS", "FALSE", "Conciliaciones bancarias", "Noviembre 2026", "900111221", "", "Ana Pérez",
+             "Rita Gómez", "03/12/2026", "", "", "", "Pendiente", "", "", "", "", "", "", "", ""],
+        ],
+        # La lista de chequeo marca entregada la conciliación aunque TAREAS no lo diga
+        "CONTABILIDAD MENSUAL": [
+            ["Clave", "Cliente", "Obligación", "Periodo", "Fecha límite", "Días", "Alerta", "Analista", "Entregado"],
+            ["ALFA SAS|Conciliaciones bancarias|Noviembre 2026", "ALFA SAS", "Conciliaciones bancarias",
+             "Noviembre 2026", "", "", "", "Ana Pérez", "TRUE"],
+        ],
+    }
+
+
+class FechasTest(TestCase):
+    def test_digitos_y_dias_habiles(self):
+        self.assertEqual((S.ultimo_digito("900.222.334"), S.ultimo_digito("")), ("4", ""))
+        self.assertEqual(S.dia_habil_pila("830117818"), 4)  # 18 → día hábil 4 (BM3 paga el 4 de diciembre)
+        self.assertEqual(S.dia_habil_pila("900562840"), 7)  # 40 → día hábil 7
+        feriados = {date(2026, 12, 8)}
+        self.assertEqual(S.restar_habiles(date(2026, 12, 11), 3, feriados), date(2026, 12, 7))  # salta el 8 festivo
+        self.assertEqual(S.restar_habiles(date(2026, 12, 14), 3, set()), date(2026, 12, 9))  # salta el fin de semana
+        self.assertEqual(S.dia_habil(2026, 12, 6, feriados), date(2026, 12, 9))
+
+    def test_alertas(self):
+        hoy = date(2026, 12, 2)
+        t = Tarea(fecha_limite=None)
+        self.assertEqual(S.alerta(t, hoy), (S.Alerta.SIN_FECHA, None))
+        for dias, esperada in [(-1, S.Alerta.VENCIDA), (0, S.Alerta.HOY), (7, S.Alerta.SEMANA), (8, S.Alerta.A_TIEMPO)]:
+            t.fecha_limite = hoy + timedelta(days=dias)
+            self.assertEqual(S.alerta(t, hoy)[0], esperada)
+        t.entregado = True
+        self.assertEqual(S.alerta(t, hoy)[0], S.Alerta.CUMPLIDA)
+
+
+class ImportarYReglasTest(TestCase):
+    def setUp(self):
+        self.org = P.org()
+        self.r = importar_control(self.org, hojas_de_prueba())
+        self.ana, self.rita, self.gloria = (Integrante.objects.get(nombre=n) for n in ("Ana Pérez", "Rita Gómez", "Gloria Ruiz"))
+        for i, nombre in ((self.ana, "ana"), (self.rita, "rita"), (self.gloria, "gloria")):
+            i.usuario = P.usuario(nombre, self.org)
+            i.save()
+        self.ret = Obligacion.objects.get(nombre="Retención en la fuente")
+
+    def test_importacion(self):
+        r = self.r
+        self.assertEqual((r["integrantes"], r["obligaciones"], r["clientes_nuevos"], r["tareas_nuevas"]), (3, 3, 2, 3))
+        self.assertEqual((r["festivos"], r["fechas_recuperadas"]), (2, 1))
+        beta = Tarea.objects.get(empresa__nit="900222334")
+        self.assertEqual((beta.fecha_limite, beta.fecha_interna), (date(2026, 12, 16), date(2026, 12, 11)))
+        alfa = Tarea.objects.get(empresa__nit="900111221", obligacion=self.ret)
+        self.assertEqual((alfa.estado, alfa.valor_pagado, alfa.revisado_por, alfa.numero_formulario),
+                         ("PAG", 450000, self.rita, "3501"))
+        self.assertEqual(alfa.fecha_interna, date(2026, 12, 7))  # 3 hábiles antes, sin el festivo del 8
+        conc = Tarea.objects.get(obligacion__nombre="Conciliaciones bancarias")
+        self.assertTrue(conc.entregado)  # venía marcada en la lista de chequeo
+        self.assertEqual(conc.fecha_interna, date(2026, 12, 3))  # contabilidad: la fecha ya es interna
+        ficha = FichaCliente.objects.get(empresa__nit="900111221")
+        self.assertEqual(set(ficha.obligaciones.values_list("nombre", flat=True)),
+                         {"Retención en la fuente", "PILA (seguridad social)", "Conciliaciones bancarias"})
+        self.assertEqual((ficha.analista, ficha.honorario_mensual), (self.ana, 1200000))
+        self.assertEqual(Obligacion.objects.get(nombre__startswith="PILA").calculo, "PIL")
+        self.assertFalse(Obligacion.objects.get(nombre="Conciliaciones bancarias").requiere_revision)
+        r2 = importar_control(self.org, hojas_de_prueba())  # se puede volver a correr
+        self.assertEqual((r2["tareas_nuevas"], r2["tareas_actualizadas"], r2["clientes_nuevos"]), (0, 3, 0))
+
+    def test_sin_revision_no_se_presenta(self):
+        t = Tarea.objects.get(empresa__nit="900222334")
+        user_ana = self.ana.usuario
+        with self.assertRaisesMessage(S.ErrorTareas, "Sin revisión no se presenta"):
+            S.cambiar_estado(t, "PAG", user_ana)
+        t.refresh_from_db()
+        with self.assertRaisesMessage(S.ErrorTareas, "Solo el revisor asignado"):
+            S.revisar(t, user_ana)  # la analista no revisa
+        otra = Tarea.objects.get(empresa__nit="900111221", obligacion=self.ret)
+        otra.analista, otra.revisor = self.rita, self.gloria
+        otra.save()
+        with self.assertRaisesMessage(S.ErrorTareas, "no puede revisarla"):
+            S.revisar(otra, self.rita.usuario)  # una revisora no revisa lo que ella misma preparó
+        with self.assertRaisesMessage(S.ErrorTareas, "escriba las observaciones"):
+            S.revisar(t, self.rita.usuario, aprobada=False)
+        S.revisar(t, self.rita.usuario, aprobada=False, observacion="Falta el soporte de la base")
+        self.assertEqual(Tarea.objects.get(pk=t.pk).estado, "DEV")
+        S.revisar(t, self.gloria.usuario)  # la gerencia también revisa
+        t.refresh_from_db()
+        self.assertEqual((t.estado, t.revisado_por), ("REV", self.gloria))
+        S.cambiar_estado(t, "PAG", user_ana)
+        t.refresh_from_db()
+        self.assertTrue(t.cumplida and t.cumplida_en and t.fecha_presentacion)
+        self.assertEqual(t.comentarios.count(), 3)  # devolución, aprobación y presentación
+        S.cambiar_estado(t, "PEN", user_ana)  # reabrir borra el cumplimiento
+        self.assertIsNone(Tarea.objects.get(pk=t.pk).cumplida_en)
+
+    def test_generar_periodo_y_metricas(self):
+        Vencimiento.objects.create(obligacion=self.ret, periodo="Diciembre 2026", clave="1", fecha=date(2027, 1, 13))
+        creadas, sin_fecha = S.generar_periodo(self.org, self.ret, "Diciembre 2026")
+        self.assertEqual(len(creadas), 2)
+        self.assertEqual(sin_fecha, ["BETA SAS"])  # falta su dígito 4 en el calendario de diciembre
+        self.assertEqual(creadas[0].analista, self.ana)
+        self.assertEqual(S.generar_periodo(self.org, self.ret, "Diciembre 2026")[0], [])  # no duplica
+        pila = Obligacion.objects.get(nombre__startswith="PILA")
+        Vencimiento.objects.create(obligacion=pila, periodo="Pago enero 2027", clave="5", fecha=date(2027, 1, 8))
+        t, = S.generar_periodo(self.org, pila, "Pago enero 2027")[0]  # ALFA: 21 → día hábil 4
+        self.assertIsNone(t.fecha_limite)
+        Vencimiento.objects.create(obligacion=pila, periodo="Pago enero 2027", clave="4", fecha=date(2027, 1, 7))
+        t.delete()
+        t, = S.generar_periodo(self.org, pila, "Pago enero 2027")[0]
+        self.assertEqual(t.fecha_limite, date(2027, 1, 7))
+        # A tiempo: cumplida antes de la fecha límite
+        beta = Tarea.objects.get(empresa__nit="900222334", periodo="Noviembre 2026")
+        beta.entregado, beta.cumplida_en = True, timezone.make_aware(datetime(2026, 12, 20))
+        beta.save()
+        general, por_tablero, por_analista = S.metricas(Tarea.objects.filter(organizacion=self.org), date(2026, 12, 2))
+        tablero = por_tablero[self.ret.responsabilidad_id]
+        self.assertEqual((tablero["total"], tablero["cumplidas"], tablero["medibles"], tablero["a_tiempo"]), (4, 2, 2, 1))
+        self.assertEqual(tablero["a_tiempo_pct"], 50)  # ALFA a tiempo (10/12 ≤ 11/12); BETA tarde (20/12 > 16/12)
+        self.assertEqual(por_analista[self.ana.id]["total"], 6)
+
+
+class ApiTareasTest(TestCase):
+    def setUp(self):
+        self.org = P.org()
+        importar_control(self.org, hojas_de_prueba())
+        self.ana = Integrante.objects.get(nombre="Ana Pérez")
+        self.ana.usuario = P.usuario("ana", self.org)
+        self.ana.save()
+        self.c = P.cliente("ana")
+        P.usuario("jefe", self.org, admin_org=True)
+        self.jefe = P.cliente("jefe")
+
+    def test_tablero_filtros_y_cambios(self):
+        r = self.c.get("/api/tareas/resumen/").data
+        self.assertEqual((r["general"]["total"], r["yo"]["nombre"], r["administra"]), (3, "Ana Pérez", False))
+        self.assertEqual(len([t for t in r["tableros"] if t["total"]]), 2)
+        mias = self.c.get("/api/tareas/?mias=1&abiertas=1").data
+        self.assertEqual(len(mias), 1)
+        t = mias[0]
+        self.assertEqual((t["cliente"], t["fecha_limite"], t["alerta"]), ("BETA SAS", date(2026, 12, 16), t["alerta"]))
+        r = self.c.patch(f"/api/tareas/{t['id']}/", {"estado": "PAG", "observaciones": "no debe quedar"}, format="json")
+        self.assertIn("Sin revisión", r.data["error"])
+        self.assertEqual(Tarea.objects.get(pk=t["id"]).observaciones, "")  # todo o nada
+        r = self.c.patch(f"/api/tareas/{t['id']}/", {"estado": "PRE", "soporte": "https://drive.google.com/x",
+                                                    "observaciones": "Base lista"}, format="json")
+        self.assertEqual((r.data["estado_nombre"], r.data["soporte"]), ("En preparación", "https://drive.google.com/x"))
+        r = self.c.patch(f"/api/tareas/{t['id']}/", {"entregado": True}, format="json")
+        self.assertEqual(r.data["alerta"], "Cumplida")
+        self.c.post(f"/api/tareas/{t['id']}/comentarios/", {"texto": "Cliente envió extractos"}, format="json")
+        historial = self.c.get(f"/api/tareas/{t['id']}/comentarios/").data
+        self.assertEqual(historial[0]["texto"], "Cliente envió extractos")
+        self.assertEqual(len(self.c.get("/api/tareas/?buscar=beta").data), 1)
+        self.assertEqual(len(self.c.get("/api/tareas/?alerta=Cumplida").data), 3)
+
+    def test_permisos(self):
+        self.assertEqual(self.c.post("/api/tareas/generar/", {}, format="json").status_code, 403)
+        o = Obligacion.objects.get(nombre="Retención en la fuente")
+        r = self.jefe.post("/api/tareas/generar/", {"obligacion": o.id, "periodo": "Diciembre 2026"}, format="json")
+        self.assertEqual(r.data["creadas"], 2)
+        empresa = Tarea.objects.first().empresa
+        P.usuario("cli", cliente_de=empresa)
+        self.assertEqual(P.cliente("cli", empresa).get("/api/tareas/").status_code, 403)
+        otra = P.org("Otra firma", "900999999")
+        P.usuario("ajeno", otra)
+        ajeno = P.cliente("ajeno")
+        self.assertEqual(ajeno.get("/api/tareas/").data, [])
+        tarea = Tarea.objects.first()
+        self.assertEqual(ajeno.patch(f"/api/tareas/{tarea.id}/", {"estado": "PRE"}, format="json").status_code, 404)
+        self.assertEqual(self.c.post("/api/tareas/importar/", {}).status_code, 403)

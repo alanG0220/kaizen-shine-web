@@ -8,6 +8,7 @@ import Productividad from "./Productividad";
 import Caja from "./Caja";
 import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Seguridad";
 import AuditoriaCaja from "./InformeCaja";
+import Tareas from "./Tareas";
 
 const pesos = (v) =>
   Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
@@ -171,6 +172,7 @@ export default function App() {
   // Venta por módulos: solo se muestra lo que la empresa tiene contratado.
   const modulos = empresa?.modulos || [];
   const pestanas = [
+    ...(!yo.cliente ? [{ id: "tareas", nombre: "Tareas" }] : []),
     { id: "documentos", nombre: "Causación", modulo: "CONT" },
     { id: "productos", nombre: "Productos", modulo: "COST" },
     { id: "caja", nombre: "Caja", modulo: "POS" },
@@ -207,6 +209,11 @@ export default function App() {
       <main>
         {vistaActual === "seguridad" ? (
           <Seguridad empresa={empresa} yo={yo} />
+
+
+      <main className={vistaActual === "tareas" ? "ancho-completo" : ""}>
+        {vistaActual === "tareas" ? (
+          <Tareas />
         ) : !empresa ? (
           <p className="centro">No tienes empresas asignadas. Pide acceso al administrador.</p>
         ) : vistaActual === "modulos" ? (
