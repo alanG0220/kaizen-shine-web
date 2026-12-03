@@ -125,10 +125,10 @@ Rama de producción: `main`. Cada push a `main` publica solo. Los pull requests 
 
 Todos están en `web/src/config.ts` y `web/src/secciones/Inicio.tsx`:
 
-- [ ] **Teléfono y WhatsApp:** el código tenía `+57 318 274 4629`, pero la página publicada muestra `+57 304 486 3405`. ¿Cuál es el correcto?
+- [x] **Teléfono y WhatsApp:** confirmado `+57 318 274 4629` mientras llega la línea corporativa. Cuando llegue, cambiarlo en `web/src/config.ts` y en el JSON-LD de `web/index.html`.
 - [ ] **Cifras:** "+30 empresas" (la página publicada) o "+150" (la versión de Lovable). Se dejó +30.
 - [ ] **NIT** de Kaizen GB S.A.S. para la política de datos.
-- [ ] **Redes sociales:** enlaces reales. Si no hay, no se muestran.
+- [ ] **Redes sociales:** pegar las direcciones completas en `EMPRESA.redes` de `web/src/config.ts` (Instagram, Facebook, LinkedIn, TikTok, YouTube). Las vacías no se muestran: nunca quedan enlaces sin destino.
 - [ ] **Logo:** el logo estaba guardado en los servidores de Lovable, no en el repositorio. Sube el archivo original (ideal SVG, o PNG con fondo transparente) a `web/public/logo-kaizen.svg` y cambia `USAR_IMAGEN = true` en `web/src/components/Marco.tsx`. Mientras tanto se muestra un logo en texto.
 - [ ] **Logos de clientes:** la página publicada mostraba unos 25. Si se quieren de nuevo, confirmar que cada cliente lo autorizó.
 - [ ] **Política de datos** (`web/src/privacidad.tsx`): que la revise un abogado antes de publicar.
