@@ -43,8 +43,6 @@ class PuntoVenta(models.Model):
     bodega = models.ForeignKey("empresas.Bodega", on_delete=models.PROTECT, null=True, blank=True,
                                help_text="Bodega de la que se descuenta el inventario de lo vendido.")
     nombre = models.CharField(max_length=100)
-    prefijo = models.CharField("Prefijo de numeración", max_length=10)
-    ultimo_numero = models.PositiveIntegerField(default=0, editable=False)
     tipo_comprobante = models.ForeignKey("empresas.TipoComprobante", on_delete=models.PROTECT, null=True, blank=True,
                                          help_text="Documento equivalente POS (DIAN 20) o factura electrónica (01).")
     facturacion = models.CharField(max_length=3, choices=Facturacion.choices, default=Facturacion.POS)
@@ -65,6 +63,12 @@ class PuntoVenta(models.Model):
                                           related_name="+", help_text="Si el producto no tiene la suya (ej. 1405).")
     cuenta_costo = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True,
                                      related_name="+", help_text="Si el producto no tiene la suya (ej. 6140).")
+    resolucion = models.ForeignKey(
+        "facturacion_electronica.ResolucionNumeracion", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        help_text="Resolución DIAN de la que sale el número. Se toma al cobrar, no al abrir la cuenta.")
+    hora_apertura = models.TimeField(null=True, blank=True, help_text="Hora en que abre la caja cada día.")
+    hora_cierre = models.TimeField(null=True, blank=True,
+                                   help_text="Hora de cierre. Si es menor que la de apertura, cierra al día siguiente (ej. 2:00 a. m.).")
     activo = models.BooleanField(default=True)
     history = HistoricalRecords()
 
@@ -83,6 +87,52 @@ class PuntoVenta(models.Model):
                                                        f"elija un tipo de comprobante de clase {clase}."})
         if self.sede_id and self.sede.empresa_id != self.empresa_id:
             raise ValidationError({"sede": "La sede debe ser de la misma empresa."})
+        if self.resolucion_id:
+            tipo = "20" if self.facturacion == self.Facturacion.POS else "01"
+            if self.resolucion.emisor.empresa_id != self.empresa_id:
+                raise ValidationError({"resolucion": "La resolución debe ser de la misma empresa."})
+            if self.resolucion.tipo_documento != tipo:
+                raise ValidationError({"resolucion": f"Este punto factura con {self.get_facturacion_display()}: "
+                                                     "elija una resolución de ese tipo de documento."})
+
+
+class Zona(models.Model):
+    """Zonas del salón (Salón, Terraza, Segundo piso). Opcionales: un negocio pequeño no las necesita."""
+
+    punto_venta = models.ForeignKey(PuntoVenta, on_delete=models.CASCADE, related_name="zonas")
+    nombre = models.CharField(max_length=40)
+    orden = models.PositiveSmallIntegerField(default=0)
+    activa = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["orden", "nombre"]
+        unique_together = [("punto_venta", "nombre")]
+
+    def __str__(self):
+        return self.nombre
+
+
+class Mesa(models.Model):
+    """Mesas del salón. Se ocupan con la primera orden y quedan libres al pagar la cuenta."""
+
+    punto_venta = models.ForeignKey(PuntoVenta, on_delete=models.CASCADE, related_name="mesas")
+    zona = models.ForeignKey(Zona, on_delete=models.PROTECT, null=True, blank=True, related_name="mesas",
+                             help_text="Opcional. Sin zonas, todas las mesas se ven juntas.")
+    nombre = models.CharField(max_length=30)
+    capacidad = models.PositiveSmallIntegerField(default=4)
+    orden = models.PositiveSmallIntegerField(default=0)
+    activa = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["zona__orden", "orden", "nombre"]
+        unique_together = [("punto_venta", "nombre")]
+
+    def __str__(self):
+        return self.nombre
+
+    def clean(self):
+        if self.zona_id and self.zona.punto_venta_id != self.punto_venta_id:
+            raise ValidationError({"zona": "La zona debe ser del mismo punto de venta."})
 
 
 # ====================================================================== impresoras y carta
@@ -253,7 +303,9 @@ class SeleccionItem(models.Model):
 class Turno(models.Model):
     class Estado(models.TextChoices):
         ABIERTO = "ABI", "Abierto"
-        CERRADO = "CER", "Cerrado"
+        CERRADO = "CER", "Cerrado, pendiente de revisión del administrador"
+        REVISADO = "REV", "Revisado por el administrador, pendiente de contabilidad"
+        CONTABILIZADO = "CON", "Recibido por contabilidad"
 
     punto_venta = models.ForeignKey(PuntoVenta, on_delete=models.PROTECT, related_name="turnos")
     cajero = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="turnos_pos")
@@ -265,6 +317,11 @@ class Turno(models.Model):
     diferencia = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     observacion_cierre = models.CharField(max_length=250, blank=True)
     estado = models.CharField(max_length=3, choices=Estado.choices, default=Estado.ABIERTO)
+    revisado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    revisado = models.DateTimeField(null=True, blank=True)
+    nota_revision = models.CharField("Nota del administrador", max_length=300, blank=True)
+    recibido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    recibido = models.DateTimeField("Recibido por contabilidad", null=True, blank=True)
     history = HistoricalRecords()
 
     class Meta:
@@ -306,7 +363,11 @@ class Venta(models.Model):
     punto_venta = models.ForeignKey(PuntoVenta, on_delete=models.PROTECT, related_name="ventas")
     turno = models.ForeignKey(Turno, on_delete=models.PROTECT, null=True, blank=True, related_name="ventas")
     canal = models.CharField(max_length=3, choices=Canal.choices, default=Canal.MESA)
-    mesa = models.CharField(max_length=30, blank=True)
+    mesa = models.CharField(max_length=30, blank=True, help_text="Nombre de la mesa o del cliente (barra, llevar, domicilio).")
+    mesa_ref = models.ForeignKey(Mesa, on_delete=models.PROTECT, null=True, blank=True, related_name="cuentas")
+    personas = models.PositiveSmallIntegerField(default=1)
+    resolucion = models.ForeignKey("facturacion_electronica.ResolucionNumeracion", on_delete=models.PROTECT, null=True,
+                                   blank=True, related_name="+")
     mesero = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     cliente = models.ForeignKey("terceros.Tercero", on_delete=models.PROTECT, null=True, blank=True,
                                 help_text="Vacío = consumidor final.")
@@ -335,6 +396,8 @@ class Venta(models.Model):
 
     class Meta:
         ordering = ["-creada"]
+        constraints = [models.UniqueConstraint(fields=["mesa_ref"], condition=models.Q(estado="ABI"),
+                                               name="una_cuenta_abierta_por_mesa")]
 
     def __str__(self):
         return self.numero or f"Pre-cuenta {self.pk}"
