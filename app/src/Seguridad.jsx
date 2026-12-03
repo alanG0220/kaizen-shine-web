@@ -1,6 +1,7 @@
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import { api, enviar, pasoSegundoFactor } from "./api";
+import "./estilos/seguridad.css";
 
 /** QR + código para activar el segundo factor. Con `desafio` funciona antes de tener sesión (login). */
 export function ActivarSegundoFactor({ desafio, alTerminar }) {
