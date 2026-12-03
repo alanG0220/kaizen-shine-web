@@ -559,6 +559,7 @@ function Equipo({ resumen, ver, alCambiar, setMensaje }) {
             <input required value={periodo} onChange={(e) => setPeriodo(e.target.value)} placeholder="Periodo, ej. Diciembre 2026" />
             <button>Generar tareas</button>
           </form>
+          <Calendario setMensaje={setMensaje} alCambiar={alCambiar} />
           <form className="tarjeta" onSubmit={importar}>
             <h4>Importar el control de Google Sheets</h4>
             <p className="ayuda">En Google Sheets: Archivo → Descargar → Microsoft Excel (.xlsx). Se puede volver a importar: actualiza sin duplicar.</p>
@@ -575,5 +576,35 @@ function Equipo({ resumen, ver, alCambiar, setMensaje }) {
         </div>
       )}
     </div>
+  );
+}
+
+function Calendario({ setMensaje, alCambiar }) {
+  const [anio, setAnio] = useState(String(new Date().getFullYear() + 1));
+  const [r, setR] = useState(null);
+  async function cargar(e) {
+    e.preventDefault();
+    try {
+      const res = await post("/api/tareas/calendario/", { anio });
+      setR(res);
+      setMensaje({ ok: `Calendario ${anio}: ${res.vencimientos} vencimientos y ${res.festivos} festivos cargados.` });
+      alCambiar();
+    } catch (err) {
+      setMensaje({ error: err.message });
+    }
+  }
+  return (
+    <form className="tarjeta" onSubmit={cargar}>
+      <h4>Calendario de vencimientos</h4>
+      <p className="ayuda">Calcula por reglas los festivos y las fechas DIAN (Decreto 2229 de 2023: día hábil 7 a 16 según el NIT), PILA, nómina electrónica, MinTIC y las fechas internas de contabilidad. No reemplaza las fechas ya cargadas.</p>
+      <input type="number" min="2024" max="2100" value={anio} onChange={(e) => setAnio(e.target.value)} />
+      <button>Cargar calendario {anio}</button>
+      {r && (
+        <div className="sub">
+          {r.diferentes.length > 0 && <p className="alerta">Fechas ya cargadas que difieren de la regla (se respetaron): {r.diferentes.join(" · ")}</p>}
+          <p>Pendientes de la resolución anual (se cargan cuando se publiquen): {r.pendientes_por_resolucion.join(", ")}.</p>
+        </div>
+      )}
+    </form>
   );
 }

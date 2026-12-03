@@ -241,3 +241,20 @@ def importar(request):
     except Exception:  # archivo dañado o de otro formato
         return Response({"error": "No se pudo leer el archivo. Descárguelo de Google Sheets como Excel (.xlsx)."}, status=400)
     return Response(importar_control(org, hojas))
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def calendario(request):
+    """Carga los festivos y los vencimientos calculados por reglas para un año {anio}."""
+    from . import calendario as C
+
+    org = organizacion(request)
+    if not puede_administrar(request, org):
+        return Response({"error": "Solo la gerencia o el administrador cargan el calendario."}, status=403)
+    try:
+        anio = int(request.data.get("anio"))
+        assert 2024 <= anio <= 2100
+    except (TypeError, ValueError, AssertionError):
+        return Response({"error": "Año no válido."}, status=400)
+    return Response(C.cargar(org, anio))
