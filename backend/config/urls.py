@@ -9,6 +9,7 @@ from empresas import api as empresas_api
 from facturacion_electronica.radian import lote_radian
 from inventario import api as inventario_api
 from pos import api as pos_api
+from pos import configuracion as pos_config
 from publico.api import contacto
 
 from documentos import api
@@ -55,6 +56,9 @@ urlpatterns = [
     path("api/inventario/ensamble/", inventario_api.ensamble),
     path("api/inventario/existencias/", inventario_api.existencias),
     path("api/pos/carta/", pos_api.carta),
+    path("api/pos/config/catalogos/", pos_config.catalogos),
+    path("api/pos/config/<str:nombre>/", pos_config.recurso),
+    path("api/pos/config/<str:nombre>/<int:pk>/", pos_config.recurso_detalle),
     path("api/pos/plataformas/", pos_api.plataformas),
     path("api/pos/plataformas/<int:pk>/sincronizar/", pos_api.sincronizar_plataforma),
     path("api/pos/puntos/<int:pk>/estado/", pos_api.estado),

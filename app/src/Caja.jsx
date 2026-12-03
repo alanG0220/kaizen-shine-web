@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, enviar } from "./api";
+import ConfiguracionPOS from "./ConfiguracionPOS";
 import { InformeCaja } from "./InformeCaja";
 import "./estilos/pos.css";
 
@@ -40,6 +41,13 @@ function cuentaSugerida(formas, forma) {
  * selecciones, propina y recargo, envío a cocina, cobro con pagos combinados y cierre con arqueo ciego.
  */
 export default function Caja({ empresa }) {
+  const [configurando, setConfigurando] = useState(false);
+  const configura = ["Administrador", "Contador"].includes(empresa.rol);
+  if (configurando) return <ConfiguracionPOS empresa={empresa} volver={() => setConfigurando(false)} />;
+  return <CajaOperacion empresa={empresa} configura={configura} configurar={() => setConfigurando(true)} />;
+}
+
+function CajaOperacion({ empresa, configura, configurar }) {
   const [carta, setCarta] = useState(null);
   const [puntoId, setPuntoId] = useState("");
   const [estado, setEstado] = useState(null);
@@ -96,7 +104,12 @@ export default function Caja({ empresa }) {
 
   if (!carta) return <p className="vacio">{mensaje?.error || "Cargando la carta…"}</p>;
   if (!carta.puntos.length)
-    return <p className="vacio">Esta empresa aún no tiene puntos de venta. Créelos en la parametrización del POS.</p>;
+    return (
+      <div className="tarjeta">
+        <p>Esta empresa aún no tiene puntos de venta.</p>
+        {configura ? <button onClick={configurar}>⚙ Configurar el POS</button> : <p className="sub">Pida al administrador que configure el POS.</p>}
+      </div>
+    );
 
   return (
     <section className="caja">
@@ -110,6 +123,7 @@ export default function Caja({ empresa }) {
           </select>
         )}
         {punto && <span className="sub">{punto.facturacion === "POS" ? "Documento POS electrónico" : "Factura electrónica"}</span>}
+        {configura && <button className="secundario" onClick={configurar}>⚙ Configurar</button>}
         {plataformas.filter((p) => String(p.punto_id) === String(puntoId) && p.activa).map((p) => (
           <button key={p.id} className="secundario" title={p.ultima_sincronizacion ? `Última descarga: ${new Date(p.ultima_sincronizacion).toLocaleString("es-CO")}` : "Sin descargas todavía"}
             onClick={() => hacer(() => enviar(`/api/pos/plataformas/${p.id}/sincronizar/`, {}), (r) =>
