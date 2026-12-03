@@ -154,7 +154,10 @@ def informe_turno(turno: Turno):
             "rechazadas_dian": sum(1 for v in validas if v.estado == Venta.Estado.RECHAZADA),
             "pendientes_dian": sum(1 for v in validas if v.estado == Venta.Estado.CERRADA),
             "base": suma("base"), "inc": suma("inc"), "iva": suma("iva"), "propinas": suma("propina"),
-            "recargos_domicilio": suma("recargo_domicilio"), "total": suma("total"),
+            "recargos_domicilio": suma("recargo_domicilio"),
+            "recargos_domicilio_propio": sum((v.recargo_domicilio for v in validas if domicilio_propio(v)), CERO),
+            "recargos_domicilio_terceros": sum((v.recargo_domicilio for v in validas if not domicilio_propio(v)), CERO),
+            "total": suma("total"),
         },
         "formas_pago": [{"forma": f, "tipo": t, **d} for (f, t), d in sorted(por_forma.items())],
         "por_cuenta": [{"cuenta": c, "valor": v} for c, v in sorted(por_cuenta.items())],
@@ -205,8 +208,11 @@ def nueva_venta(punto: PuntoVenta, usuario, canal=Venta.Canal.MESA, mesa="", mes
 
 
 @transaction.atomic
-def agregar(venta: Venta, item, cantidad=1, opciones=(), observaciones=""):
-    """Agrega un ítem de la carta validando sus selecciones (obligatorias, mínimo y máximo)."""
+def agregar(venta: Venta, item, cantidad=1, opciones=(), observaciones="", precio=None, validar=True):
+    """
+    Agrega un ítem de la carta validando sus selecciones (obligatorias, mínimo y máximo).
+    Las órdenes de plataformas llegan ya cerradas: traen su propio precio y no se revalidan las selecciones.
+    """
     if venta.estado != Venta.Estado.ABIERTA:
         raise ErrorPOS("La cuenta ya está cerrada.")
     if item.empresa_id != venta.punto_venta.empresa_id or not item.activo:
@@ -216,7 +222,7 @@ def agregar(venta: Venta, item, cantidad=1, opciones=(), observaciones=""):
     for o in elegidas:
         if o.grupo_id not in grupos:
             raise ErrorPOS(f"«{o.nombre}» no es una selección de {item.nombre}.")
-    for g in grupos.values():
+    for g in (grupos.values() if validar else ()):
         n = sum(1 for o in elegidas if o.grupo_id == g.id)
         minimo = max(g.minimo, 1 if g.obligatorio else 0)
         if n < minimo:
@@ -224,10 +230,12 @@ def agregar(venta: Venta, item, cantidad=1, opciones=(), observaciones=""):
         if g.maximo and n > g.maximo:
             raise ErrorPOS(f"En «{g.nombre}» se pueden elegir máximo {g.maximo}.")
     linea = LineaVenta.objects.create(
-        venta=venta, item=item, descripcion=item.nombre, cantidad=Decimal(cantidad), precio_unitario=item.precio,
+        venta=venta, item=item, descripcion=item.nombre, cantidad=Decimal(cantidad),
+        precio_unitario=item.precio if precio is None else Decimal(precio),
         tarifa_inc=item.tarifa_inc, tarifa_iva=item.tarifa_iva, observaciones=observaciones,
     )
-    SeleccionLinea.objects.bulk_create([SeleccionLinea(linea=linea, opcion=o, ajuste_precio=o.ajuste_precio) for o in elegidas])
+    SeleccionLinea.objects.bulk_create([  # con precio de plataforma, el precio ya trae las selecciones
+        SeleccionLinea(linea=linea, opcion=o, ajuste_precio=o.ajuste_precio if precio is None else CERO) for o in elegidas])
     return linea
 
 
@@ -382,6 +390,11 @@ def _consumo(venta):
     return consumos
 
 
+def domicilio_propio(venta):
+    """El recargo es ingreso del negocio si el domiciliario es propio; si es un tercero, va a la cuenta 28."""
+    return (venta.domicilio_por or venta.punto_venta.domicilio_por_defecto) == "PRO"
+
+
 def _cuenta_impuesto(empresa, tipo, tarifa):
     imp = Impuesto.objects.filter(empresa=empresa, tipo=tipo, porcentaje=tarifa, activo=True).first()
     return (imp.cuenta_ventas_id or imp.cuenta_id) if imp else None
@@ -404,7 +417,10 @@ def _asiento(venta, t, pagos, consumos):
     for (tipo, tarifa), valor in t.por_tarifa.items():
         m(_cuenta_impuesto(empresa, tipo, tarifa), f"{'Impoconsumo' if tipo == 'INC' else 'IVA'} {tarifa.normalize():f} %", credito=valor)
     m(punto.cuenta_propinas_id, "Propina voluntaria (para terceros)", credito=t.propina)
-    m(punto.cuenta_recargo_domicilio_id, "Recargo de domicilio", credito=t.recargo_domicilio)
+    if domicilio_propio(venta):
+        m(punto.cuenta_domicilio_propio_id, "Recargo de domicilio (domiciliario propio)", credito=t.recargo_domicilio)
+    else:
+        m(punto.cuenta_recargo_domicilio_id, "Recargo de domicilio (para terceros)", credito=t.recargo_domicilio)
     costo = sum((c.costo for c in consumos), CERO)
     for c in consumos:
         m(c.producto.cuenta_inventario_id or punto.cuenta_inventario_id, f"Inventario {c.producto.producto.nombre}", credito=c.costo)
@@ -461,8 +477,15 @@ def cerrar(venta: Venta, pagos, usuario):
     otros = sum((Decimal(p["valor"]) for p in pagos if p["forma"] != Pago.Forma.EFECTIVO), CERO)
     if any(Decimal(p["valor"]) <= 0 for p in pagos):
         raise ErrorPOS("Cada pago debe tener un valor mayor que cero.")
-    if any(p["forma"] == Pago.Forma.TARJETA and not p.get("referencia") for p in pagos):
-        raise ErrorPOS("Los pagos con tarjeta necesitan el número de voucher.")
+    for p in pagos:
+        if p["forma"] == Pago.Forma.TARJETA:
+            if not p.get("referencia"):
+                raise ErrorPOS("Los pagos con tarjeta necesitan el número de voucher.")
+            # Solo importa si es crédito o débito; la franquicia y el datáfono no se discriminan.
+            tipo = (p.get("tipo") or "").strip().lower().replace("é", "e")
+            p["tipo"] = {"credito": "Crédito", "debito": "Débito"}.get(tipo)
+            if p["tipo"] is None:
+                raise ErrorPOS("Indique si la tarjeta es crédito o débito.")
     if otros > t.total:
         raise ErrorPOS("Tarjetas y pagos en línea no pueden superar el total: solo el efectivo da cambio.")
     if efectivo + otros < t.total:

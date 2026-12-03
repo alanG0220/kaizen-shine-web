@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, enviar } from "./api";
 import { InformeCaja } from "./InformeCaja";
+import "./estilos/pos.css";
 
 const pesos = (v) =>
   Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
@@ -47,6 +48,7 @@ export default function Caja({ empresa }) {
   const [desfase, setDesfase] = useState(0);
   const [mensaje, setMensaje] = useState(null);
   const [recarga, setRecarga] = useState(0);
+  const [plataformas, setPlataformas] = useState([]);
 
   useEffect(() => {
     setVenta(null);
@@ -56,6 +58,10 @@ export default function Caja({ empresa }) {
         setPuntoId((p) => (c.puntos.some((x) => String(x.id) === String(p)) ? p : c.puntos[0]?.id || ""));
       })
       .catch((e) => setMensaje({ error: e.message }));
+  }, [empresa.id]);
+
+  useEffect(() => {
+    api("/api/pos/plataformas/").then(setPlataformas).catch(() => setPlataformas([]));
   }, [empresa.id]);
 
   useEffect(() => {
@@ -104,6 +110,14 @@ export default function Caja({ empresa }) {
           </select>
         )}
         {punto && <span className="sub">{punto.facturacion === "POS" ? "Documento POS electrónico" : "Factura electrónica"}</span>}
+        {plataformas.filter((p) => String(p.punto_id) === String(puntoId) && p.activa).map((p) => (
+          <button key={p.id} className="secundario" title={p.ultima_sincronizacion ? `Última descarga: ${new Date(p.ultima_sincronizacion).toLocaleString("es-CO")}` : "Sin descargas todavía"}
+            onClick={() => hacer(() => enviar(`/api/pos/plataformas/${p.id}/sincronizar/`, {}), (r) =>
+              `${p.plataforma}: ${r.recibidas} órdenes nuevas${r.rechazadas.length ? `, ${r.rechazadas.length} rechazadas (${r.rechazadas.join(" ")})` : ""}${r.avisos.length ? `. ${r.avisos.join(" ")}` : ""}`,
+            ).then(refrescar)}>
+            ⬇ Órdenes de {p.plataforma}
+          </button>
+        ))}
       </div>
       {carta.turnos_vencidos.length > 0 && (
         <p className="alerta">
@@ -247,7 +261,7 @@ function Cuentas({ estado, reloj, actual, mesaNueva, abrir, ocupar, nueva }) {
           <li key={c.id}>
             <button className={c.id === actual ? "cuenta activa" : "cuenta"} onClick={() => abrir(c.id)}>
               <b>{c.mesa || c.canal_nombre}</b>
-              <span>{c.canal_nombre} · ⏱ {duracion(reloj(c.abierta))}</span>
+              <span>{c.plataforma ? <i className="etiqueta-plataforma">{c.plataforma}</i> : c.canal_nombre} · ⏱ {duracion(reloj(c.abierta))}</span>
               <span className="num">{pesos(c.total)}</span>
               {c.pendientes_cocina > 0 && <span className="pendiente">{c.pendientes_cocina} sin enviar a cocina</span>}
             </button>
@@ -414,9 +428,21 @@ function Cuenta({ venta, mesaNueva, cambiarPersonas, reloj, punto, formas, hacer
         {venta.lineas.length === 0 && <li className="vacio">Sin productos.</li>}
       </ul>
 
-      {punto?.es_restaurante && <Ajuste etiqueta="Propina" modo={venta.propina_modo} valor={venta.propina_valor ?? punto.propina_sugerida}
+      {venta.plataforma && (
+        <p className="sub">Orden {venta.orden_externa} de {venta.plataforma}: el domicilio lo presta y lo cobra la plataforma; se factura el precio que pagó el cliente en la app.</p>
+      )}
+      {!venta.plataforma && punto?.es_restaurante && <Ajuste etiqueta="Propina" modo={venta.propina_modo} valor={venta.propina_valor ?? punto.propina_sugerida}
         conSinValor guardar={(modo, valor) => accion("ajustar", { propina_modo: modo, propina_valor: valor })} />}
-      {venta.canal === "DOM" && <Ajuste etiqueta="Recargo domicilio" modo={venta.recargo_modo || "VAL"} valor={venta.recargo_valor ?? ""}
+      {venta.canal === "DOM" && !venta.plataforma && (
+        <div className="ajuste">
+          <span>Domiciliario</span>
+          <select value={venta.domicilio_por} onChange={(e) => accion("ajustar", { domicilio_por: e.target.value })}>
+            <option value="PRO">Propio (ingreso del negocio)</option>
+            <option value="TER">Tercero (para terceros)</option>
+          </select>
+        </div>
+      )}
+      {venta.canal === "DOM" && !venta.plataforma && <Ajuste etiqueta="Recargo domicilio" modo={venta.recargo_modo || "VAL"} valor={venta.recargo_valor ?? ""}
         guardar={(modo, valor) => accion("ajustar", { recargo_modo: modo, recargo_valor: valor })} />}
 
       <dl className="totales">
@@ -478,7 +504,7 @@ function Cobro({ total, formas, cobrar, cancelar }) {
   const falta = Math.max(total - pagado, 0) < 1 ? 0 : total - pagado;
   const cambio = Math.max(Math.round(pagado - total), 0);
   const editar = (i, campo, valor) =>
-    setPagos(pagos.map((p, j) => (j !== i ? p : campo === "forma" ? { ...p, forma: valor, forma_pago: cuentaSugerida(formas, valor) } : { ...p, [campo]: valor })));
+    setPagos(pagos.map((p, j) => (j !== i ? p : campo === "forma" ? { ...p, forma: valor, tipo: "", forma_pago: cuentaSugerida(formas, valor) } : { ...p, [campo]: valor })));
   const redondeos = [...new Set([aPagar, Math.ceil(total / 10000) * 10000, Math.ceil(total / 50000) * 50000, Math.ceil(total / 100000) * 100000])];
 
   return (
@@ -492,7 +518,15 @@ function Cobro({ total, formas, cobrar, cancelar }) {
           <input type="number" min="0" value={p.valor} onChange={(e) => editar(i, "valor", e.target.value)} />
           {p.forma !== "EFE" && (
             <>
-              <input placeholder={p.forma === "TAR" ? "Franquicia (Visa…)" : "Nequi, Daviplata, QR…"} value={p.tipo} onChange={(e) => editar(i, "tipo", e.target.value)} />
+              {p.forma === "TAR" ? (
+                <select value={p.tipo} onChange={(e) => editar(i, "tipo", e.target.value)} className={p.tipo ? "" : "falta"}>
+                  <option value="">¿Crédito o débito?</option>
+                  <option>Crédito</option>
+                  <option>Débito</option>
+                </select>
+              ) : (
+                <input placeholder="Nequi, Daviplata, QR…" value={p.tipo} onChange={(e) => editar(i, "tipo", e.target.value)} />
+              )}
               <input placeholder={p.forma === "TAR" ? "N.º voucher" : "Referencia"} value={p.referencia} onChange={(e) => editar(i, "referencia", e.target.value)} />
             </>
           )}
@@ -513,7 +547,9 @@ function Cobro({ total, formas, cobrar, cancelar }) {
       </p>
       <div className="acciones">
         <button className="secundario" onClick={cancelar}>Volver</button>
-        <button disabled={falta > 0} onClick={() => cobrar(pagos.map((p) => ({ ...p, forma_pago: Number(p.forma_pago) })))}>
+        <button disabled={falta > 0 || pagos.some((p) => p.forma === "TAR" && (!p.tipo || !p.referencia))}
+          title={pagos.some((p) => p.forma === "TAR" && (!p.tipo || !p.referencia)) ? "En tarjeta indique crédito o débito y el voucher" : ""}
+          onClick={() => cobrar(pagos.map((p) => ({ ...p, forma_pago: Number(p.forma_pago) })))}>
           Cerrar y enviar a la DIAN
         </button>
       </div>

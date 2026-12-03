@@ -29,7 +29,8 @@ export function InformeCaja({ informe, acciones }) {
           {Number(resumen.inc) > 0 && (<><dt>Impoconsumo</dt><dd>{pesos(resumen.inc)}</dd></>)}
           {Number(resumen.iva) > 0 && (<><dt>IVA</dt><dd>{pesos(resumen.iva)}</dd></>)}
           {Number(resumen.propinas) > 0 && (<><dt>Propinas (para terceros)</dt><dd>{pesos(resumen.propinas)}</dd></>)}
-          {Number(resumen.recargos_domicilio) > 0 && (<><dt>Recargos de domicilio</dt><dd>{pesos(resumen.recargos_domicilio)}</dd></>)}
+          {Number(resumen.recargos_domicilio_propio) > 0 && (<><dt>Domicilios propios (ingreso)</dt><dd>{pesos(resumen.recargos_domicilio_propio)}</dd></>)}
+          {Number(resumen.recargos_domicilio_terceros) > 0 && (<><dt>Domicilios de terceros (para terceros)</dt><dd>{pesos(resumen.recargos_domicilio_terceros)}</dd></>)}
           <dt className="total">Total vendido</dt><dd className="total">{pesos(resumen.total)}</dd>
         </dl>
         {(resumen.rechazadas_dian > 0 || resumen.pendientes_dian > 0) && (

@@ -544,6 +544,7 @@ function Equipo({ resumen, ver, alCambiar, setMensaje }) {
       </div>
       {resumen.sin_analista && <p className="alerta">Hay {resumen.sin_analista.pendientes} tareas pendientes sin analista asignado.</p>}
 
+      {resumen.administra && <Avisos setMensaje={setMensaje} alCambiar={alCambiar} />}
       {resumen.administra && (
         <div className="configurar">
           <form className="tarjeta" onSubmit={generar}>
@@ -560,6 +561,7 @@ function Equipo({ resumen, ver, alCambiar, setMensaje }) {
             <input required value={periodo} onChange={(e) => setPeriodo(e.target.value)} placeholder="Periodo, ej. Diciembre 2026" />
             <button>Generar tareas</button>
           </form>
+          <Calendario setMensaje={setMensaje} alCambiar={alCambiar} />
           <form className="tarjeta" onSubmit={importar}>
             <h4>Importar el control de Google Sheets</h4>
             <p className="ayuda">En Google Sheets: Archivo → Descargar → Microsoft Excel (.xlsx). Se puede volver a importar: actualiza sin duplicar.</p>
@@ -575,6 +577,105 @@ function Equipo({ resumen, ver, alCambiar, setMensaje }) {
           </form>
         </div>
       )}
+    </div>
+  );
+}
+
+function Calendario({ setMensaje, alCambiar }) {
+  const [anio, setAnio] = useState(String(new Date().getFullYear() + 1));
+  const [r, setR] = useState(null);
+  async function cargar(e) {
+    e.preventDefault();
+    try {
+      const res = await post("/api/tareas/calendario/", { anio });
+      setR(res);
+      setMensaje({ ok: `Calendario ${anio}: ${res.vencimientos} vencimientos y ${res.festivos} festivos cargados.` });
+      alCambiar();
+    } catch (err) {
+      setMensaje({ error: err.message });
+    }
+  }
+  return (
+    <form className="tarjeta" onSubmit={cargar}>
+      <h4>Calendario de vencimientos</h4>
+      <p className="ayuda">Calcula por reglas los festivos y las fechas DIAN (Decreto 2229 de 2023: día hábil 7 a 16 según el NIT), PILA, nómina electrónica, MinTIC y las fechas internas de contabilidad. No reemplaza las fechas ya cargadas.</p>
+      <input type="number" min="2024" max="2100" value={anio} onChange={(e) => setAnio(e.target.value)} />
+      <button>Cargar calendario {anio}</button>
+      {r && (
+        <div className="sub">
+          {r.diferentes.length > 0 && <p className="alerta">Fechas ya cargadas que difieren de la regla (se respetaron): {r.diferentes.join(" · ")}</p>}
+          <p>Pendientes de la resolución anual (se cargan cuando se publiquen): {r.pendientes_por_resolucion.join(", ")}.</p>
+        </div>
+      )}
+    </form>
+  );
+}
+
+function Avisos({ setMensaje, alCambiar }) {
+  const [dias, setDias] = useState("7");
+  const [previa, setPrevia] = useState(null);
+  const [elegidos, setElegidos] = useState(new Set());
+  const [enviando, setEnviando] = useState(false);
+
+  async function ver() {
+    try {
+      const p = await api(`/api/tareas/avisos/?dias=${dias}`);
+      setPrevia(p);
+      setElegidos(new Set(p.filter((c) => c.correo).map((c) => c.empresa_id)));
+    } catch (e) {
+      setMensaje({ error: e.message });
+    }
+  }
+  async function mandar() {
+    setEnviando(true);
+    try {
+      const r = await post("/api/tareas/avisos/", { dias, empresas: [...elegidos] });
+      setMensaje({ ok: `Avisos enviados: ${r.enviados} clientes (${r.tareas_avisadas} obligaciones).`
+        + (r.fallidos.length ? ` No se pudieron enviar: ${r.fallidos.join(", ")}.` : "") });
+      setPrevia(null);
+      alCambiar();
+    } catch (e) {
+      setMensaje({ error: e.message });
+    } finally {
+      setEnviando(false);
+    }
+  }
+  const alternar = (id) => {
+    const s = new Set(elegidos);
+    s.has(id) ? s.delete(id) : s.add(id);
+    setElegidos(s);
+  };
+
+  return (
+    <div className="tarjeta avisos-clientes">
+      <h4>✉️ Avisos de vencimiento a clientes</h4>
+      <p className="ayuda">Un correo por cliente con sus obligaciones próximas a vencer, pidiendo la información antes de la fecha interna. Cada tarea queda con «Aviso al cliente: Enviado». También se puede programar a diario en el servidor.</p>
+      <div className="fila">
+        <label className="agrupar">Vencen en los próximos
+          <select value={dias} onChange={(e) => (setDias(e.target.value), setPrevia(null))}>
+            {["3", "7", "10", "15", "30"].map((d) => <option key={d} value={d}>{d} días</option>)}
+          </select>
+        </label>
+        <button className="secundario" onClick={ver}>Ver a quién se avisa</button>
+      </div>
+      {previa && (previa.length === 0 ? <p className="sub">No hay avisos pendientes en ese plazo.</p> : (
+        <>
+          <table className="tabla-avisos">
+            <tbody>
+              {previa.map((c) => (
+                <tr key={c.empresa_id} className={c.correo ? "" : "sin-correo"}>
+                  <td><input type="checkbox" disabled={!c.correo} checked={elegidos.has(c.empresa_id)} onChange={() => alternar(c.empresa_id)} /></td>
+                  <td><b>{c.cliente}</b><br /><small className="sub">{c.correo || "Sin correo para avisos: agréguelo en la ficha del cliente"}</small></td>
+                  <td className="sub">{c.tareas.map((t) => `${t.obligacion} (${fechaCorta(t.fecha_limite)})`).join(" · ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button disabled={!elegidos.size || enviando} onClick={mandar}>
+            {enviando ? "Enviando…" : `Enviar ${elegidos.size} ${elegidos.size === 1 ? "aviso" : "avisos"}`}
+          </button>
+        </>
+      ))}
     </div>
   );
 }

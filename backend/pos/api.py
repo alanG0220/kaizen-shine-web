@@ -10,7 +10,10 @@ from empresas.modulos import POS, ConModulo
 from empresas.tenancy import ConEmpresaActiva, empresa_activa, rol_en
 
 from . import servicios as S
-from .models import CategoriaCarta, Comanda, Impresora, ItemCarta, Mesa, Modo, PuntoVenta, Turno, Venta
+from . import plataformas as PL
+from .models import (
+    CategoriaCarta, Comanda, Domicilio, Impresora, IntegracionDomicilios, ItemCarta, Mesa, Modo, PuntoVenta, Turno, Venta,
+)
 
 PERMISOS = [ConEmpresaActiva, ConModulo(POS)]
 ADMINISTRA = ("ADM",)  # revisa la caja
@@ -34,6 +37,8 @@ def _venta_json(v):
         "id": v.id, "numero": v.numero, "estado": v.estado, "estado_nombre": v.get_estado_display(), "canal": v.canal,
         "mesa": v.mesa, "mesa_id": v.mesa_ref_id, "personas": v.personas, "abierta": v.creada, "propina_modo": v.propina_modo, "propina_valor": v.propina_valor,
         "recargo_modo": v.recargo_modo, "recargo_valor": v.recargo_valor, "cambio": v.cambio,
+        "domicilio_por": v.domicilio_por or v.punto_venta.domicilio_por_defecto,
+        "plataforma": v.integracion.get_plataforma_display() if v.integracion_id else "", "orden_externa": v.orden_externa,
         "respuesta_dian": v.respuesta_dian,
         "lineas": [{"id": l.id, "descripcion": l.descripcion, "cantidad": l.cantidad, "precio": l.precio_unitario,
                     "observaciones": l.observaciones, "enviada": l.comanda_id is not None,
@@ -79,6 +84,7 @@ def estado(request, pk):
     def resumen(v):
         return {"id": v.id, "canal": v.canal, "canal_nombre": v.get_canal_display(), "mesa": v.mesa,
                 "mesa_id": v.mesa_ref_id, "personas": v.personas, "abierta": v.creada,
+                "plataforma": v.integracion.get_plataforma_display() if v.integracion_id else "",
                 "lineas": v.lineas.count(), "total": S.calcular(v).total,
                 "pendientes_cocina": v.lineas.filter(comanda__isnull=True).count()}
 
@@ -251,6 +257,7 @@ class AjusteEntrada(serializers.Serializer):
     propina_valor = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True, min_value=0)
     recargo_modo = serializers.ChoiceField(choices=Modo.choices, required=False)
     recargo_valor = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True, min_value=0)
+    domicilio_por = serializers.ChoiceField(choices=Domicilio.choices, required=False)
     personas = serializers.IntegerField(required=False, min_value=1, max_value=200)
 
 
@@ -325,3 +332,29 @@ def comanda_impresa(request, pk):
     c.estado, c.impresa = Comanda.Estado.IMPRESA, timezone.now()
     c.save(update_fields=["estado", "impresa"])
     return Response({"ok": True})
+
+
+# ---------------------------------------------------------------- plataformas de domicilios
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def plataformas(request):
+    """Integraciones con plataformas de domicilios de la empresa y su última sincronización."""
+    e = empresa_activa(request)
+    return Response([{
+        "id": i.id, "plataforma": i.get_plataforma_display(), "punto": i.punto_venta.nombre, "punto_id": i.punto_venta_id,
+        "id_tienda": i.id_tienda, "activa": i.activa, "ultima_sincronizacion": i.ultima_sincronizacion,
+        "lista_para_cobrar": i.forma_pago_id is not None,
+    } for i in IntegracionDomicilios.objects.filter(punto_venta__empresa=e).select_related("punto_venta")])
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def sincronizar_plataforma(request, pk):
+    """Descarga las órdenes nuevas de la plataforma y las registra en el POS."""
+    i = _obj(IntegracionDomicilios, request, pk)
+    if not i.activa:
+        return _error("La integración está desactivada.")
+    try:
+        return Response(PL.sincronizar(i, request.user))
+    except S.ErrorPOS as e:
+        return _error(e)
