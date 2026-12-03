@@ -10,10 +10,10 @@ from facturacion_electronica.radian import lote_radian
 from inventario import api as inventario_api
 from pos import api as pos_api
 from tareas import api as tareas_api
-from tareas import fichas as tareas_fichas
 from publico.api import contacto
 
 from documentos import api
+from tareas import fichas as tareas_fichas
 
 admin.site.site_header = "Kaizen Causación — Administración"
 admin.site.site_title = "Kaizen Causación"
