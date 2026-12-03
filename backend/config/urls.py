@@ -94,3 +94,8 @@ urlpatterns = [
     path("api/", include(router.urls)),
     path("salud/", lambda r: JsonResponse({"ok": True})),
 ]
+
+# Nómina (en su propio archivo de rutas)
+from nomina.urls import urlpatterns as rutas_nomina  # noqa: E402
+
+urlpatterns += rutas_nomina

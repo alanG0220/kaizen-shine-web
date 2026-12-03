@@ -1,0 +1,63 @@
+/* ======================================================= Nómina */
+.nomina { display: grid; gap: 14px; }
+.cabeza-nomina { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.nomina .vistas { display: flex; border: 1px solid var(--borde); border-radius: 8px; overflow: hidden; }
+.nomina .vistas button { background: var(--tarjeta); color: var(--texto); border: 0; border-radius: 0; padding: 8px 16px; }
+.nomina .vistas button.activa { background: #dce5ff; color: #0060b9; font-weight: 600; }
+.parametros { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.parametros span { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 12px; padding: 3px 10px; color: var(--suave); }
+.periodos-nomina { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
+.periodos-nomina aside { display: grid; gap: 12px; }
+.nuevo-periodo { display: grid; gap: 8px; }
+.nuevo-periodo h4, .nomina .tarjeta h4 { margin: 0 0 6px; }
+.nuevo-periodo .fila { display: grid; grid-template-columns: 1fr 90px; gap: 6px; }
+.nuevo-periodo select, .nuevo-periodo input { width: 100%; min-width: 0; }
+.lista-periodos { display: grid; gap: 4px; }
+.lista-periodos button { display: flex; justify-content: space-between; align-items: center; gap: 6px; text-align: left; background: transparent; color: var(--texto); border: 0; padding: 8px 10px; border-radius: 6px; font-size: 13px; }
+.lista-periodos button.activa { background: #dce5ff; }
+.estado-periodo { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; color: #fff; white-space: nowrap; }
+.estado-periodo.e-BOR { background: #9699a6; }
+.estado-periodo.e-LIQ { background: #fdab3d; }
+.estado-periodo.e-APR { background: #00c875; }
+.detalle-periodo { display: grid; gap: 14px; min-width: 0; }
+.nomina .barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.nomina .barra h3 { margin: 0 0 4px; }
+.nomina .acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+.avisos-nomina { margin: 0; padding: 10px 10px 10px 28px; background: #fff7e6; border: 1px solid #fdab3d; border-radius: 8px; font-size: 13px; }
+.tabla-nomina { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--tarjeta); }
+.tabla-nomina th { text-align: left; font-size: 12px; color: var(--suave); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--borde); white-space: nowrap; }
+.tabla-nomina td { padding: 7px 10px; border-bottom: 1px solid var(--borde); }
+.tabla-nomina td:not(:first-child):not(:nth-child(2)) { white-space: nowrap; }
+.tabla-nomina tbody tr[title] { cursor: pointer; }
+.tabla-nomina tbody tr[title]:hover { background: #f5f6f8; }
+.tabla-nomina tfoot td { font-weight: 600; border-top: 2px solid var(--borde); }
+.tabla-nomina tr.sin-cuenta td { color: var(--error); }
+.tabla-nomina tr.inactivo td { color: var(--suave); }
+.tabla-nomina tr.grupo td { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); padding-top: 14px; }
+.tabla-nomina tr.total td { font-weight: 600; }
+.tabla-nomina tr.neto td { font-weight: 700; font-size: 16px; border-top: 2px solid var(--texto); }
+.tabla-nomina.asiento-nomina td:nth-child(3), .tabla-nomina.asiento-nomina td:nth-child(4) { text-align: right; }
+.nueva-novedad { display: grid; grid-template-columns: 1.3fr 1.6fr .7fr .9fr 1.2fr auto; gap: 8px; margin-bottom: 10px; }
+.nueva-novedad > * { min-width: 0; width: 100%; }
+.nueva-novedad button { width: auto; }
+.modal .tarjeta.desprendible { width: min(640px, 100%); }
+.desprendible details { margin-top: 12px; }
+.desprendible summary { cursor: pointer; color: var(--suave); }
+.empleados-nomina { display: grid; gap: 12px; }
+.ficha-empleado .campos, .cuentas-nomina { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 14px; margin: 10px 0; }
+.ficha-empleado label, .cuentas-nomina label { display: grid; gap: 4px; font-size: 12px; color: var(--suave); min-width: 0; }
+.ficha-empleado input:not([type=checkbox]), .ficha-empleado select, .cuentas-nomina select { width: 100%; min-width: 0; font-size: 14px; }
+.nomina label.campo-si { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--texto); }
+.configuracion-nomina { display: grid; gap: 12px; }
+.configuracion-nomina > button { justify-self: end; }
+button.enlace { background: none; border: 0; color: #246cb4; padding: 0; }
+@media (max-width: 900px) {
+  .periodos-nomina { grid-template-columns: 1fr; }
+  .nueva-novedad { grid-template-columns: 1fr 1fr; }
+}
+@media print {
+  body * { visibility: hidden; }
+  .desprendible, .desprendible * { visibility: visible; }
+  .desprendible { position: absolute; inset: 0; max-height: none; }
+  .desprendible .acciones { display: none; }
+}
