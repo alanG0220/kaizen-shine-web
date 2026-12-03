@@ -39,6 +39,13 @@ cd web && cp .env.example .env && npm install && npm run dev
 Para probar la sincronización DIAN sin conectarse a la DIAN: en `backend/.env` poner
 `DIAN_CLIENTE=documentos.dian.falso.ClienteDIANFalso` y usar el token `token-de-prueba-123`.
 
+## Principio Kaizen: mejora continua
+
+Nada se copia "tal cual" de otro programa: cada estructura que se toma como referencia (SIIGO, World Office, Payana…)
+debe mejorar algo que ese programa deja abierto, y el sistema queda preparado para cambiar siempre: tarifas por vigencia,
+catálogos editables, importación y exportación en Excel, historial de cambios y pruebas automáticas que protegen cada mejora.
+Ver [docs/siigo-referencia.md](docs/siigo-referencia.md).
+
 ## Reglas del repositorio
 
 - **Ningún `.env` ni llave va a GitHub.** Solo los `.env.example`. El `.gitignore` ya lo bloquea.
