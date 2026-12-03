@@ -36,8 +36,15 @@ class POSTest(TestCase):
                                 cuenta_ventas=c("24950501", "Impuesto al consumo por pagar"))
         self.fp_efectivo = FormaPago.objects.create(empresa=self.emp, nombre="Efectivo", es_credito=False, cuenta=self.caja)
         self.fp_tarjeta = FormaPago.objects.create(empresa=self.emp, nombre="Datáfono", es_credito=False, cuenta=self.banco)
+        from facturacion_electronica.models import ConfiguracionEmisor, ResolucionNumeracion
+        self.emisor = ConfiguracionEmisor.objects.create(empresa=self.emp)
+        hoy = timezone.localdate()
+        res = lambda tipo, prefijo: ResolucionNumeracion.objects.create(
+            emisor=self.emisor, tipo_documento=tipo, numero_resolucion="18764000000001", fecha_resolucion=hoy,
+            prefijo=prefijo, desde=1, hasta=5000, vigencia_desde=hoy - timedelta(days=10), vigencia_hasta=hoy + timedelta(days=700))
+        self.res_pos, self.res_fe = res("20", "POS"), res("01", "FE")
         self.punto = PuntoVenta.objects.create(
-            empresa=self.emp, sede=sede, nombre="Caja 1", prefijo="POS", cuenta_ingresos=c("41400501", "Restaurante"),
+            empresa=self.emp, sede=sede, nombre="Caja 1", resolucion=self.res_pos, cuenta_ingresos=c("41400501", "Restaurante"),
             cuenta_propinas=c("28150501", "Propinas para terceros"), recargo_domicilio_modo=Modo.VALOR,
             recargo_domicilio=D("3000"), cuenta_recargo_domicilio=c("28150502", "Domicilios para terceros"),
             cuenta_inventario=c("14050501", "Materias primas"), cuenta_costo=c("61400501", "Costo restaurante"))
@@ -79,7 +86,7 @@ class POSTest(TestCase):
         agregar(v, self.gyoza, 1, [self.o_caja.id])
         t = calcular(v)
         self.assertEqual((t.base, t.inc, t.propina, t.total),
-                         (D("14805.56"), D("1184.44"), D("1480.56"), D("17470.56")))
+                         (D("14805.56"), D("1184.44"), D("1481"), D("17471")))  # SIIGO: 17.470,56; Kaizen redondea la propina al peso
 
     def test_propina_modificable_y_solo_restaurante(self):
         v = nueva_venta(self.punto, self.cajero)
@@ -87,7 +94,7 @@ class POSTest(TestCase):
         v.propina_modo, v.propina_valor = Modo.VALOR, D("2000")
         self.assertEqual(calcular(v).propina, D("2000"))
         v.propina_modo, v.propina_valor = Modo.PORCENTAJE, D("5")
-        self.assertEqual(calcular(v).propina, D("740.28"))
+        self.assertEqual(calcular(v).propina, D("740"))  # 5 % de 14.805,56, al peso
         v.propina_modo = Modo.NINGUNO
         self.assertEqual(calcular(v).total, D("15990"))
         self.punto.es_restaurante = False
@@ -137,14 +144,14 @@ class POSTest(TestCase):
             {"forma": "EFE", "valor": "10000", "forma_pago": self.fp_efectivo},
         ], self.cajero)
         self.assertEqual((v.numero, v.estado, v.cude), ("POS1", "ENV", "cude-prueba-POS1"))
-        self.assertEqual(v.cambio, D("2529.44"))
+        self.assertEqual(v.cambio, D("2529"))  # cambio sin centavos
         self.assertEqual(avisos, [])
         asiento = {(m.cuenta.codigo): (m.debito, m.credito) for m in v.asiento.select_related("cuenta")}
-        self.assertEqual(asiento["11050501"], (D("7470.56"), 0))  # efectivo menos el cambio
+        self.assertEqual(asiento["11050501"], (D("7471"), 0))  # efectivo menos el cambio
         self.assertEqual(asiento["11100501"], (D("10000"), 0))
         self.assertEqual(asiento["41400501"], (0, D("14805.56")))
         self.assertEqual(asiento["24950501"], (0, D("1184.44")))
-        self.assertEqual(asiento["28150501"], (0, D("1480.56")))  # la propina no es ingreso
+        self.assertEqual(asiento["28150501"], (0, D("1481")))  # la propina no es ingreso
         self.assertEqual(asiento["61400501"], (D("5700"), 0))  # 80 g de camarón $4.800 + caja $900
         debitos = sum(m.debito for m in v.asiento.all())
         self.assertEqual(debitos, sum(m.credito for m in v.asiento.all()))
@@ -183,6 +190,99 @@ class POSTest(TestCase):
         with self.assertRaises(ErrorPOS):
             nueva_venta(self.punto, User.objects.create_user("sin_turno"))
 
+    def test_jornada_segun_horario_del_punto(self):
+        from datetime import time
+        from pos.servicios import cierre_programado
+        self.punto.hora_apertura, self.punto.hora_cierre = time(11), time(2)  # cierra a las 2 a. m. del día siguiente
+        self.punto.save()
+        local = timezone.localtime().replace(hour=12, minute=0, second=0, microsecond=0)
+        Turno.objects.filter(pk=self.turno.pk).update(abierto=local)
+        self.turno.refresh_from_db()
+        esperado = (local + timedelta(days=1)).replace(hour=3)  # 2 a. m. + 1 hora de gracia
+        self.assertEqual(cierre_programado(self.turno), esperado)
+        Turno.objects.filter(pk=self.turno.pk).update(abierto=local - timedelta(days=1))
+        self.assertEqual(list(turnos_vencidos(self.emp)), [self.turno])  # ayer no se cerró
+        madrugada = local.replace(hour=1)  # abrió a la 1 a. m.: es la jornada de ayer
+        Turno.objects.filter(pk=self.turno.pk).update(abierto=madrugada)
+        self.turno.refresh_from_db()
+        self.assertEqual(cierre_programado(self.turno), madrugada.replace(hour=3))
+
+    def test_informe_final_de_caja_y_auditoria(self):
+        from pos.servicios import informe_turno, recibir_turno, revisar_turno
+        v = nueva_venta(self.punto, self.cajero, mesa="Mesa 1")
+        agregar(v, self.gaseosa)
+        cerrar(v, [{"forma": "EFE", "valor": "10000", "forma_pago": self.fp_efectivo}], self.cajero)
+        v2 = nueva_venta(self.punto, self.cajero, mesa="Mesa 2")
+        agregar(v2, self.gaseosa)
+        cerrar(v2, [{"forma": "TAR", "tipo": "Visa", "referencia": "123", "valor": "5900", "forma_pago": self.fp_efectivo}],
+               self.cajero)
+        Venta.objects.filter(pk=v2.pk).update(estado=Venta.Estado.RECHAZADA)  # la DIAN rechaza, pero se cobró
+        movimiento_caja(self.turno, "RET", D("20000"), "Pago de hielo", self.cajero)
+        with self.assertRaises(ErrorPOS):
+            revisar_turno(self.turno, self.cajero)  # sigue abierto
+        cerrar_turno(self.turno, D("85500"))
+        i = informe_turno(self.turno)
+        self.assertEqual((i["resumen"]["cantidad"], i["resumen"]["rechazadas_dian"]), (2, 1))
+        self.assertEqual(i["resumen"]["total"], D("11800"))
+        self.assertEqual({(f["forma"], f["tipo"]): f["valor"] for f in i["formas_pago"]},
+                         {("Efectivo", ""): D("10000"), ("Tarjeta", "Visa"): D("5900")})
+        self.assertEqual((i["arqueo"]["esperado"], i["arqueo"]["diferencia"], i["arqueo"]["retiros"]),
+                         (D("85900"), D("-400"), D("20000")))
+        self.assertEqual(i["movimientos"][0]["motivo"], "Pago de hielo")
+        with self.assertRaises(ErrorPOS):
+            recibir_turno(self.turno, self.cajero)  # contabilidad recibe después del administrador
+        with self.assertRaises(ErrorPOS):
+            revisar_turno(self.turno, self.cajero)  # con diferencia exige explicación
+        revisar_turno(self.turno, self.cajero, "Faltante descontado al cajero")
+        recibir_turno(self.turno, self.cajero)
+        self.assertEqual(Turno.objects.get(pk=self.turno.pk).estado, Turno.Estado.CONTABILIZADO)
+
+    def test_numero_de_la_resolucion_solo_al_pagar(self):
+        from pos.servicios import tomar_numero
+        v1 = nueva_venta(self.punto, self.cajero, mesa="Mesa 1")
+        v2 = nueva_venta(self.punto, self.cajero, mesa="Mesa 2")
+        agregar(v1, self.gaseosa)
+        agregar(v2, self.gaseosa)
+        self.assertEqual((v1.numero, v2.numero), ("", ""))  # las pre-cuentas no consumen numeración
+        v2, _, _ = cerrar(v2, [{"forma": "EFE", "valor": "5900", "forma_pago": self.fp_efectivo}], self.cajero)
+        v1, _, _ = cerrar(v1, [{"forma": "EFE", "valor": "5900", "forma_pago": self.fp_efectivo}], self.cajero)
+        self.assertEqual((v2.numero, v1.numero, v1.resolucion), ("POS1", "POS2", self.res_pos))
+        self.res_pos.consecutivo_actual = 4950
+        self.res_pos.save()
+        self.assertIn("quedan 49 números", tomar_numero(self.punto)[2])
+        self.res_pos.consecutivo_actual = 5000
+        self.res_pos.save()
+        v3 = nueva_venta(self.punto, self.cajero)
+        agregar(v3, self.gaseosa)
+        with self.assertRaisesMessage(ErrorPOS, "Se agotó el rango"):
+            cerrar(v3, [{"forma": "EFE", "valor": "5900", "forma_pago": self.fp_efectivo}], self.cajero)
+        self.res_pos.consecutivo_actual, self.res_pos.vigencia_hasta = 0, timezone.localdate() - timedelta(days=1)
+        self.res_pos.save()
+        with self.assertRaisesMessage(ErrorPOS, "no está vigente"):
+            cerrar(v3, [{"forma": "EFE", "valor": "5900", "forma_pago": self.fp_efectivo}], self.cajero)
+        self.punto.resolucion = None
+        with self.assertRaisesMessage(ErrorPOS, "no tiene resolución"):
+            tomar_numero(self.punto)
+
+    def test_mesa_se_ocupa_con_la_primera_orden_y_se_libera_al_pagar(self):
+        from pos.models import Mesa, Zona
+        from pos.servicios import abrir_mesa, mesas, quitar
+        terraza = Zona.objects.create(punto_venta=self.punto, nombre="Terraza")
+        m5 = Mesa.objects.create(punto_venta=self.punto, nombre="Mesa 5", zona=terraza, capacidad=4)
+        self.assertEqual(mesas(self.punto), [(m5, None)])
+        v = abrir_mesa(m5, self.cajero, self.gaseosa, personas=3)
+        self.assertEqual((v.personas, v.mesa, v.lineas.count()), (3, "Mesa 5", 1))
+        with self.assertRaisesMessage(ErrorPOS, "ya está ocupada"):
+            abrir_mesa(m5, self.cajero, self.gaseosa)
+        with self.assertRaises(ErrorPOS):  # la selección obligatoria se valida antes de ocupar la mesa
+            abrir_mesa(Mesa.objects.create(punto_venta=self.punto, nombre="Mesa 6"), self.cajero, self.gyoza)
+        self.assertFalse(Venta.objects.filter(mesa="Mesa 6").exists())
+        self.assertIsNone(quitar(v, v.lineas.first().id))  # sin órdenes, la mesa queda libre
+        self.assertEqual(mesas(self.punto)[0][1], None)
+        v = abrir_mesa(m5, self.cajero, self.gaseosa, personas=2)
+        cerrar(v, [{"forma": "EFE", "valor": "5900", "forma_pago": self.fp_efectivo}], self.cajero)
+        self.assertIn((m5, None), mesas(self.punto))  # pagó: libre
+
     def test_factura_electronica_sin_inventario(self):
         from empresas.models import TipoComprobante
 
@@ -193,12 +293,15 @@ class POSTest(TestCase):
             self.punto.full_clean()  # factura electrónica con comprobante POS
         self.punto.tipo_comprobante = TipoComprobante.objects.create(empresa=self.emp, clase="FV", codigo_programa="1",
                                                                      nombre="Factura de venta")
+        with self.assertRaises(ValidationError):
+            self.punto.full_clean()  # factura electrónica con resolución de POS
+        self.punto.resolucion = self.res_fe
         self.punto.full_clean()
         self.punto.save()
         v = nueva_venta(self.punto, self.cajero)
         agregar(v, self.gyoza, 1, [self.o_caja.id])
         v, t, _ = cerrar(v, [{"forma": "EFE", "valor": "15990", "forma_pago": self.fp_efectivo}], self.cajero)
-        self.assertEqual((t.propina, v.consumos.count()), (0, 0))
+        self.assertEqual((t.propina, v.consumos.count(), v.numero), (0, 0, "FE1"))
         self.assertFalse(v.asiento.filter(cuenta__codigo__startswith="6140").exists())
 
     def test_cuenta_de_propinas_debe_ser_28(self):
@@ -225,7 +328,7 @@ class POSApiTest(TestCase):
         self.assertIn("Elija una opción", r.data["error"])
         r = self.c.post(f"/api/pos/ventas/{v['id']}/agregar/", {"item": self.gyoza.id, "opciones": [self.o_caja.id]},
                         format="json")
-        self.assertEqual(r.data["totales"]["total"], D("17470.56"))
+        self.assertEqual(r.data["totales"]["total"], D("17471"))
         r = self.c.post(f"/api/pos/ventas/{v['id']}/ajustar/", {"propina_modo": "NO"}, format="json")
         self.assertEqual(r.data["totales"]["total"], D("15990"))
         self.assertEqual(self.c.post(f"/api/pos/ventas/{v['id']}/comandas/").data[0]["impresora"], "Cocina caliente")
@@ -236,6 +339,71 @@ class POSApiTest(TestCase):
         r = self.c.post(f"/api/pos/ventas/{v['id']}/cerrar/",
                         {"pagos": [{"forma": "EFE", "valor": "20000", "forma_pago": self.fp_efectivo.id}]}, format="json")
         self.assertEqual((r.data["estado"], r.data["cambio"]), ("ENV", D("4010.00")))
+
+    def test_estado_de_caja_y_quitar_linea(self):
+        punto = self.punto.id
+        e = self.c.get(f"/api/pos/puntos/{punto}/estado/").data
+        self.assertEqual((e["turno"], e["cuentas"]), (None, []))
+        self.c.post("/api/pos/turnos/abrir/", {"punto": punto}, format="json")
+        v = self.c.post("/api/pos/ventas/", {"punto": punto, "mesa": "Mesa 5"}, format="json").data
+        r = self.c.post(f"/api/pos/ventas/{v['id']}/agregar/", {"item": self.gyoza.id, "opciones": [self.o_caja.id]},
+                        format="json").data
+        e = self.c.get(f"/api/pos/puntos/{punto}/estado/").data
+        self.assertIsNotNone(e["turno"])
+        self.assertEqual((e["cuentas"][0]["mesa"], e["cuentas"][0]["pendientes_cocina"]), ("Mesa 5", 1))
+        self.assertEqual(e["cuentas"][0]["total"], D("17471"))
+        linea = r["lineas"][0]["id"]
+        self.c.post(f"/api/pos/ventas/{v['id']}/agregar/", {"item": self.gyoza.id, "opciones": [self.o_caja.id]}, format="json")
+        self.c.post(f"/api/pos/ventas/{v['id']}/comandas/")
+        r = self.c.post(f"/api/pos/ventas/{v['id']}/quitar/", {"linea": linea}, format="json")
+        self.assertIn("ya se envió a cocina", r.data["error"])
+        r = self.c.post(f"/api/pos/ventas/{v['id']}/agregar/", {"item": self.gyoza.id, "opciones": [self.o_caja.id]},
+                        format="json").data
+        r = self.c.post(f"/api/pos/ventas/{v['id']}/quitar/", {"linea": r["lineas"][-1]["id"]}, format="json")
+        self.assertEqual(len(r.data["lineas"]), 2)
+        otra = P.empresa(self.org, "901000777", modulos=["POS"])
+        P.usuario("ajeno", self.org, accesos=[(otra, "AUX")])
+        self.assertEqual(P.cliente("ajeno", otra).get(f"/api/pos/puntos/{punto}/estado/").status_code, 404)
+
+    def test_informe_y_auditoria_por_api(self):
+        punto = self.punto.id
+        t = self.c.post("/api/pos/turnos/abrir/", {"punto": punto, "base_inicial": 0}, format="json").data
+        v = self.c.post("/api/pos/ventas/", {"punto": punto}, format="json").data
+        self.c.post(f"/api/pos/ventas/{v['id']}/agregar/", {"item": self.gyoza.id, "opciones": [self.o_caja.id]}, format="json")
+        self.assertEqual(self.c.get(f"/api/pos/turnos/{t['id']}/informe/").status_code, 403)  # arqueo ciego
+        self.assertEqual(self.c.get("/api/pos/turnos/").status_code, 403)  # el auxiliar no audita
+        self.c.post(f"/api/pos/ventas/{v['id']}/cerrar/",
+                    {"pagos": [{"forma": "EFE", "valor": "20000", "forma_pago": self.fp_efectivo.id}]}, format="json")
+        r = self.c.post(f"/api/pos/turnos/{t['id']}/cerrar/", {"efectivo_contado": "17471"}, format="json").data
+        self.assertEqual((r["arqueo"]["diferencia"], r["resumen"]["cantidad"]), (D("0"), 1))
+        self.assertEqual(self.c.get(f"/api/pos/turnos/{t['id']}/informe/").status_code, 200)  # ya cerró
+        self.assertEqual(self.c.post(f"/api/pos/turnos/{t['id']}/revisar/").status_code, 403)
+        P.usuario("jefe", self.org, admin_org=True)
+        jefe = P.cliente("jefe", self.emp)
+        self.assertEqual(jefe.get("/api/pos/turnos/?estado=CER").data[0]["id"], t["id"])
+        self.assertEqual(jefe.post(f"/api/pos/turnos/{t['id']}/recibir/").status_code, 400)  # falta revisión
+        self.assertEqual(jefe.post(f"/api/pos/turnos/{t['id']}/revisar/").data["turno"]["estado"], "REV")
+        P.usuario("conta", self.org, accesos=[(self.emp, "CON")])
+        r = P.cliente("conta", self.emp).post(f"/api/pos/turnos/{t['id']}/recibir/").data
+        self.assertEqual(r["turno"]["estado"], "CON")
+
+    def test_mapa_de_mesas_por_api(self):
+        from pos.models import Mesa
+        m = Mesa.objects.create(punto_venta=self.punto, nombre="Mesa 1", capacidad=4)
+        punto = self.punto.id
+        self.c.post("/api/pos/turnos/abrir/", {"punto": punto}, format="json")
+        r = self.c.post("/api/pos/ventas/", {"punto": punto, "mesa_id": m.id, "personas": 3}, format="json")
+        self.assertIn("primera orden", r.data["error"])
+        v = self.c.post("/api/pos/ventas/", {"punto": punto, "mesa_id": m.id, "personas": 3, "item": self.gaseosa.id},
+                        format="json").data
+        self.assertEqual((v["mesa_id"], v["personas"], len(v["lineas"])), (m.id, 3, 1))
+        e = self.c.get(f"/api/pos/puntos/{punto}/estado/").data
+        self.assertEqual((e["mesas"][0]["cuenta"]["id"], e["mesas"][0]["cuenta"]["personas"]), (v["id"], 3))
+        r = self.c.post(f"/api/pos/ventas/{v['id']}/ajustar/", {"personas": 5}, format="json").data
+        self.assertEqual(r["personas"], 5)
+        r = self.c.post(f"/api/pos/ventas/{v['id']}/quitar/", {"linea": v["lineas"][0]["id"]}, format="json").data
+        self.assertTrue(r["liberada"])
+        self.assertIsNone(self.c.get(f"/api/pos/puntos/{punto}/estado/").data["mesas"][0]["cuenta"])
 
     def test_modulo_pos_requerido_y_aislamiento(self):
         solo_conta = P.empresa(self.org, "901000999", modulos=["CONT"])

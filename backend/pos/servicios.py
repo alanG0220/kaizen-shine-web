@@ -1,7 +1,7 @@
 """Operación del POS: turnos, pre-cuentas, selecciones, comandas, cierre, DIAN, asiento y consumo."""
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
@@ -13,7 +13,7 @@ from empresas.models import Impuesto
 from inventario.recetas import convertir
 
 from .models import (
-    Comanda, ConsumoInventario, Impresora, LineaVenta, Modo, MovimientoCaja, MovimientoVenta, OpcionSeleccion, Pago,
+    Comanda, ConsumoInventario, Impresora, LineaVenta, Mesa, Modo, MovimientoCaja, MovimientoVenta, OpcionSeleccion, Pago,
     PuntoVenta, RutaImpresion, SeleccionLinea, Turno, Venta,
 )
 
@@ -33,6 +33,11 @@ def _r(v):
     return Decimal(v).quantize(CENTAVO, rounding=ROUND_HALF_UP)
 
 
+def _peso(v):
+    """Al peso: la propina y el recargo por % no dejan centavos (el datáfono y la caja no los manejan)."""
+    return Decimal(v).quantize(Decimal("1"), rounding=ROUND_HALF_UP).quantize(CENTAVO)
+
+
 # ====================================================================== turnos
 def turno_abierto(punto, usuario):
     return Turno.objects.filter(punto_venta=punto, cajero=usuario, estado=Turno.Estado.ABIERTO).first()
@@ -44,10 +49,27 @@ def abrir_turno(punto: PuntoVenta, usuario, base_inicial=CERO):
     return Turno.objects.create(punto_venta=punto, cajero=usuario, base_inicial=base_inicial)
 
 
-def turnos_vencidos(empresa, horas=24):
-    """Turnos abiertos hace más de N horas: no dejan cuadrar la caja por día."""
-    limite = timezone.now() - timedelta(hours=horas)
-    return Turno.objects.filter(punto_venta__empresa=empresa, estado=Turno.Estado.ABIERTO, abierto__lt=limite)
+def cierre_programado(turno):
+    """Hora en que debió cerrarse el turno según el horario del punto (sin horario: 24 horas después de abrir)."""
+    punto = turno.punto_venta
+    if not punto.hora_cierre:
+        return turno.abierto + timedelta(hours=24)
+    abierto = timezone.localtime(turno.abierto)
+    dia = abierto.date()
+    # Si abrió en la madrugada antes de la apertura, pertenece a la jornada del día anterior.
+    if punto.hora_apertura and abierto.time() < punto.hora_apertura and punto.hora_cierre < punto.hora_apertura:
+        dia -= timedelta(days=1)
+    cierre = timezone.make_aware(datetime.combine(dia, punto.hora_cierre), abierto.tzinfo)
+    if punto.hora_apertura and punto.hora_cierre <= punto.hora_apertura:
+        cierre += timedelta(days=1)
+    return cierre + timedelta(hours=1)  # una hora de gracia para el arqueo
+
+
+def turnos_vencidos(empresa):
+    """Turnos que siguen abiertos después del cierre de su jornada: la caja se cuadra cada día."""
+    ahora = timezone.now()
+    abiertos = Turno.objects.filter(punto_venta__empresa=empresa, estado=Turno.Estado.ABIERTO).select_related("punto_venta")
+    return Turno.objects.filter(pk__in=[t.pk for t in abiertos if cierre_programado(t) < ahora])
 
 
 def movimiento_caja(turno, tipo, valor, motivo, usuario):
@@ -58,10 +80,14 @@ def movimiento_caja(turno, tipo, valor, motivo, usuario):
     return MovimientoCaja.objects.create(turno=turno, tipo=tipo, valor=valor, motivo=motivo, usuario=usuario)
 
 
+# El dinero entra al cobrar, aunque la DIAN rechace o aún no reciba el documento.
+COBRADAS = ["CER", "ENV", "REC"]
+
+
 def efectivo_esperado(turno):
     efectivo = sum((p.valor for p in Pago.objects.filter(venta__turno=turno, forma=Pago.Forma.EFECTIVO,
-                                                        venta__estado__in=["CER", "ENV"])), CERO)
-    cambios = sum((v.cambio for v in turno.ventas.filter(estado__in=["CER", "ENV"])), CERO)
+                                                        venta__estado__in=COBRADAS)), CERO)
+    cambios = sum((v.cambio for v in turno.ventas.filter(estado__in=COBRADAS)), CERO)
     ingresos = sum((m.valor for m in turno.movimientos.filter(tipo="ING")), CERO)
     retiros = sum((m.valor for m in turno.movimientos.filter(tipo="RET")), CERO)
     return turno.base_inicial + efectivo - cambios + ingresos - retiros
@@ -83,12 +109,98 @@ def cerrar_turno(turno: Turno, efectivo_contado, observacion=""):
     return turno
 
 
+def informe_turno(turno: Turno):
+    """
+    Informe final de caja: ventas del turno, totales por forma de pago, ingresos y retiros, y arqueo.
+    Es lo que revisa el administrador y luego recibe contabilidad.
+    """
+    ventas = list(turno.ventas.exclude(estado=Venta.Estado.ABIERTA).prefetch_related("pagos__forma_pago").order_by("creada"))
+    validas = [v for v in ventas if v.estado != Venta.Estado.ANULADA]
+    suma = lambda campo: sum((getattr(v, campo) for v in validas), CERO)
+
+    por_forma = defaultdict(lambda: {"cantidad": 0, "valor": CERO})
+    por_cuenta = defaultdict(lambda: CERO)
+    for v in validas:
+        for p in v.pagos.all():
+            clave = (p.get_forma_display(), p.tipo or "")
+            por_forma[clave]["cantidad"] += 1
+            por_forma[clave]["valor"] += p.valor
+            por_cuenta[p.forma_pago.nombre if p.forma_pago else "Sin cuenta"] += p.valor
+    cambios = suma("cambio")
+    efectivo = sum((d["valor"] for (f, _), d in por_forma.items() if f == Pago.Forma.EFECTIVO.label), CERO)
+    movimientos = list(turno.movimientos.select_related("usuario").order_by("creado"))
+    ingresos = sum((m.valor for m in movimientos if m.tipo == "ING"), CERO)
+    retiros = sum((m.valor for m in movimientos if m.tipo == "RET"), CERO)
+    esperado = turno.efectivo_esperado if turno.efectivo_esperado is not None else efectivo_esperado(turno)
+    persona = lambda u: (u.get_full_name() or u.get_username()) if u else ""
+
+    return {
+        "turno": {
+            "id": turno.id, "punto": turno.punto_venta.nombre, "cajero": persona(turno.cajero),
+            "abierto": turno.abierto, "cerrado": turno.cerrado, "estado": turno.estado,
+            "estado_nombre": turno.get_estado_display(), "observacion_cierre": turno.observacion_cierre,
+            "revisado_por": persona(turno.revisado_por), "revisado": turno.revisado, "nota_revision": turno.nota_revision,
+            "recibido_por": persona(turno.recibido_por), "recibido": turno.recibido,
+        },
+        "ventas": [{
+            "id": v.id, "numero": v.numero, "hora": v.creada, "canal": v.get_canal_display(), "mesa": v.mesa,
+            "estado": v.get_estado_display(), "anulada": v.estado == Venta.Estado.ANULADA, "total": v.total,
+            "propina": v.propina, "pagos": ", ".join(f"{p.get_forma_display()}{' ' + p.tipo if p.tipo else ''} {_pesos(p.valor)}"
+                                                      for p in v.pagos.all()),
+        } for v in ventas],
+        "resumen": {
+            "cantidad": len(validas), "anuladas": len(ventas) - len(validas),
+            "personas": sum(v.personas for v in validas if v.mesa_ref_id),
+            "rechazadas_dian": sum(1 for v in validas if v.estado == Venta.Estado.RECHAZADA),
+            "pendientes_dian": sum(1 for v in validas if v.estado == Venta.Estado.CERRADA),
+            "base": suma("base"), "inc": suma("inc"), "iva": suma("iva"), "propinas": suma("propina"),
+            "recargos_domicilio": suma("recargo_domicilio"), "total": suma("total"),
+        },
+        "formas_pago": [{"forma": f, "tipo": t, **d} for (f, t), d in sorted(por_forma.items())],
+        "por_cuenta": [{"cuenta": c, "valor": v} for c, v in sorted(por_cuenta.items())],
+        "movimientos": [{"tipo": m.get_tipo_display(), "valor": m.valor, "motivo": m.motivo, "usuario": persona(m.usuario),
+                         "hora": m.creado} for m in movimientos],
+        "arqueo": {
+            "base_inicial": turno.base_inicial, "ventas_efectivo": efectivo, "cambios": cambios,
+            "ingresos": ingresos, "retiros": retiros, "esperado": esperado,
+            "contado": turno.efectivo_contado, "diferencia": turno.diferencia,
+        },
+    }
+
+
+def revisar_turno(turno: Turno, usuario, nota=""):
+    """El administrador revisa el informe de caja; queda listo para contabilidad."""
+    if turno.estado != Turno.Estado.CERRADO:
+        raise ErrorPOS("Solo se revisan turnos cerrados que no hayan sido revisados.")
+    if turno.diferencia and not nota.strip():
+        raise ErrorPOS("La caja tiene diferencia: escriba la explicación antes de darla por revisada.")
+    turno.estado, turno.revisado_por, turno.revisado, turno.nota_revision = Turno.Estado.REVISADO, usuario, timezone.now(), nota
+    turno.save()
+    return turno
+
+
+def recibir_turno(turno: Turno, usuario):
+    """Contabilidad recibe el turno ya revisado por el administrador."""
+    if turno.estado != Turno.Estado.REVISADO:
+        raise ErrorPOS("Contabilidad recibe el turno después de la revisión del administrador.")
+    turno.estado, turno.recibido_por, turno.recibido = Turno.Estado.CONTABILIZADO, usuario, timezone.now()
+    turno.save()
+    return turno
+
+
 # ====================================================================== pre-cuenta
-def nueva_venta(punto: PuntoVenta, usuario, canal=Venta.Canal.MESA, mesa="", mesero=None):
+def nueva_venta(punto: PuntoVenta, usuario, canal=Venta.Canal.MESA, mesa="", mesero=None, mesa_ref=None, personas=1):
     turno = turno_abierto(punto, usuario)
     if turno is None:
         raise ErrorPOS("Abra un turno antes de vender.")
+    if mesa_ref is not None:
+        if mesa_ref.punto_venta_id != punto.id or not mesa_ref.activa:
+            raise ErrorPOS("La mesa no es de este punto de venta.")
+        if mesa_ref.cuentas.filter(estado=Venta.Estado.ABIERTA).exists():
+            raise ErrorPOS(f"La {mesa_ref.nombre} ya está ocupada.")
+        canal, mesa = Venta.Canal.MESA, mesa_ref.nombre
     return Venta.objects.create(punto_venta=punto, turno=turno, canal=canal, mesa=mesa, mesero=mesero or usuario,
+                                mesa_ref=mesa_ref, personas=max(int(personas or 1), 1),
                                 propina_modo=Modo.PORCENTAJE if punto.es_restaurante else Modo.NINGUNO)
 
 
@@ -117,6 +229,40 @@ def agregar(venta: Venta, item, cantidad=1, opciones=(), observaciones=""):
     )
     SeleccionLinea.objects.bulk_create([SeleccionLinea(linea=linea, opcion=o, ajuste_precio=o.ajuste_precio) for o in elegidas])
     return linea
+
+
+@transaction.atomic
+def abrir_mesa(mesa: Mesa, usuario, item, opciones=(), personas=1, observaciones="", cantidad=1):
+    """La mesa se ocupa con la primera orden: crea la cuenta y agrega el producto en un solo paso."""
+    venta = nueva_venta(mesa.punto_venta, usuario, mesa_ref=mesa, personas=personas)
+    agregar(venta, item, cantidad, opciones, observaciones)
+    return venta
+
+
+def mesas(punto: PuntoVenta):
+    """Mapa de mesas: libres u ocupadas, con la cuenta abierta, personas y desde cuándo."""
+    abiertas = {v.mesa_ref_id: v for v in punto.ventas.filter(estado=Venta.Estado.ABIERTA, mesa_ref__isnull=False)}
+    return [(m, abiertas.get(m.id)) for m in punto.mesas.filter(activa=True).select_related("zona")]
+
+
+def quitar(venta: Venta, linea_id):
+    """Quita una línea de la pre-cuenta. Lo que ya salió a cocina no se borra: se anula con nota."""
+    if venta.estado != Venta.Estado.ABIERTA:
+        raise ErrorPOS("La cuenta ya está cerrada.")
+    linea = venta.lineas.filter(pk=linea_id).first()
+    if linea is None:
+        raise ErrorPOS("La línea no está en esta cuenta.")
+    if linea.comanda_id is not None:
+        raise ErrorPOS("Ese producto ya se envió a cocina; para quitarlo se necesita la autorización del administrador.")
+    linea.delete()
+    if venta.mesa_ref_id and not venta.lineas.exists():
+        venta.delete()  # sin órdenes, la mesa vuelve a quedar libre
+        return None
+    return venta
+
+
+def cuentas_abiertas(punto: PuntoVenta):
+    return punto.ventas.filter(estado=Venta.Estado.ABIERTA).order_by("creada")
 
 
 @dataclass
@@ -154,14 +300,14 @@ def calcular(venta: Venta) -> Totales:
     if punto.es_restaurante:
         if venta.propina_modo == Modo.PORCENTAJE:
             pct = venta.propina_valor if venta.propina_valor is not None else punto.propina_sugerida
-            t.propina = _r(t.base * pct / 100)
+            t.propina = _peso(t.base * pct / 100)
         elif venta.propina_modo == Modo.VALOR:
             t.propina = _r(venta.propina_valor or 0)
     if venta.canal == Venta.Canal.DOMICILIO:
         modo = venta.recargo_modo or punto.recargo_domicilio_modo
         valor = venta.recargo_valor if venta.recargo_valor is not None else punto.recargo_domicilio
         if modo == Modo.PORCENTAJE:
-            t.recargo_domicilio = _r(t.base * valor / 100)
+            t.recargo_domicilio = _peso(t.base * valor / 100)
         elif modo == Modo.VALOR:
             t.recargo_domicilio = _r(valor)
     t.total = t.bruto + t.propina + t.recargo_domicilio
@@ -267,6 +413,35 @@ def _asiento(venta, t, pagos, consumos):
     return movs, avisos
 
 
+def tomar_numero(punto: PuntoVenta):
+    """
+    Toma el siguiente número de la resolución DIAN del punto en el momento del pago.
+    Las pre-cuentas de las mesas no consumen numeración. Devuelve (resolución, número, aviso).
+    """
+    from facturacion_electronica.models import ResolucionNumeracion
+
+    if punto.resolucion_id is None:
+        raise ErrorPOS(f"El punto «{punto.nombre}» no tiene resolución de numeración DIAN: configúrela antes de facturar.")
+    r = ResolucionNumeracion.objects.select_for_update().get(pk=punto.resolucion_id)
+    hoy = timezone.localdate()
+    if not r.activa:
+        raise ErrorPOS(f"La resolución {r.numero_resolucion} está inactiva.")
+    if not (r.vigencia_desde <= hoy <= r.vigencia_hasta):
+        raise ErrorPOS(f"La resolución {r.numero_resolucion} no está vigente (vigencia {r.vigencia_desde:%d/%m/%Y} a "
+                       f"{r.vigencia_hasta:%d/%m/%Y}). Solicite una nueva en la DIAN.")
+    siguiente = max(r.consecutivo_actual, r.desde - 1) + 1
+    if siguiente > r.hasta:
+        raise ErrorPOS(f"Se agotó el rango de la resolución {r.numero_resolucion} ({r.prefijo}{r.desde} a {r.prefijo}{r.hasta}).")
+    r.consecutivo_actual = siguiente
+    r.save(update_fields=["consecutivo_actual"])
+    aviso = ""
+    quedan, dias = r.hasta - siguiente, (r.vigencia_hasta - hoy).days
+    if quedan <= 100 or dias <= 30:
+        aviso = (f"Resolución {r.numero_resolucion}: quedan {quedan} números y vence en {dias} días. "
+                 "Solicite la nueva numeración en la DIAN.")
+    return r, f"{r.prefijo}{siguiente}", aviso
+
+
 @transaction.atomic
 def cerrar(venta: Venta, pagos, usuario):
     """
@@ -294,10 +469,8 @@ def cerrar(venta: Venta, pagos, usuario):
         raise ErrorPOS(f"Faltan {_pesos(t.total - efectivo - otros)} por pagar.")
     venta.cambio = efectivo + otros - t.total
 
-    punto = PuntoVenta.objects.select_for_update().get(pk=venta.punto_venta_id)
-    punto.ultimo_numero += 1
-    punto.save(update_fields=["ultimo_numero"])
-    venta.numero = f"{punto.prefijo}{punto.ultimo_numero}"
+    punto = venta.punto_venta
+    venta.resolucion, venta.numero, aviso_rango = tomar_numero(punto)
     venta.base, venta.inc, venta.iva = t.base, t.inc, t.iva
     venta.propina, venta.recargo_domicilio, venta.total = t.propina, t.recargo_domicilio, t.total
     venta.estado, venta.cerrada, venta.cerrada_por = Venta.Estado.CERRADA, timezone.now(), usuario
@@ -310,6 +483,8 @@ def cerrar(venta: Venta, pagos, usuario):
     consumos = _consumo(venta) if punto.maneja_inventario else []
     ConsumoInventario.objects.bulk_create(consumos)
     movs, avisos = _asiento(venta, t, objetos, consumos)
+    if aviso_rango:
+        avisos.insert(0, aviso_rango)
     MovimientoVenta.objects.bulk_create(movs)
 
     respuesta = _enviador().enviar(venta, t)

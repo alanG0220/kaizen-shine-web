@@ -2,9 +2,19 @@ from django.contrib import admin
 from simple_history.admin import SimpleHistoryAdmin
 
 from .models import (
-    CategoriaCarta, Comanda, GrupoSeleccion, Impresora, ItemCarta, MovimientoCaja, OpcionSeleccion, PuntoVenta,
-    RutaImpresion, SeleccionItem, Turno, Venta,
+    CategoriaCarta, Comanda, GrupoSeleccion, Impresora, ItemCarta, Mesa, MovimientoCaja, OpcionSeleccion, PuntoVenta,
+    RutaImpresion, SeleccionItem, Turno, Venta, Zona,
 )
+
+
+class ZonaInline(admin.TabularInline):
+    model = Zona
+    extra = 0
+
+
+class MesaInline(admin.TabularInline):
+    model = Mesa
+    extra = 0
 
 
 class ImpresoraInline(admin.TabularInline):
@@ -21,7 +31,7 @@ class RutaInline(admin.TabularInline):
 class PuntoVentaAdmin(SimpleHistoryAdmin):
     list_display = ("nombre", "empresa", "sede", "facturacion", "maneja_inventario", "es_restaurante", "propina_sugerida")
     list_filter = ("empresa", "facturacion", "es_restaurante")
-    inlines = [ImpresoraInline, RutaInline]
+    inlines = [ImpresoraInline, RutaInline, ZonaInline, MesaInline]
 
 
 @admin.register(CategoriaCarta)
@@ -68,7 +78,7 @@ class TurnoAdmin(SimpleHistoryAdmin):
     list_display = ("id", "punto_venta", "cajero", "abierto", "cerrado", "estado", "efectivo_esperado",
                     "efectivo_contado", "diferencia")
     list_filter = ("estado", "punto_venta__empresa")
-    readonly_fields = ("efectivo_esperado", "diferencia")
+    readonly_fields = ("efectivo_esperado", "diferencia", "revisado_por", "revisado", "recibido_por", "recibido")
     inlines = [MovimientoCajaInline]
 
 

@@ -4,10 +4,12 @@ Producción en cocina: materia prima → en proceso → terminado, merma, ensamb
 Caso: salsa BBQ (preparación, rinde 2 kg) que se produce por adelantado y se usa en las alitas;
 lasaña producida en porciones (producto terminado) que se vende en el POS; combo ensamblado con empaque.
 """
+from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from config import pruebas as P
 from empresas.models import CuentaPUC, FormaPago, Sede
@@ -170,7 +172,12 @@ class VentaDeProductoTerminadoTest(ProduccionTest):
 
         terminar(self.producir_salsa_y_lasana())  # 44.750 / 10 = 4.475 la porción
         sede = Sede.objects.create(empresa=self.emp, nombre="Centro", centro_costo="01")
-        punto = PuntoVenta.objects.create(empresa=self.emp, sede=sede, nombre="Caja", prefijo="P", es_restaurante=False)
+        from facturacion_electronica.models import ConfiguracionEmisor, ResolucionNumeracion
+        hoy = timezone.localdate()
+        res = ResolucionNumeracion.objects.create(
+            emisor=ConfiguracionEmisor.objects.create(empresa=self.emp), tipo_documento="20", numero_resolucion="1",
+            fecha_resolucion=hoy, prefijo="P", desde=1, hasta=100, vigencia_desde=hoy, vigencia_hasta=hoy + timedelta(days=365))
+        punto = PuntoVenta.objects.create(empresa=self.emp, sede=sede, nombre="Caja", resolucion=res, es_restaurante=False)
         item = ItemCarta.objects.create(empresa=self.emp, categoria=CategoriaCarta.objects.create(empresa=self.emp, nombre="Platos"),
                                         receta=self.lasana, nombre="Lasaña", precio=D("21600"))
         cajero = User.objects.create_user("cajero")
