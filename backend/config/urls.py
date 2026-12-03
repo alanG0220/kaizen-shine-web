@@ -15,11 +15,17 @@ from tareas import api as tareas_api
 from publico.api import contacto
 from documentos import api
 from tareas import fichas as tareas_fichas
+from empresas import plataforma
 
 admin.site.site_header = "Kaizen Causación — Administración"
 admin.site.site_title = "Kaizen Causación"
 # El panel de administración es solo para los operadores de la plataforma (Kaizen).
 admin.site.has_permission = lambda request: request.user.is_active and request.user.is_superuser
+# Y exige el segundo factor, igual que la app
+from seguridad.admin_login import LoginAdminConSegundoFactor  # noqa: E402
+
+admin.site.login_form = LoginAdminConSegundoFactor
+admin.site.login_template = "admin/login_kaizen.html"
 
 router = DefaultRouter()
 router.register("documentos", api.DocumentoViewSet, basename="documento")
@@ -27,6 +33,13 @@ router.register("terceros", api.TerceroViewSet, basename="tercero")
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("api/plataforma/", plataforma.resumen),
+    path("api/plataforma/organizaciones/", plataforma.crear_organizacion),
+    path("api/plataforma/organizaciones/<int:pk>/", plataforma.editar_organizacion),
+    path("api/plataforma/empresas/", plataforma.crear_empresa),
+    path("api/plataforma/empresas/<int:pk>/", plataforma.editar_empresa),
+    path("api/plataforma/usuarios/", plataforma.crear_usuario),
+    path("api/plataforma/usuarios/<int:pk>/", plataforma.editar_usuario),
     path("api/publico/contacto/", contacto),
     path("api/auth/login/", actividad.EntrarView.as_view()),
     path("api/auth/salir/", actividad.salir),
