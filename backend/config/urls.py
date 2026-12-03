@@ -5,6 +5,7 @@ from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from actividad import api as actividad
+from pos import configuracion as pos_config
 from empresas import api as empresas_api
 from facturacion_electronica.radian import lote_radian
 from inventario import api as inventario_api
@@ -68,6 +69,9 @@ urlpatterns = [
     path("api/tareas/<int:pk>/revisar/", tareas_api.revisar),
     path("api/tareas/<int:pk>/comentarios/", tareas_api.comentarios),
     path("api/pos/carta/", pos_api.carta),
+    path("api/pos/config/catalogos/", pos_config.catalogos),
+    path("api/pos/config/<str:nombre>/", pos_config.recurso),
+    path("api/pos/config/<str:nombre>/<int:pk>/", pos_config.recurso_detalle),
     path("api/pos/plataformas/", pos_api.plataformas),
     path("api/pos/plataformas/<int:pk>/sincronizar/", pos_api.sincronizar_plataforma),
     path("api/pos/puntos/<int:pk>/estado/", pos_api.estado),

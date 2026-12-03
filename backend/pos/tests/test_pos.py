@@ -532,3 +532,67 @@ class PlataformasTest(TestCase):
         otra = P.empresa(self.org, "901000555", modulos=["POS"])
         P.usuario("ajeno", self.org, accesos=[(otra, "AUX")])
         self.assertEqual(P.cliente("ajeno", otra).post(f"/api/pos/plataformas/{self.rappi.id}/sincronizar/").status_code, 404)
+
+
+@override_settings(POS_ENVIADOR="pos.dian.EnviadorFalso")
+class ConfiguracionPOSTest(TestCase):
+    def setUp(self):
+        POSTest.setUp(self)
+        P.usuario("jefe", self.org, admin_org=True)
+        self.c = P.cliente("jefe", self.emp)
+        self.sede = self.punto.sede
+
+    def test_permisos_y_catalogos(self):
+        P.usuario("aux", self.org, accesos=[(self.emp, "AUX")])
+        self.assertEqual(P.cliente("aux", self.emp).get("/api/pos/config/puntos/").status_code, 403)
+        cat = self.c.get("/api/pos/config/catalogos/").data
+        self.assertIn("28150501 Propinas para terceros", [x["nombre"] for x in cat["cuentas"]])
+        self.assertEqual([x["id"] for x in cat["tipo_documento"]], ["01", "20"])
+        self.assertEqual(self.c.get("/api/pos/config/otra-cosa/").status_code, 404)
+
+    def test_punto_de_venta_con_validaciones(self):
+        cuentas = {c.codigo: c.id for c in CuentaPUC.objects.filter(empresa=self.emp)}
+        r = self.c.post("/api/pos/config/puntos/", {"nombre": "Terraza", "sede": self.sede.id, "facturacion": "POS",
+                                                     "cuenta_propinas": cuentas["41400501"]}, format="json")
+        self.assertIn("cuenta 28", str(r.data["cuenta_propinas"]))  # la propina no es ingreso propio
+        otra = P.empresa(self.org, "901000555", modulos=["POS"])
+        ajena = CuentaPUC.objects.create(empresa=otra, codigo="28150501", nombre="De otra empresa")
+        r = self.c.post("/api/pos/config/puntos/", {"nombre": "Terraza", "sede": self.sede.id, "cuenta_propinas": ajena.id},
+                        format="json")
+        self.assertIn("No existe en esta empresa", str(r.data["cuenta_propinas"]))
+        r = self.c.post("/api/pos/config/puntos/", {"nombre": "Terraza", "sede": self.sede.id, "facturacion": "POS",
+                                                     "cuenta_propinas": cuentas["28150501"], "hora_apertura": "11:00",
+                                                     "hora_cierre": "02:00"}, format="json")
+        self.assertEqual(r.status_code, 201)
+        nuevo = r.data["id"]
+        # Resolución: el emisor se crea solo; la de factura electrónica no sirve a un punto POS
+        hoy = timezone.localdate()
+        base = {"numero_resolucion": "18764000000099", "fecha_resolucion": hoy, "desde": 1, "hasta": 1000,
+                "vigencia_desde": hoy, "vigencia_hasta": hoy + timedelta(days=365)}
+        fe = self.c.post("/api/pos/config/resoluciones/", {**base, "tipo_documento": "01", "prefijo": "FE"}, format="json").data
+        r = self.c.patch(f"/api/pos/config/puntos/{nuevo}/", {"resolucion": fe["id"]}, format="json")
+        self.assertIn("tipo de documento", str(r.data["resolucion"]))
+        pos = self.c.post("/api/pos/config/resoluciones/", {**base, "tipo_documento": "20", "prefijo": "TZ"}, format="json").data
+        self.assertEqual(pos["consecutivo_actual"], 0)
+        r = self.c.patch(f"/api/pos/config/puntos/{nuevo}/", {"resolucion": pos["id"]}, format="json")
+        self.assertEqual(r.data["resolucion"], pos["id"])
+
+    def test_mesas_carta_y_borrado(self):
+        z = self.c.post("/api/pos/config/zonas/", {"punto_venta": self.punto.id, "nombre": "Terraza"}, format="json").data
+        m = self.c.post("/api/pos/config/mesas/", {"punto_venta": self.punto.id, "zona": z["id"], "nombre": "T1",
+                                                   "capacidad": 6}, format="json")
+        self.assertEqual(m.status_code, 201)
+        otro = PuntoVenta.objects.create(empresa=self.emp, sede=self.sede, nombre="Barra")
+        r = self.c.post("/api/pos/config/mesas/", {"punto_venta": otro.id, "zona": z["id"], "nombre": "B1"}, format="json")
+        self.assertIn("mismo punto", str(r.data))
+        self.assertEqual(len(self.c.get(f"/api/pos/config/mesas/?punto_venta={self.punto.id}").data), 1)
+        r = self.c.patch(f"/api/pos/config/carta/{self.gaseosa.id}/", {"precio": "5800", "favorito": True}, format="json")
+        self.assertEqual((r.data["precio"], r.data["favorito"]), ("5800.00", True))
+        self.assertEqual(self.c.delete(f"/api/pos/config/mesas/{m.data['id']}/").status_code, 204)
+        v = nueva_venta(self.punto, self.cajero)
+        agregar(v, self.gaseosa)
+        r = self.c.delete(f"/api/pos/config/carta/{self.gaseosa.id}/")
+        self.assertIn("Desactívelo", r.data["error"])
+        otra = P.empresa(self.org, "901000666", modulos=["POS"])
+        P.usuario("jefe2", P.org("Otra firma", "900777777"), admin_org=True)
+        self.assertEqual(P.cliente("jefe2", otra).get(f"/api/pos/config/carta/{self.gaseosa.id}/").status_code, 404)
