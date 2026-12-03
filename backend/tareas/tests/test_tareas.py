@@ -220,6 +220,49 @@ class ApiTareasTest(TestCase):
         self.assertEqual(self.c.post("/api/tareas/importar/", {}).status_code, 403)
 
 
+class CalendarioTest(TestCase):
+    def test_festivos_colombia(self):
+        from tareas.calendario import festivos_colombia
+        f = {d for d, _ in festivos_colombia(2027)}
+        esperados = {date(2027, 1, 1), date(2027, 1, 11), date(2027, 3, 22), date(2027, 3, 25), date(2027, 3, 26),
+                     date(2027, 5, 1), date(2027, 5, 10), date(2027, 5, 31), date(2027, 6, 7), date(2027, 7, 5),
+                     date(2027, 7, 20), date(2027, 8, 7), date(2027, 8, 16), date(2027, 10, 18), date(2027, 11, 1),
+                     date(2027, 11, 15), date(2027, 12, 8), date(2027, 12, 25)}
+        self.assertEqual(f, esperados)
+
+    def test_reglas_reproducen_el_calendario_2026(self):
+        from tareas.calendario import Habiles, festivos_colombia, reglas
+        h = Habiles({d for a in (2026, 2027) for d, _ in festivos_colombia(a)})
+        r = {(o, p, k): f for o, p, k, f, _ in reglas(2026, h)}
+        # Fechas del calendario DIAN 2026 y del control de Kaizen
+        self.assertEqual(r[("Retención en la fuente", "Noviembre 2026", "1")], date(2026, 12, 10))
+        self.assertEqual(r[("Retención en la fuente", "Diciembre 2026", "0")], date(2027, 1, 26))
+        self.assertEqual(r[("IVA bimestral", "Bimestre 6 2026 (nov-dic)", "1")], date(2027, 1, 13))
+        self.assertEqual(r[("IVA cuatrimestral", "Cuatrimestre 3 2026 (sep-dic)", "5")], date(2027, 1, 19))
+        self.assertEqual(r[("PILA (seguridad social)", "Pago diciembre 2026", "4")], date(2026, 12, 4))
+        self.assertEqual(r[("Nómina electrónica", "Nómina noviembre 2026", "Todos")], date(2026, 12, 15))
+        self.assertEqual(r[("Liquidación de nómina", "Diciembre 2026", "Todos")], date(2026, 12, 31))
+        self.assertEqual(r[("Contraprestación MinTIC", "Trimestre 4 2026 (oct-dic)", "Todos")], date(2027, 1, 29))
+
+    def test_cargar_sin_sobrescribir(self):
+        from tareas import calendario
+        org = P.org()
+        importar_control(org, hojas_de_prueba())
+        ret = Obligacion.objects.get(nombre="Retención en la fuente")
+        Vencimiento.objects.create(obligacion=ret, periodo="Enero 2027", clave="1", fecha=date(2027, 2, 12), fuente="manual")
+        r = calendario.cargar(org, 2027)
+        self.assertEqual(r["festivos"], 36)  # 2027 y 2028
+        self.assertEqual(len(r["diferentes"]), 1)  # la manual se respeta y se reporta
+        self.assertEqual(Vencimiento.objects.get(obligacion=ret, periodo="Enero 2027", clave="1").fecha, date(2027, 2, 12))
+        self.assertIn("IVA bimestral", r["sin_obligacion"])  # el control de prueba no la tiene
+        conc = Obligacion.objects.get(nombre="Conciliaciones bancarias")
+        self.assertEqual(Vencimiento.objects.get(obligacion=conc, periodo="Marzo 2027").fecha, date(2027, 4, 12))  # día hábil 8 de abril
+        self.assertEqual(calendario.cargar(org, 2027)["vencimientos"], 0)  # se puede repetir
+        # Con el calendario cargado, el periodo nuevo sale con fecha
+        creadas, sin_fecha = S.generar_periodo(org, ret, "Febrero 2027")
+        self.assertEqual((len(creadas), sin_fecha), (2, []))
+
+
 class AvisosTest(TestCase):
     def setUp(self):
         from unittest import mock
