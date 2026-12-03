@@ -60,6 +60,7 @@ urlpatterns = [
     path("api/tareas/generar/", tareas_api.generar),
     path("api/tareas/importar/", tareas_api.importar),
     path("api/tareas/calendario/", tareas_api.calendario),
+    path("api/tareas/avisos/", tareas_api.avisos),
     path("api/tareas/<int:pk>/", tareas_api.cambiar),
     path("api/tareas/<int:pk>/revisar/", tareas_api.revisar),
     path("api/tareas/<int:pk>/comentarios/", tareas_api.comentarios),

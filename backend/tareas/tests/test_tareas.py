@@ -261,3 +261,53 @@ class CalendarioTest(TestCase):
         # Con el calendario cargado, el periodo nuevo sale con fecha
         creadas, sin_fecha = S.generar_periodo(org, ret, "Febrero 2027")
         self.assertEqual((len(creadas), sin_fecha), (2, []))
+
+
+class AvisosTest(TestCase):
+    def setUp(self):
+        from unittest import mock
+        self.org = P.org()
+        importar_control(self.org, hojas_de_prueba())
+        FichaCliente.objects.filter(empresa__nit="900222334").update(correo_avisos="contabilidad@beta.test")
+        Integrante.objects.filter(nombre="Ana Pérez").update(correo="ana@kaizen.test")
+        self.hoy = date(2026, 12, 10)  # BETA vence el 16/12; ALFA ya está pagada
+        self.envio = mock.patch("tareas.avisos.enviar_correo", return_value=True)
+        self.enviar_correo = self.envio.start()
+        self.addCleanup(self.envio.stop)
+
+    def test_vista_previa_y_envio(self):
+        from tareas import avisos
+        previa = avisos.vista_previa(self.org, 7, self.hoy)
+        self.assertEqual([(p["cliente"], p["correo"], len(p["tareas"])) for p in previa],
+                         [("BETA SAS", "contabilidad@beta.test", 1)])
+        self.assertEqual(avisos.vista_previa(self.org, 3, self.hoy), [])  # el 16/12 está a 6 días
+        r = avisos.enviar(self.org, None, 7, self.hoy)
+        self.assertEqual((r["enviados"], r["tareas_avisadas"], r["sin_correo"]), (1, 1, []))
+        para, asunto, html, texto = self.enviar_correo.call_args.args
+        self.assertEqual(para, "contabilidad@beta.test")
+        self.assertIn("miércoles 16 de diciembre", html)
+        self.assertIn("viernes 11 de diciembre", html)  # pide la información para la fecha interna
+        self.assertEqual(self.enviar_correo.call_args.kwargs["responder_a"], "ana@kaizen.test")
+        t = Tarea.objects.get(empresa__nit="900222334")
+        self.assertEqual(t.aviso_cliente, "ENV")
+        self.assertIn("contabilidad@beta.test", t.comentarios.first().texto)
+        self.assertEqual(avisos.enviar(self.org, None, 7, self.hoy)["enviados"], 0)  # no se repite
+
+    def test_sin_correo_y_falla(self):
+        from tareas import avisos
+        FichaCliente.objects.filter(empresa__nit="900222334").update(correo_avisos="")
+        self.assertEqual(avisos.enviar(self.org, None, 7, self.hoy)["sin_correo"], ["BETA SAS"])
+        FichaCliente.objects.filter(empresa__nit="900222334").update(correo_avisos="x@beta.test")
+        self.enviar_correo.return_value = False
+        self.assertEqual(avisos.enviar(self.org, None, 7, self.hoy)["fallidos"], ["BETA SAS"])
+        self.assertEqual(Tarea.objects.get(empresa__nit="900222334").aviso_cliente, "PEN")  # se reintenta después
+
+    def test_api_solo_gerencia(self):
+        ana = Integrante.objects.get(nombre="Ana Pérez")
+        ana.usuario = P.usuario("ana", self.org)
+        ana.save()
+        self.assertEqual(P.cliente("ana").get("/api/tareas/avisos/").status_code, 403)
+        P.usuario("jefe", self.org, admin_org=True)
+        jefe = P.cliente("jefe")
+        self.assertEqual(jefe.get("/api/tareas/avisos/?dias=500").status_code, 200)
+        self.assertEqual(jefe.get("/api/tareas/avisos/?dias=x").status_code, 400)
