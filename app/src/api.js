@@ -69,7 +69,13 @@ export async function api(ruta, opciones = {}, reintento = true) {
     await refrescar();
     return api(ruta, opciones, false);
   }
-  if (!r.ok) throw new Error(mensajeDeError(await r.json().catch(() => ({})), r.status));
+  if (!r.ok) {
+    const cuerpo = await r.json().catch(() => ({}));
+    const error = new Error(mensajeDeError(cuerpo, r.status));
+    error.campos = cuerpo; // errores por campo, para marcarlos en el formulario
+    throw error;
+  }
+  if (r.status === 204) return null;
   return r.json();
 }
 

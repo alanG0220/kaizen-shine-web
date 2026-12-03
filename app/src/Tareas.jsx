@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api";
+import FichasClientes from "./FichasClientes";
 import "./estilos/tareas.css";
 
 const fechaCorta = (v) => (v ? new Date(`${v}T00:00:00`).toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) : "—");
@@ -18,7 +19,7 @@ const AGRUPAR = [
 ];
 const URGENTES = "Vencida,Vence hoy,Vence en 7 días";
 
-function Avatar({ persona, pequeno }) {
+export function Avatar({ persona, pequeno }) {
   if (!persona) return <span className={`avatar vacio ${pequeno ? "pequeno" : ""}`} title="Sin asignar">+</span>;
   const tono = [...persona.nombre].reduce((s, c) => s + c.charCodeAt(0), 0) % 360;
   return (
@@ -117,7 +118,7 @@ export default function Tareas() {
   }, [recarga]);
 
   useEffect(() => {
-    if (seccion.tipo === "equipo") return;
+    if (seccion.tipo === "equipo" || seccion.tipo === "clientes") return;
     const q = new URLSearchParams();
     if (seccion.tipo === "tablero") q.set("tablero", seccion.id);
     if (seccion.tipo === "mias") q.set("mias", "1");
@@ -174,7 +175,7 @@ export default function Tareas() {
   if (!resumen) return <p className="vacio">{mensaje?.error || "Cargando el control de tareas…"}</p>;
 
   const tablero = seccion.tipo === "tablero" ? resumen.tableros.find((b) => b.id === seccion.id) : null;
-  const titulo = { mias: "Mi trabajo", urgentes: "Urgentes", equipo: "Carga del equipo" }[seccion.tipo] || tablero?.nombre;
+  const titulo = { mias: "Mi trabajo", urgentes: "Urgentes", equipo: "Carga del equipo", clientes: "Clientes" }[seccion.tipo] || tablero?.nombre;
   const mias = resumen.yo && resumen.equipo.find((p) => p.id === resumen.yo.id);
   const metricas = tablero || (seccion.tipo === "mias" && mias) || resumen.general;
   const ir = (s) => (setSeccion(s), setAbierta(null), setPersona(s.persona || ""), setMensaje(null));
@@ -194,6 +195,9 @@ export default function Tareas() {
         </button>
         <button className={seccion.tipo === "equipo" ? "lado activo" : "lado"} onClick={() => ir({ tipo: "equipo" })}>
           <span>📊 Carga del equipo</span>
+        </button>
+        <button className={seccion.tipo === "clientes" ? "lado activo" : "lado"} onClick={() => ir({ tipo: "clientes" })}>
+          <span>🗂 Clientes</span>
         </button>
         <h4>Tableros</h4>
         {resumen.tableros.filter((b) => b.total).map((b) => (
@@ -219,7 +223,9 @@ export default function Tareas() {
         {mensaje?.error && <p className="error">{mensaje.error}</p>}
         {mensaje?.ok && <p className="aviso-ok">{mensaje.ok}</p>}
 
-        {seccion.tipo === "equipo" ? (
+        {seccion.tipo === "clientes" ? (
+          <FichasClientes resumen={resumen} setMensaje={setMensaje} alCambiar={() => setRecarga((n) => n + 1)} />
+        ) : seccion.tipo === "equipo" ? (
           <Equipo resumen={resumen} ver={(id) => ir({ tipo: "urgentes", persona: String(id) })}
             alCambiar={() => setRecarga((n) => n + 1)} setMensaje={setMensaje} />
         ) : (

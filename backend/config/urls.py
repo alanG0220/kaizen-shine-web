@@ -13,6 +13,7 @@ from tareas import api as tareas_api
 from publico.api import contacto
 
 from documentos import api
+from tareas import fichas as tareas_fichas
 
 admin.site.site_header = "Kaizen Causación — Administración"
 admin.site.site_title = "Kaizen Causación"
@@ -61,6 +62,8 @@ urlpatterns = [
     path("api/tareas/importar/", tareas_api.importar),
     path("api/tareas/calendario/", tareas_api.calendario),
     path("api/tareas/avisos/", tareas_api.avisos),
+    path("api/tareas/clientes/", tareas_fichas.lista),
+    path("api/tareas/clientes/<int:pk>/", tareas_fichas.detalle),
     path("api/tareas/<int:pk>/", tareas_api.cambiar),
     path("api/tareas/<int:pk>/revisar/", tareas_api.revisar),
     path("api/tareas/<int:pk>/comentarios/", tareas_api.comentarios),
