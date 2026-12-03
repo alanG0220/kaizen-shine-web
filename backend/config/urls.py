@@ -5,11 +5,11 @@ from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from actividad import api as actividad
+from pos import configuracion as pos_config
 from empresas import api as empresas_api
 from facturacion_electronica.radian import lote_radian
 from inventario import api as inventario_api
 from pos import api as pos_api
-from pos import configuracion as pos_config
 from publico.api import contacto
 
 from documentos import api
