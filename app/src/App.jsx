@@ -7,8 +7,6 @@ import SincronizarDIAN from "./SincronizarDIAN";
 import Productividad from "./Productividad";
 import Caja from "./Caja";
 import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Seguridad";
-
-
 import Produccion from "./Produccion";
 import AuditoriaCaja from "./InformeCaja";
 import Tareas from "./Tareas";
@@ -210,14 +208,11 @@ export default function App() {
         <span className="usuario">{yo.nombre}{empresa?.rol && ` · ${empresa.rol}`}</span>
         <button className="secundario" onClick={async () => { await salir(); setSesion(false); setYo(null); }}>Salir</button>
       </header>
-      <main>
-        {vistaActual === "seguridad" ? (
-          <Seguridad empresa={empresa} yo={yo} />
-
-
       <main className={vistaActual === "tareas" ? "ancho-completo" : ""}>
         {vistaActual === "tareas" ? (
           <Tareas />
+        ) : vistaActual === "seguridad" ? (
+          <Seguridad empresa={empresa} yo={yo} />
         ) : !empresa ? (
           <p className="centro">No tienes empresas asignadas. Pide acceso al administrador.</p>
         ) : vistaActual === "modulos" ? (

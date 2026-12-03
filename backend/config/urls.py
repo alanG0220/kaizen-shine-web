@@ -12,7 +12,6 @@ from pos import api as pos_api
 from seguridad import api as seguridad_api
 from tareas import api as tareas_api
 from publico.api import contacto
-
 from documentos import api
 
 admin.site.site_header = "Kaizen Causación — Administración"
