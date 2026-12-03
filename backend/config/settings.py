@@ -8,7 +8,6 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
-import dj_database_url
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -83,13 +82,10 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 # Base de datos: DATABASE_URL de Supabase (Postgres). Sin ella, SQLite local.
-DATABASES = {
-    "default": dj_database_url.config(
-        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
-        conn_max_age=600,
-        ssl_require=os.environ.get("DATABASE_SSL", "0") == "1",
-    )
-}
+# Limpia comillas, espacios y "DATABASE_URL=" pegados por error; si la URL no sirve, explica la causa sin mostrarla.
+from config.base_datos import configuracion as _base_datos  # noqa: E402
+
+DATABASES = {"default": _base_datos(BASE_DIR)}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
