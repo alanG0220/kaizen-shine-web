@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, enviar } from "./api";
+import "./estilos/produccion.css";
 
 const pesos = (v) =>
   Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
