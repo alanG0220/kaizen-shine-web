@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useRef, useState } from "react";
-import { registrarVista, useLatido } from "./actividad";
+import { useEffect, useState } from "react";
+import { useLatido } from "./actividad";
 import { api, entrar, haySesion, salir, setEmpresaActiva } from "./api";
+import Bandeja from "./Bandeja";
 import Productos from "./Productos";
 import SincronizarDIAN from "./SincronizarDIAN";
 import Productividad from "./Productividad";
@@ -122,77 +123,6 @@ function Modulos({ empresa, catalogo }) {
   );
 }
 
-function Documentos({ empresa, version }) {
-  const [docs, setDocs] = useState([]);
-  const [estado, setEstado] = useState("");
-  const [abierto, setAbierto] = useState(null);
-  const abiertoDesde = useRef(null);
-
-  function alternar(id) {
-    if (abierto) registrarVista(abierto, abiertoDesde.current);
-    if (abierto === id) {
-      setAbierto(null);
-    } else {
-      setAbierto(id);
-      abiertoDesde.current = Date.now();
-    }
-  }
-
-  useEffect(() => {
-    const q = new URLSearchParams(estado ? { estado } : {});
-    api(`/api/documentos/?${q}`).then((r) => setDocs(r.results)).catch(() => setDocs([]));
-  }, [empresa.id, estado, version]);
-
-  return (
-    <section className="tarjeta">
-      <div className="fila">
-        <h2>Documentos</h2>
-        <select value={estado} onChange={(e) => setEstado(e.target.value)}>
-          <option value="">Todos los estados</option>
-          <option value="IMP">Importado</option>
-          <option value="PEN">Pendiente</option>
-          <option value="PRO">Propuesto</option>
-          <option value="APR">Aprobado</option>
-          <option value="EXP">Exportado</option>
-        </select>
-      </div>
-      <table>
-        <thead>
-          <tr>
-            <th>Fecha</th><th>Documento</th><th>Proveedor</th><th className="num">IVA</th><th className="num">Total</th><th>Estado</th>
-          </tr>
-        </thead>
-        <tbody>
-          {docs.map((d) => (
-            <Fragment key={d.id}>
-              <tr onClick={() => alternar(d.id)} className="clic">
-                <td>{d.fecha || "—"}</td>
-                <td>{d.prefijo}{d.numero}</td>
-                <td>{d.tercero_nombre}<br /><small>{d.tercero_nit}</small></td>
-                <td className="num">{pesos(d.iva)}</td>
-                <td className="num">{pesos(d.total)}</td>
-                <td><span className={`estado e-${d.estado}`}>{d.estado_nombre}</span>{d.motivo_pendiente && <small> · {d.motivo_pendiente}</small>}</td>
-              </tr>
-              {abierto === d.id && (
-                <tr className="detalle">
-                  <td colSpan={6}>
-                    {d.lineas.length === 0 ? "Sin líneas (falta XML)" : d.lineas.map((l) => (
-                      <div key={l.orden}>{l.orden}. {l.descripcion} — {Number(l.cantidad)} × base {pesos(l.base)} · IVA {pesos(l.iva)}</div>
-                    ))}
-                  </td>
-                </tr>
-              )}
-            </Fragment>
-          ))}
-          {docs.length === 0 && (
-            <tr><td colSpan={6} className="vacio">No hay documentos todavía.</td></tr>
-          )}
-        </tbody>
-      </table>
-    </section>
-  );
-}
-
 export default function App() {
   const [sesion, setSesion] = useState(haySesion());
   const [yo, setYo] = useState(null);
@@ -218,7 +148,7 @@ export default function App() {
   // Venta por módulos: solo se muestra lo que la empresa tiene contratado.
   const modulos = empresa?.modulos || [];
   const pestanas = [
-    { id: "documentos", nombre: "Documentos", modulo: "CONT" },
+    { id: "documentos", nombre: "Causación", modulo: "CONT" },
     { id: "productos", nombre: "Productos", modulo: "COST" },
     ...(!yo.cliente ? [{ id: "productividad", nombre: "Productividad" }] : []),
     { id: "modulos", nombre: "Módulos" },
@@ -260,7 +190,7 @@ export default function App() {
           <>
             <SincronizarDIAN key={`s${empresa.id}`} alTerminar={() => setVersion((v) => v + 1)} />
             <Carga key={`c${empresa.id}`} empresa={empresa} alTerminar={() => setVersion((v) => v + 1)} />
-            <Documentos key={`d${empresa.id}`} empresa={empresa} version={version} />
+            <Bandeja key={`d${empresa.id}`} empresa={empresa} version={version} />
           </>
         )}
       </main>
