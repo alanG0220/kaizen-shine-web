@@ -17,7 +17,7 @@ export const EMPRESA = {
   // Las que queden vacías NO se muestran en la página: nunca hay enlaces sin destino.
   redes: {
     instagram: "",
-    facebook: "",
+    facebook: "https://www.facebook.com/profile.php?id=100063617646846",
     linkedin: "",
     tiktok: "",
     youtube: "",
