@@ -6,6 +6,7 @@ import Productos from "./Productos";
 import SincronizarDIAN from "./SincronizarDIAN";
 import Productividad from "./Productividad";
 import Caja from "./Caja";
+import Produccion from "./Produccion";
 import AuditoriaCaja from "./InformeCaja";
 import Tareas from "./Tareas";
 
@@ -155,6 +156,7 @@ export default function App() {
     ...(!yo.cliente ? [{ id: "tareas", nombre: "Tareas" }] : []),
     { id: "documentos", nombre: "Causación", modulo: "CONT" },
     { id: "productos", nombre: "Productos", modulo: "COST" },
+    { id: "produccion", nombre: "Producción", modulo: "COST" },
     { id: "caja", nombre: "Caja", modulo: "POS" },
     ...(["Administrador", "Contador"].includes(empresa?.rol)
       ? [{ id: "auditoria-caja", nombre: "Auditoría de caja", modulo: "POS" }] : []),
@@ -194,6 +196,8 @@ export default function App() {
           <Modulos empresa={empresa} catalogo={yo.catalogo_modulos} />
         ) : vistaActual === "productividad" ? (
           <Productividad key={empresa.id} empresa={empresa} />
+        ) : vistaActual === "produccion" ? (
+          <Produccion key={empresa.id} empresa={empresa} />
         ) : vistaActual === "caja" ? (
           <Caja key={empresa.id} empresa={empresa} />
         ) : vistaActual === "auditoria-caja" ? (

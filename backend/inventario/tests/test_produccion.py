@@ -208,5 +208,13 @@ class ProduccionApiTest(ProduccionTest):
         self.assertEqual((r.data["estado"], r.data["merma_pct"]), ("TER", D("5.00")))
         ex = {x["nombre"]: x for x in c.get("/api/inventario/existencias/").data}
         self.assertEqual(Decimal(ex["Salsa BBQ casera"]["existencia"]), D("3.8"))
+        recetas = {x["nombre"]: x for x in c.get("/api/inventario/recetas/").data}
+        self.assertEqual(recetas[self.salsa.nombre]["produce"]["nombre"], "Salsa BBQ casera")
+        otra = c.post("/api/inventario/produccion/", {"receta": self.salsa.id, "cantidad": "2"}, format="json").data
+        self.assertEqual(c.post(f"/api/inventario/produccion/{otra['id']}/anular/").data["estado"], "ANU")
+        r = c.post(f"/api/inventario/produccion/{o['id']}/anular/")  # ya terminada: no se anula
+        self.assertIn("Solo se anula", r.data["error"])
+        todos = c.get("/api/inventario/existencias/?todos=1").data
+        self.assertGreater(len(todos), len(ex))  # incluye activos sin movimientos
         self.assertEqual(P.cliente("cli", self.emp).post("/api/inventario/produccion/", {"receta": self.salsa.id,
                                                                                           "cantidad": 1}, format="json").status_code, 403)
