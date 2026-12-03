@@ -41,6 +41,9 @@ urlpatterns = [
     path("api/parametrizacion/predeterminados/", empresas_api.crear_predeterminados),
     path("api/inventario/catalogo/", inventario_api.catalogo),
     path("api/inventario/activar/", inventario_api.activar_productos),
+    path("api/inventario/importar-materias-primas/", inventario_api.importar_materias_primas),
+    path("api/inventario/recetas/", inventario_api.recetas),
+    path("api/inventario/recetas/<int:pk>/costeo/", inventario_api.costeo_receta),
     path("api/", include(router.urls)),
     path("salud/", lambda r: JsonResponse({"ok": True})),
 ]

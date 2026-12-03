@@ -17,15 +17,15 @@ class CatalogoTest(TestCase):
         P.usuario("aux", self.kaizen, accesos=[(self.wiki, "AUX")])
         P.usuario("adm", self.kaizen, admin_org=True)
         P.usuario("o_adm", self.otra, admin_org=True)
-        self.fruv = GrupoInventario.objects.get(organizacion=None, codigo="FRUV")
-        self.cebolla = ProductoMaestro.objects.get(codigo="FRUV001")
+        self.fruv = GrupoInventario.objects.get(organizacion=None, codigo="FRU")
+        self.cebolla = ProductoMaestro.objects.get(nombre="Cebolla cabezona blanca")
 
     def catalogo(self, usuario, empresa, **q):
         return P.cliente(usuario, empresa).get("/api/inventario/catalogo/", q).data
 
     def test_catalogo_inicial_cargado(self):
         self.assertGreaterEqual(ProductoMaestro.objects.filter(organizacion=None).count(), 60)
-        self.assertFalse(GrupoInventario.objects.get(codigo="ASEO").es_materia_prima)
+        self.assertFalse(GrupoInventario.objects.get(codigo="ASE").es_materia_prima)
         self.assertEqual(self.cebolla.grupo, self.fruv)
 
     def test_buscar_por_sinonimo_de_factura(self):
@@ -63,7 +63,7 @@ class CatalogoTest(TestCase):
     def test_producto_propio_de_una_organizacion_no_lo_ve_otra(self):
         propio = ProductoMaestro.objects.create(
             organizacion=self.kaizen, codigo="K001", nombre="Salsa de la casa Wiki",
-            grupo=GrupoInventario.objects.get(codigo="SALS"), unidad=UnidadMedida.objects.get(codigo="KGM"),
+            grupo=GrupoInventario.objects.get(codigo="ABA"), unidad=UnidadMedida.objects.get(codigo="KGM"),
         )
         self.assertIn("K001", [p["codigo"] for p in self.catalogo("adm", self.madrid, buscar="casa")["productos"]])
         self.assertEqual(self.catalogo("o_adm", self.ajena, buscar="casa")["productos"], [])
