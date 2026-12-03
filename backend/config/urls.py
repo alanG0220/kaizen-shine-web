@@ -8,6 +8,7 @@ from actividad import api as actividad
 from empresas import api as empresas_api
 from facturacion_electronica.radian import lote_radian
 from inventario import api as inventario_api
+from pos import api as pos_api
 from publico.api import contacto
 
 from documentos import api
@@ -49,6 +50,18 @@ urlpatterns = [
     path("api/inventario/importar-materias-primas/", inventario_api.importar_materias_primas),
     path("api/inventario/recetas/", inventario_api.recetas),
     path("api/inventario/recetas/<int:pk>/costeo/", inventario_api.costeo_receta),
+    path("api/pos/carta/", pos_api.carta),
+    path("api/pos/turnos/abrir/", pos_api.abrir_turno),
+    path("api/pos/turnos/<int:pk>/cerrar/", pos_api.cerrar_turno),
+    path("api/pos/turnos/<int:pk>/movimiento/", pos_api.movimiento_caja),
+    path("api/pos/ventas/", pos_api.nueva_venta),
+    path("api/pos/ventas/<int:pk>/", pos_api.venta),
+    path("api/pos/ventas/<int:pk>/agregar/", pos_api.agregar),
+    path("api/pos/ventas/<int:pk>/ajustar/", pos_api.ajustar),
+    path("api/pos/ventas/<int:pk>/comandas/", pos_api.enviar_comandas),
+    path("api/pos/ventas/<int:pk>/cerrar/", pos_api.cerrar_venta),
+    path("api/pos/impresoras/<int:pk>/cola/", pos_api.cola_impresion),
+    path("api/pos/comandas/<int:pk>/impresa/", pos_api.comanda_impresa),
     path("api/", include(router.urls)),
     path("salud/", lambda r: JsonResponse({"ok": True})),
 ]

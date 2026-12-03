@@ -1,0 +1,417 @@
+"""
+Módulo POS (se vende solo o con los demás módulos).
+
+Referencia: Siigo POS GastroBar (docs/pos-referencia.md), con las mejoras Kaizen:
+- Precio de carta CON impoconsumo; la base, el INC, la propina y el recargo se calculan.
+- Propina voluntaria solo en restaurantes: sugerida al 10 % sobre la base sin impuestos,
+  modificable por % o valor, o sin propina. Va a una cuenta 28 (ingresos para terceros).
+- Recargo de domicilio igual: % o valor configurable y modificable, a su propia cuenta.
+- Selecciones por producto (ej. "Caja de sushi", "Bolsa de seguridad") que pueden o no cambiar
+  el precio y que descuentan su inventario y suman su costo.
+- Turno diario con arqueo ciego; alerta si un turno pasa de 24 horas abierto.
+- Al cerrar la cuenta: documento electrónico a la DIAN, asiento contable y consumo de inventario
+  por receta, sin exportar ni importar.
+"""
+from decimal import Decimal
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+from simple_history.models import HistoricalRecords
+
+CERO = Decimal("0")
+
+
+class Modo(models.TextChoices):
+    PORCENTAJE = "PCT", "Porcentaje"
+    VALOR = "VAL", "Valor"
+    NINGUNO = "NO", "No aplica"
+
+
+def _validar_cuenta_terceros(cuenta, campo):
+    if cuenta is not None and not cuenta.codigo.startswith("28"):
+        raise ValidationError({campo: "Debe ser una cuenta 28 (ingresos recibidos para terceros): no es ingreso del negocio."})
+
+
+class PuntoVenta(models.Model):
+    class Facturacion(models.TextChoices):
+        POS = "POS", "Documento equivalente POS (restaurantes)"
+        FACTURA = "FE", "Factura electrónica de venta (otros negocios)"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="puntos_venta")
+    sede = models.ForeignKey("empresas.Sede", on_delete=models.PROTECT, related_name="puntos_venta")
+    bodega = models.ForeignKey("empresas.Bodega", on_delete=models.PROTECT, null=True, blank=True,
+                               help_text="Bodega de la que se descuenta el inventario de lo vendido.")
+    nombre = models.CharField(max_length=100)
+    prefijo = models.CharField("Prefijo de numeración", max_length=10)
+    ultimo_numero = models.PositiveIntegerField(default=0, editable=False)
+    tipo_comprobante = models.ForeignKey("empresas.TipoComprobante", on_delete=models.PROTECT, null=True, blank=True,
+                                         help_text="Documento equivalente POS (DIAN 20) o factura electrónica (01).")
+    facturacion = models.CharField(max_length=3, choices=Facturacion.choices, default=Facturacion.POS)
+    maneja_inventario = models.BooleanField(
+        default=True, help_text="Si no, la venta no descarga inventario ni registra costo (ej. servicios).")
+    es_restaurante = models.BooleanField(default=True, help_text="Solo los restaurantes sugieren propina.")
+    propina_sugerida = models.DecimalField("Propina sugerida (%)", max_digits=5, decimal_places=2, default=Decimal("10"))
+    cuenta_propinas = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True,
+                                        related_name="+", help_text="Cuenta 28: ingresos recibidos para terceros.")
+    recargo_domicilio_modo = models.CharField(max_length=3, choices=Modo.choices, default=Modo.NINGUNO)
+    recargo_domicilio = models.DecimalField("Recargo de domicilio (% o valor)", max_digits=12, decimal_places=2, default=0)
+    cuenta_recargo_domicilio = models.ForeignKey(
+        "empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        help_text="Cuenta 28 si el domicilio lo presta un tercero; de ingreso si lo presta el negocio.")
+    cuenta_ingresos = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True,
+                                        related_name="+", help_text="Ej. 4140 hoteles y restaurantes.")
+    cuenta_inventario = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True,
+                                          related_name="+", help_text="Si el producto no tiene la suya (ej. 1405).")
+    cuenta_costo = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True,
+                                     related_name="+", help_text="Si el producto no tiene la suya (ej. 6140).")
+    activo = models.BooleanField(default=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = "punto de venta"
+        verbose_name_plural = "puntos de venta"
+
+    def __str__(self):
+        return f"{self.nombre} ({self.empresa})"
+
+    def clean(self):
+        _validar_cuenta_terceros(self.cuenta_propinas, "cuenta_propinas")
+        clase = "POS" if self.facturacion == self.Facturacion.POS else "FV"
+        if self.tipo_comprobante_id and self.tipo_comprobante.clase != clase:
+            raise ValidationError({"tipo_comprobante": f"Este punto factura con {self.get_facturacion_display()}: "
+                                                       f"elija un tipo de comprobante de clase {clase}."})
+        if self.sede_id and self.sede.empresa_id != self.empresa_id:
+            raise ValidationError({"sede": "La sede debe ser de la misma empresa."})
+
+
+# ====================================================================== impresoras y carta
+class Impresora(models.Model):
+    """
+    Impresoras del punto de venta. La de SALIDA imprime pre-cuentas y facturas en caja;
+    las de COMANDA reciben solo los productos de sus categorías (bar, cocina fría, caliente…).
+    El navegador no imprime directo en impresoras de red: un agente de impresión local
+    toma la cola de comandas por la API y las imprime (ESC/POS).
+    """
+
+    class Uso(models.TextChoices):
+        SALIDA = "SAL", "Salida (caja: pre-cuenta y factura)"
+        COMANDA = "COM", "Comanda (zona de preparación)"
+
+    class Conexion(models.TextChoices):
+        RED = "RED", "Red (IP)"
+        USB = "USB", "USB en el equipo de caja"
+
+    punto_venta = models.ForeignKey(PuntoVenta, on_delete=models.CASCADE, related_name="impresoras")
+    nombre = models.CharField(max_length=60, help_text="Ej. Caja, Bar, Cocina fría, Cocina caliente.")
+    uso = models.CharField(max_length=3, choices=Uso.choices, default=Uso.COMANDA)
+    conexion = models.CharField(max_length=3, choices=Conexion.choices, default=Conexion.RED)
+    direccion = models.CharField(max_length=100, blank=True, help_text="IP:puerto (ej. 192.168.1.50:9100) o nombre en el equipo.")
+    ancho_papel = models.PositiveSmallIntegerField("Ancho del papel (mm)", default=80)
+    copias = models.PositiveSmallIntegerField(default=1)
+    activa = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["punto_venta", "uso", "nombre"]
+
+    def __str__(self):
+        return f"{self.nombre} ({self.get_uso_display()})"
+
+
+class CategoriaCarta(models.Model):
+    """Categorías de la carta: Bebidas, Entradas, Ensaladas, Platos fuertes, Postres…"""
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="categorias_carta")
+    nombre = models.CharField(max_length=80)
+    orden = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["empresa", "orden", "nombre"]
+        unique_together = [("empresa", "nombre")]
+        verbose_name = "categoría de la carta"
+        verbose_name_plural = "categorías de la carta"
+
+    def __str__(self):
+        return self.nombre
+
+
+class RutaImpresion(models.Model):
+    """En cada punto de venta, a qué impresora va cada categoría de la carta."""
+
+    punto_venta = models.ForeignKey(PuntoVenta, on_delete=models.CASCADE, related_name="rutas")
+    categoria = models.ForeignKey(CategoriaCarta, on_delete=models.CASCADE, related_name="rutas")
+    impresora = models.ForeignKey(Impresora, on_delete=models.CASCADE, related_name="rutas")
+
+    class Meta:
+        unique_together = [("punto_venta", "categoria")]
+        verbose_name = "ruta de impresión"
+        verbose_name_plural = "rutas de impresión"
+
+    def clean(self):
+        if self.impresora.punto_venta_id != self.punto_venta_id:
+            raise ValidationError("La impresora debe ser de este punto de venta.")
+        if self.impresora.uso != Impresora.Uso.COMANDA:
+            raise ValidationError("Las categorías se envían a impresoras de comanda, no a la de salida.")
+
+
+class ItemCarta(models.Model):
+    """Lo que se vende: un plato (receta) o un producto de reventa, con su categoría y precio."""
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="carta")
+    categoria = models.ForeignKey(CategoriaCarta, on_delete=models.PROTECT, related_name="items")
+    receta = models.ForeignKey("inventario.Receta", on_delete=models.PROTECT, null=True, blank=True)
+    producto = models.ForeignKey("inventario.ProductoEmpresa", on_delete=models.PROTECT, null=True, blank=True)
+    nombre = models.CharField(max_length=150)
+    codigo = models.CharField(max_length=30, blank=True)
+    precio = models.DecimalField("Precio de carta (con impuestos)", max_digits=12, decimal_places=2)
+    tarifa_inc = models.DecimalField("Impoconsumo (%)", max_digits=5, decimal_places=2, default=Decimal("8"))
+    tarifa_iva = models.DecimalField("IVA (%)", max_digits=5, decimal_places=2, default=0)
+    favorito = models.BooleanField(default=False)
+    activo = models.BooleanField(default=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["empresa", "categoria", "nombre"]
+        verbose_name = "ítem de la carta"
+        verbose_name_plural = "carta"
+
+    def __str__(self):
+        return f"{self.nombre} ${self.precio:,.0f}"
+
+    def clean(self):
+        if bool(self.receta_id) == bool(self.producto_id):
+            raise ValidationError("Cada ítem de la carta es un plato (receta) o un producto de reventa.")
+        if self.tarifa_inc and self.tarifa_iva:
+            raise ValidationError("Un ítem lleva impoconsumo o IVA, no ambos.")
+
+
+# ====================================================================== selecciones
+class GrupoSeleccion(models.Model):
+    """Ej. "Término de la carne", "Caja de sushi", "Bolsa de seguridad", "Acompañamiento"."""
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="grupos_seleccion")
+    nombre = models.CharField(max_length=100)
+    obligatorio = models.BooleanField(default=False)
+    minimo = models.PositiveSmallIntegerField(default=0)
+    maximo = models.PositiveSmallIntegerField(default=1)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = "grupo de selección"
+        verbose_name_plural = "grupos de selección"
+
+    def __str__(self):
+        return self.nombre
+
+    def clean(self):
+        if self.maximo and self.minimo > self.maximo:
+            raise ValidationError("El mínimo no puede ser mayor que el máximo.")
+        if self.obligatorio and self.minimo == 0:
+            self.minimo = 1
+
+
+class OpcionSeleccion(models.Model):
+    grupo = models.ForeignKey(GrupoSeleccion, on_delete=models.CASCADE, related_name="opciones")
+    nombre = models.CharField(max_length=100)
+    ajuste_precio = models.DecimalField("Cambia el precio en", max_digits=12, decimal_places=2, default=0,
+                                        help_text="Con impuestos incluidos, como el precio de carta. 0 = no cambia.")
+    producto = models.ForeignKey("inventario.ProductoEmpresa", on_delete=models.PROTECT, null=True, blank=True,
+                                 help_text="Lo que descuenta del inventario (ej. la caja o la bolsa).")
+    receta = models.ForeignKey("inventario.Receta", on_delete=models.PROTECT, null=True, blank=True,
+                               help_text="O una preparación (ej. salsa adicional).")
+    cantidad = models.DecimalField(max_digits=12, decimal_places=3, default=1)
+    unidad = models.ForeignKey("inventario.UnidadMedida", on_delete=models.PROTECT, null=True, blank=True)
+    por_defecto = models.BooleanField(default=False)
+    orden = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["grupo", "orden", "nombre"]
+
+    def __str__(self):
+        return f"{self.grupo}: {self.nombre}"
+
+    def clean(self):
+        if self.producto_id and self.receta_id:
+            raise ValidationError("La opción descuenta un producto o una preparación, no ambos.")
+        if (self.producto_id or self.receta_id) and not self.unidad_id:
+            raise ValidationError({"unidad": "Indique la unidad de lo que se descuenta."})
+
+
+class SeleccionItem(models.Model):
+    """Qué grupos de selección se preguntan al vender cada ítem de la carta."""
+
+    item = models.ForeignKey(ItemCarta, on_delete=models.CASCADE, related_name="selecciones")
+    grupo = models.ForeignKey(GrupoSeleccion, on_delete=models.CASCADE, related_name="items")
+    orden = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        unique_together = [("item", "grupo")]
+        ordering = ["item", "orden"]
+
+
+# ====================================================================== caja
+class Turno(models.Model):
+    class Estado(models.TextChoices):
+        ABIERTO = "ABI", "Abierto"
+        CERRADO = "CER", "Cerrado"
+
+    punto_venta = models.ForeignKey(PuntoVenta, on_delete=models.PROTECT, related_name="turnos")
+    cajero = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="turnos_pos")
+    abierto = models.DateTimeField(auto_now_add=True)
+    base_inicial = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    cerrado = models.DateTimeField(null=True, blank=True)
+    efectivo_contado = models.DecimalField("Arqueo (contado a ciegas)", max_digits=14, decimal_places=2, null=True, blank=True)
+    efectivo_esperado = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    diferencia = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    observacion_cierre = models.CharField(max_length=250, blank=True)
+    estado = models.CharField(max_length=3, choices=Estado.choices, default=Estado.ABIERTO)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["-abierto"]
+
+    def __str__(self):
+        return f"Turno {self.pk} · {self.punto_venta} · {self.cajero}"
+
+
+class MovimientoCaja(models.Model):
+    class Tipo(models.TextChoices):
+        INGRESO = "ING", "Ingreso de efectivo"
+        RETIRO = "RET", "Retiro de efectivo"
+
+    turno = models.ForeignKey(Turno, on_delete=models.PROTECT, related_name="movimientos")
+    tipo = models.CharField(max_length=3, choices=Tipo.choices)
+    valor = models.DecimalField(max_digits=14, decimal_places=2)
+    motivo = models.CharField(max_length=200)
+    soporte = models.FileField(upload_to="pos/soportes/%Y/%m/", blank=True)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    creado = models.DateTimeField(auto_now_add=True)
+
+
+# ====================================================================== ventas
+class Venta(models.Model):
+    class Canal(models.TextChoices):
+        MESA = "MES", "Mesa"
+        DOMICILIO = "DOM", "Domicilio"
+        LLEVAR = "LLE", "Para llevar"
+        BARRA = "BAR", "Barra"
+
+    class Estado(models.TextChoices):
+        ABIERTA = "ABI", "Pre-cuenta"
+        CERRADA = "CER", "Cerrada, pendiente de envío a la DIAN"
+        ENVIADA = "ENV", "Enviada a la DIAN"
+        RECHAZADA = "REC", "Rechazada por la DIAN"
+        ANULADA = "ANU", "Anulada"
+
+    punto_venta = models.ForeignKey(PuntoVenta, on_delete=models.PROTECT, related_name="ventas")
+    turno = models.ForeignKey(Turno, on_delete=models.PROTECT, null=True, blank=True, related_name="ventas")
+    canal = models.CharField(max_length=3, choices=Canal.choices, default=Canal.MESA)
+    mesa = models.CharField(max_length=30, blank=True)
+    mesero = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    cliente = models.ForeignKey("terceros.Tercero", on_delete=models.PROTECT, null=True, blank=True,
+                                help_text="Vacío = consumidor final.")
+    numero = models.CharField(max_length=30, blank=True)
+    propina_modo = models.CharField(max_length=3, choices=Modo.choices, default=Modo.PORCENTAJE)
+    propina_valor = models.DecimalField("Propina (% o valor según el modo)", max_digits=12, decimal_places=2, null=True,
+                                        blank=True, help_text="Vacío = la sugerida del punto de venta.")
+    recargo_modo = models.CharField(max_length=3, choices=Modo.choices, blank=True,
+                                    help_text="Vacío = el configurado en el punto de venta.")
+    recargo_valor = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    # Totales guardados al cerrar
+    base = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    inc = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    iva = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    propina = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    recargo_domicilio = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    total = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    cambio = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    estado = models.CharField(max_length=3, choices=Estado.choices, default=Estado.ABIERTA)
+    cude = models.CharField(max_length=120, blank=True)
+    respuesta_dian = models.CharField(max_length=300, blank=True)
+    creada = models.DateTimeField(auto_now_add=True)
+    cerrada = models.DateTimeField(null=True, blank=True)
+    cerrada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["-creada"]
+
+    def __str__(self):
+        return self.numero or f"Pre-cuenta {self.pk}"
+
+
+class Comanda(models.Model):
+    """Lo que se envía a una impresora de preparación. Un agente local la imprime y la marca."""
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "PEN", "Por imprimir"
+        IMPRESA = "IMP", "Impresa"
+        LISTA = "LIS", "Lista para entregar"
+        ENTREGADA = "ENT", "Entregada"
+
+    venta = models.ForeignKey(Venta, on_delete=models.CASCADE, related_name="comandas")
+    impresora = models.ForeignKey(Impresora, on_delete=models.PROTECT, null=True, blank=True, related_name="comandas")
+    estado = models.CharField(max_length=3, choices=Estado.choices, default=Estado.PENDIENTE)
+    creada = models.DateTimeField(auto_now_add=True)
+    impresa = models.DateTimeField(null=True, blank=True)
+    lista = models.DateTimeField(null=True, blank=True)
+    entregada = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["creada"]
+
+
+class LineaVenta(models.Model):
+    venta = models.ForeignKey(Venta, on_delete=models.CASCADE, related_name="lineas")
+    item = models.ForeignKey(ItemCarta, on_delete=models.PROTECT, related_name="+")
+    comanda = models.ForeignKey(Comanda, on_delete=models.SET_NULL, null=True, blank=True, related_name="lineas")
+    descripcion = models.CharField(max_length=200)
+    cantidad = models.DecimalField(max_digits=10, decimal_places=3, default=1)
+    precio_unitario = models.DecimalField("Precio de carta (con impuestos)", max_digits=12, decimal_places=2)
+    tarifa_inc = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("8"))
+    tarifa_iva = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    observaciones = models.CharField(max_length=200, blank=True)
+
+    def __str__(self):
+        return f"{self.cantidad} × {self.descripcion}"
+
+
+class SeleccionLinea(models.Model):
+    linea = models.ForeignKey(LineaVenta, on_delete=models.CASCADE, related_name="selecciones")
+    opcion = models.ForeignKey(OpcionSeleccion, on_delete=models.PROTECT)
+    ajuste_precio = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+
+class Pago(models.Model):
+    class Forma(models.TextChoices):
+        EFECTIVO = "EFE", "Efectivo"
+        TARJETA = "TAR", "Tarjeta"
+        LINEA = "LIN", "Pago en línea"
+
+    venta = models.ForeignKey(Venta, on_delete=models.CASCADE, related_name="pagos")
+    forma = models.CharField(max_length=3, choices=Forma.choices)
+    tipo = models.CharField(max_length=40, blank=True, help_text="Ej. Visa, Mastercard, Nequi, Daviplata, QR.")
+    referencia = models.CharField("Voucher o referencia", max_length=60, blank=True)
+    valor = models.DecimalField(max_digits=14, decimal_places=2)
+    forma_pago = models.ForeignKey("empresas.FormaPago", on_delete=models.PROTECT, null=True, blank=True,
+                                   help_text="Cuenta de caja o banco donde entra el dinero.")
+
+
+class MovimientoVenta(models.Model):
+    """Asiento contable de la venta cerrada (va directo a Contabilidad)."""
+
+    venta = models.ForeignKey(Venta, on_delete=models.CASCADE, related_name="asiento")
+    cuenta = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True)
+    descripcion = models.CharField(max_length=200)
+    debito = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    credito = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    tercero = models.ForeignKey("terceros.Tercero", on_delete=models.PROTECT, null=True, blank=True)
+
+
+class ConsumoInventario(models.Model):
+    """Descargue teórico por receta: base del costo de venta teórico vs. real."""
+
+    venta = models.ForeignKey(Venta, on_delete=models.CASCADE, related_name="consumos")
+    producto = models.ForeignKey("inventario.ProductoEmpresa", on_delete=models.PROTECT)
+    cantidad = models.DecimalField("Cantidad en la unidad del producto", max_digits=14, decimal_places=4)
+    costo = models.DecimalField(max_digits=14, decimal_places=2)

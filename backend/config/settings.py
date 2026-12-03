@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "facturacion_electronica",
     "actividad",
     "inventario",
+    "pos",
     "publico",
     "tributario",
 ]
