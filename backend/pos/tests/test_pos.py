@@ -440,3 +440,95 @@ class POSApiTest(TestCase):
         otra = P.empresa(self.org, "901000888", modulos=["POS"])
         P.usuario("otro", self.org, accesos=[(otra, "AUX")])
         self.assertEqual(P.cliente("otro", otra).get(f"/api/pos/impresoras/{self.bar.id}/cola/").status_code, 404)
+
+
+# ---------------------------------------------------------------- plataformas de domicilios
+from pos import plataformas as PL  # noqa: E402
+
+
+class ConectorDePrueba(PL.Conector):
+    """Simula una plataforma: entrega las órdenes de ORDENES y guarda las confirmaciones."""
+
+    ORDENES, CONFIRMADAS = [], []
+
+    def ordenes_nuevas(self):
+        return list(self.ORDENES)
+
+    def confirmar(self, orden_id, aceptada=True, motivo=""):
+        self.CONFIRMADAS.append((orden_id, aceptada))
+
+
+@override_settings(POS_ENVIADOR="pos.dian.EnviadorFalso",
+                   POS_CONECTORES_DOMICILIO={"RAP": "pos.tests.test_pos.ConectorDePrueba"})
+class PlataformasTest(TestCase):
+    def setUp(self):
+        POSTest.setUp(self)
+        from pos.models import IntegracionDomicilios
+        self.cxc = FormaPago.objects.create(empresa=self.emp, nombre="Por cobrar a Rappi", es_credito=False,
+                                            cuenta=CuentaPUC.objects.create(empresa=self.emp, codigo="13050510", nombre="Rappi"))
+        self.rappi = IntegracionDomicilios.objects.create(punto_venta=self.punto, plataforma="RAP", id_tienda="9001",
+                                                          secreto_credenciales="RAPPI_CAJA1", forma_pago=self.cxc)
+        self.gaseosa.codigo = "BEB001"
+        self.gaseosa.save()
+        ConectorDePrueba.ORDENES, ConectorDePrueba.CONFIRMADAS = [], []
+
+    def orden(self, id_, *lineas, **kw):
+        return PL.OrdenExterna(id=id_, lineas=[PL.LineaExterna(*l) for l in lineas], **kw)
+
+    def test_orden_pagada_en_la_app_se_factura(self):
+        # Rappi cobra más caro que la carta: se factura lo que pagó el cliente
+        o = self.orden("R-77", ("cm056", 1, D("18000"), "Gyoza", ["Caja", "Sin ajonjolí"]), ("BEB001", 2, D("6000")),
+                       cliente="Laura", total=D("30000"))
+        v, nueva, avisos = PL.recibir_orden(self.rappi, o, self.cajero)
+        self.assertTrue(nueva)
+        self.assertEqual(avisos, [])
+        v.refresh_from_db()
+        self.assertEqual((v.canal, v.domicilio_por, v.estado, v.numero, v.total), ("DOM", "TER", "ENV", "POS1", D("30000")))
+        self.assertEqual((v.propina, v.recargo_domicilio), (0, 0))  # el domicilio lo cobra la plataforma
+        gyoza = v.lineas.get(item=self.gyoza)
+        self.assertEqual([s.opcion.nombre for s in gyoza.selecciones.all()], ["Caja"])  # la caja descuenta inventario
+        self.assertEqual(gyoza.observaciones, "Sin ajonjolí")
+        self.assertFalse(v.lineas.filter(comanda__isnull=True).exists())  # ya salió a cocina
+        pago = v.pagos.get()
+        self.assertEqual((pago.forma, pago.tipo, pago.referencia, pago.forma_pago), ("LIN", "Rappi", "R-77", self.cxc))
+        self.assertEqual(v.asiento.get(cuenta__codigo="13050510").debito, D("30000"))
+        self.assertEqual(PL.recibir_orden(self.rappi, o, self.cajero)[1], False)  # nunca dos veces
+        self.assertEqual(Venta.objects.filter(orden_externa="R-77").count(), 1)
+
+    def test_sincronizar_rechaza_lo_que_no_cruza(self):
+        ConectorDePrueba.ORDENES = [
+            self.orden("R-1", ("BEB001", 1, D("5400"))),
+            self.orden("R-2", ("XYZ999", 1, D("9000"))),  # SKU que no está en la carta
+            self.orden("R-3", ("BEB001", 1, D("5400")), total=D("9999")),
+        ]
+        r = PL.sincronizar(self.rappi, self.cajero)
+        self.assertEqual((r["recibidas"], r["repetidas"], len(r["rechazadas"])), (2, 0, 1))
+        self.assertIn("XYZ999", r["rechazadas"][0])
+        self.assertIn("reporta $9.999", r["avisos"][0])
+        self.assertEqual(ConectorDePrueba.CONFIRMADAS, [("R-1", True), ("R-2", False), ("R-3", True)])
+        self.assertEqual(PL.sincronizar(self.rappi, self.cajero)["repetidas"], 2)
+        self.rappi.refresh_from_db()
+        self.assertIsNotNone(self.rappi.ultima_sincronizacion)
+
+    def test_sin_turno_o_sin_cuenta_por_cobrar(self):
+        self.rappi.forma_pago = None
+        self.rappi.save()
+        v, _, avisos = PL.recibir_orden(self.rappi, self.orden("R-9", ("BEB001", 1, D("5400"))), self.cajero)
+        self.assertEqual(v.estado, "ABI")  # queda para cobrarla en caja
+        self.assertIn("falta la cuenta por cobrar", avisos[0])
+        v.delete()
+        cerrar_turno(self.turno, D("100000"))
+        with self.assertRaisesMessage(ErrorPOS, "No hay un turno abierto"):
+            PL.recibir_orden(self.rappi, self.orden("R-10", ("BEB001", 1, D("5400"))), self.cajero)
+
+    @override_settings(POS_CONECTORES_DOMICILIO={})
+    def test_api_y_conector_pendiente(self):
+        P.usuario("caja", self.org, accesos=[(self.emp, "AUX")])
+        c = P.cliente("caja", self.emp)
+        lista = c.get("/api/pos/plataformas/").data
+        self.assertEqual((lista[0]["plataforma"], lista[0]["lista_para_cobrar"]), ("Rappi", True))
+        r = c.post(f"/api/pos/plataformas/{self.rappi.id}/sincronizar/")
+        self.assertIn("aún no está activa", r.data["error"])
+        otra = P.empresa(self.org, "901000555", modulos=["POS"])
+        P.usuario("ajeno", self.org, accesos=[(otra, "AUX")])
+        self.assertEqual(P.cliente("ajeno", otra).post(f"/api/pos/plataformas/{self.rappi.id}/sincronizar/").status_code, 404)

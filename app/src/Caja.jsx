@@ -48,6 +48,7 @@ export default function Caja({ empresa }) {
   const [desfase, setDesfase] = useState(0);
   const [mensaje, setMensaje] = useState(null);
   const [recarga, setRecarga] = useState(0);
+  const [plataformas, setPlataformas] = useState([]);
 
   useEffect(() => {
     setVenta(null);
@@ -57,6 +58,10 @@ export default function Caja({ empresa }) {
         setPuntoId((p) => (c.puntos.some((x) => String(x.id) === String(p)) ? p : c.puntos[0]?.id || ""));
       })
       .catch((e) => setMensaje({ error: e.message }));
+  }, [empresa.id]);
+
+  useEffect(() => {
+    api("/api/pos/plataformas/").then(setPlataformas).catch(() => setPlataformas([]));
   }, [empresa.id]);
 
   useEffect(() => {
@@ -105,6 +110,14 @@ export default function Caja({ empresa }) {
           </select>
         )}
         {punto && <span className="sub">{punto.facturacion === "POS" ? "Documento POS electrónico" : "Factura electrónica"}</span>}
+        {plataformas.filter((p) => String(p.punto_id) === String(puntoId) && p.activa).map((p) => (
+          <button key={p.id} className="secundario" title={p.ultima_sincronizacion ? `Última descarga: ${new Date(p.ultima_sincronizacion).toLocaleString("es-CO")}` : "Sin descargas todavía"}
+            onClick={() => hacer(() => enviar(`/api/pos/plataformas/${p.id}/sincronizar/`, {}), (r) =>
+              `${p.plataforma}: ${r.recibidas} órdenes nuevas${r.rechazadas.length ? `, ${r.rechazadas.length} rechazadas (${r.rechazadas.join(" ")})` : ""}${r.avisos.length ? `. ${r.avisos.join(" ")}` : ""}`,
+            ).then(refrescar)}>
+            ⬇ Órdenes de {p.plataforma}
+          </button>
+        ))}
       </div>
       {carta.turnos_vencidos.length > 0 && (
         <p className="alerta">
@@ -248,7 +261,7 @@ function Cuentas({ estado, reloj, actual, mesaNueva, abrir, ocupar, nueva }) {
           <li key={c.id}>
             <button className={c.id === actual ? "cuenta activa" : "cuenta"} onClick={() => abrir(c.id)}>
               <b>{c.mesa || c.canal_nombre}</b>
-              <span>{c.canal_nombre} · ⏱ {duracion(reloj(c.abierta))}</span>
+              <span>{c.plataforma ? <i className="etiqueta-plataforma">{c.plataforma}</i> : c.canal_nombre} · ⏱ {duracion(reloj(c.abierta))}</span>
               <span className="num">{pesos(c.total)}</span>
               {c.pendientes_cocina > 0 && <span className="pendiente">{c.pendientes_cocina} sin enviar a cocina</span>}
             </button>
@@ -415,9 +428,12 @@ function Cuenta({ venta, mesaNueva, cambiarPersonas, reloj, punto, formas, hacer
         {venta.lineas.length === 0 && <li className="vacio">Sin productos.</li>}
       </ul>
 
-      {punto?.es_restaurante && <Ajuste etiqueta="Propina" modo={venta.propina_modo} valor={venta.propina_valor ?? punto.propina_sugerida}
+      {venta.plataforma && (
+        <p className="sub">Orden {venta.orden_externa} de {venta.plataforma}: el domicilio lo presta y lo cobra la plataforma; se factura el precio que pagó el cliente en la app.</p>
+      )}
+      {!venta.plataforma && punto?.es_restaurante && <Ajuste etiqueta="Propina" modo={venta.propina_modo} valor={venta.propina_valor ?? punto.propina_sugerida}
         conSinValor guardar={(modo, valor) => accion("ajustar", { propina_modo: modo, propina_valor: valor })} />}
-      {venta.canal === "DOM" && (
+      {venta.canal === "DOM" && !venta.plataforma && (
         <div className="ajuste">
           <span>Domiciliario</span>
           <select value={venta.domicilio_por} onChange={(e) => accion("ajustar", { domicilio_por: e.target.value })}>
@@ -426,7 +442,7 @@ function Cuenta({ venta, mesaNueva, cambiarPersonas, reloj, punto, formas, hacer
           </select>
         </div>
       )}
-      {venta.canal === "DOM" && <Ajuste etiqueta="Recargo domicilio" modo={venta.recargo_modo || "VAL"} valor={venta.recargo_valor ?? ""}
+      {venta.canal === "DOM" && !venta.plataforma && <Ajuste etiqueta="Recargo domicilio" modo={venta.recargo_modo || "VAL"} valor={venta.recargo_valor ?? ""}
         guardar={(modo, valor) => accion("ajustar", { recargo_modo: modo, recargo_valor: valor })} />}
 
       <dl className="totales">

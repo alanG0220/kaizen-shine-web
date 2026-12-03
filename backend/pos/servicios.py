@@ -208,8 +208,11 @@ def nueva_venta(punto: PuntoVenta, usuario, canal=Venta.Canal.MESA, mesa="", mes
 
 
 @transaction.atomic
-def agregar(venta: Venta, item, cantidad=1, opciones=(), observaciones=""):
-    """Agrega un ítem de la carta validando sus selecciones (obligatorias, mínimo y máximo)."""
+def agregar(venta: Venta, item, cantidad=1, opciones=(), observaciones="", precio=None, validar=True):
+    """
+    Agrega un ítem de la carta validando sus selecciones (obligatorias, mínimo y máximo).
+    Las órdenes de plataformas llegan ya cerradas: traen su propio precio y no se revalidan las selecciones.
+    """
     if venta.estado != Venta.Estado.ABIERTA:
         raise ErrorPOS("La cuenta ya está cerrada.")
     if item.empresa_id != venta.punto_venta.empresa_id or not item.activo:
@@ -219,7 +222,7 @@ def agregar(venta: Venta, item, cantidad=1, opciones=(), observaciones=""):
     for o in elegidas:
         if o.grupo_id not in grupos:
             raise ErrorPOS(f"«{o.nombre}» no es una selección de {item.nombre}.")
-    for g in grupos.values():
+    for g in (grupos.values() if validar else ()):
         n = sum(1 for o in elegidas if o.grupo_id == g.id)
         minimo = max(g.minimo, 1 if g.obligatorio else 0)
         if n < minimo:
@@ -227,10 +230,12 @@ def agregar(venta: Venta, item, cantidad=1, opciones=(), observaciones=""):
         if g.maximo and n > g.maximo:
             raise ErrorPOS(f"En «{g.nombre}» se pueden elegir máximo {g.maximo}.")
     linea = LineaVenta.objects.create(
-        venta=venta, item=item, descripcion=item.nombre, cantidad=Decimal(cantidad), precio_unitario=item.precio,
+        venta=venta, item=item, descripcion=item.nombre, cantidad=Decimal(cantidad),
+        precio_unitario=item.precio if precio is None else Decimal(precio),
         tarifa_inc=item.tarifa_inc, tarifa_iva=item.tarifa_iva, observaciones=observaciones,
     )
-    SeleccionLinea.objects.bulk_create([SeleccionLinea(linea=linea, opcion=o, ajuste_precio=o.ajuste_precio) for o in elegidas])
+    SeleccionLinea.objects.bulk_create([  # con precio de plataforma, el precio ya trae las selecciones
+        SeleccionLinea(linea=linea, opcion=o, ajuste_precio=o.ajuste_precio if precio is None else CERO) for o in elegidas])
     return linea
 
 
