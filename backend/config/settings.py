@@ -34,6 +34,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "corsheaders",
     "simple_history",
+    "import_export",
     # propias
     "empresas",
     "terceros",
@@ -42,6 +43,7 @@ INSTALLED_APPS = [
     "actividad",
     "inventario",
     "publico",
+    "tributario",
 ]
 
 MIDDLEWARE = [
@@ -166,3 +168,11 @@ LOGGING = {
     # No registrar cuerpos de peticiones (podrían traer el token de la DIAN)
     "loggers": {"django.request": {"handlers": ["consola"], "level": "ERROR", "propagate": False}},
 }
+
+# Importar / exportar Excel en el administrador
+from import_export.formats.base_formats import CSV, XLSX  # noqa: E402
+
+IMPORT_FORMATS = [XLSX, CSV]
+EXPORT_FORMATS = [XLSX, CSV]
+IMPORT_EXPORT_USE_TRANSACTIONS = True  # si una fila falla, no se importa nada
+IMPORT_EXPORT_SKIP_ADMIN_LOG = False

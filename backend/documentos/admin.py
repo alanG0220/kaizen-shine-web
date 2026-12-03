@@ -1,4 +1,5 @@
 from django.contrib import admin
+from import_export.admin import ExportMixin
 from simple_history.admin import SimpleHistoryAdmin
 
 from .models import Documento, LineaDocumento, SincronizacionDIAN
@@ -10,7 +11,7 @@ class LineaInline(admin.TabularInline):
 
 
 @admin.register(Documento)
-class DocumentoAdmin(SimpleHistoryAdmin):
+class DocumentoAdmin(ExportMixin, SimpleHistoryAdmin):
     list_display = ("prefijo", "numero", "fecha", "tercero", "empresa", "total", "estado", "tiene_xml", "en_listado_dian")
     list_filter = ("empresa", "estado", "tipo", "tiene_xml", "en_listado_dian")
     search_fields = ("cufe", "numero", "tercero__nombre", "tercero__nit")

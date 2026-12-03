@@ -175,3 +175,37 @@ orden obligatorio, sin repetir, reclamo y aceptación excluyentes. Solo contador
 El envío firmado lo hace el software de facturación de la empresa (Kaizen como PT o un PT contratado):
 **pendiente Mateo** implementar el `Enviador` real; si falla queda Rechazado y se puede reintentar.
 API: `POST /api/radian/lote/` con `documentos` y `ciclo_completo` o `tipos`.
+
+
+## Tablas de tarifas tributarias (app `tributario`)
+
+Las tarifas no van por año sino por **vigencia** (desde/hasta) con la **norma** que las soporta, porque cambian a mitad de año
+(en 2026: Decreto 0572, su suspensión el 8 de mayo y su restablecimiento el 1 de julio; ICA de Bogotá con el Acuerdo 1084).
+- `TablaTarifas` nacional: UVT, ReteIVA y conceptos de retención (base mínima en UVT, tarifa declarante y no declarante).
+- `TablaTarifas` municipal: tarifas ICA por actividad (CIIU o código municipal), tarifas residuales y bases mínimas de ReteICA.
+- Estados: **Borrador** (no se usa) y **Validada** (en uso, con quién y cuándo la validó). No se pueden cruzar dos validadas.
+- **Nueva versión**: copia una tabla completa como borrador para el siguiente cambio; al validarla, la anterior se cierra sola el día antes.
+- Cada factura se calcula con la tabla vigente en **su** fecha.
+- `calcular_retenciones()` devuelve cada retención con base, tarifa, valor, norma y el **motivo** (por qué aplica o no):
+  agente de retención, autorretenedor (O-15), régimen simple (O-47), gran contribuyente (O-13, sin ReteIVA), base mínima,
+  declarante o no, agente de ReteICA en el municipio y tarifa por actividad o residual.
+- Carga inicial 2026 en **borrador** (UVT $52.374; Decreto 0572 y su suspensión; ICA Bogotá restaurantes 13,8 por mil).
+  Carlos debe verificarla contra la norma y validarla en el administrador antes del piloto.
+
+
+## Proveedores completos y retenciones según ambas partes
+
+- El proveedor se crea desde el XML con NIT, DV, nombre, **tipo de persona** (`cbc:AdditionalAccountID`), **responsabilidades DIAN**
+  (`cbc:TaxLevelCode`), **CIIU** (`cbc:IndustryClassificationCode`) y municipio. Las personas jurídicas quedan como declarantes.
+  Facturas posteriores **completan** los campos vacíos sin pisar lo que el contador corrigió.
+- `Tercero.faltantes` / `ficha_completa`: la carga y el cálculo avisan qué le falta a la ficha (DV, responsabilidades, CIIU, municipio,
+  tipo de persona, declarante).
+- Las retenciones cruzan la **condición de la empresa cliente** (agente de retención, régimen simple, agente de ReteIVA,
+  gran contribuyente, agente de ReteICA por municipio) con las **responsabilidades del proveedor** (O-13, O-15, O-47) y su actividad (CIIU → tarifa ICA).
+
+## Excel (importar y exportar)
+
+En el administrador, botones **Importar** y **Exportar** (XLSX o CSV) en: empresas, PUC, sedes, bodegas, comprobantes, impuestos,
+terceros, catálogo de productos y grupos, productos por empresa, tablas de tarifas, conceptos de retención, tarifas ICA y municipios.
+Solo exportar: documentos, reglas aprendidas y solicitudes de contacto. Cada importación muestra una vista previa y, si una fila
+falla, no se importa nada. Las tablas de tarifas importadas entran siempre en borrador.

@@ -14,6 +14,15 @@ class Tercero(models.Model):
     responsabilidades = models.CharField(max_length=100, blank=True)
     ciiu = models.CharField("CIIU", max_length=10, blank=True)
     municipio = models.CharField("Municipio (código DANE)", max_length=10, blank=True)
+    class TipoPersona(models.TextChoices):
+        JURIDICA = "1", "Persona jurídica"
+        NATURAL = "2", "Persona natural"
+
+    tipo_persona = models.CharField(max_length=1, choices=TipoPersona.choices, blank=True)
+    declarante = models.BooleanField(
+        "Declarante de renta", null=True, blank=True,
+        help_text="Define la tarifa de retención. Vacío = se asume declarante y se avisa al contador.",
+    )
     history = HistoricalRecords()
 
     class Meta:
@@ -21,6 +30,41 @@ class Tercero(models.Model):
 
     def __str__(self):
         return f"{self.nombre} ({self.nit})"
+
+    @property
+    def faltantes(self):
+        """Datos que le faltan a la ficha para calcular bien las retenciones."""
+        f = []
+        if not self.dv:
+            f.append("DV")
+        if not self.responsabilidades:
+            f.append("responsabilidades DIAN")
+        if not self.ciiu:
+            f.append("CIIU")
+        if not self.municipio:
+            f.append("municipio")
+        if not self.tipo_persona:
+            f.append("tipo de persona")
+        if self.declarante is None:
+            f.append("si es declarante")
+        return f
+
+    @property
+    def ficha_completa(self):
+        return not self.faltantes
+
+    def completar_desde(self, dv="", responsabilidades="", ciiu="", municipio="", tipo_persona="", nombre=""):
+        """Llena solo los campos vacíos con lo que trae una factura. Devuelve True si cambió algo."""
+        cambios = False
+        for campo, valor in (("dv", dv), ("responsabilidades", responsabilidades), ("ciiu", ciiu),
+                             ("municipio", municipio), ("tipo_persona", tipo_persona), ("nombre", nombre)):
+            if valor and not getattr(self, campo):
+                setattr(self, campo, valor)
+                cambios = True
+        if self.declarante is None and self.tipo_persona == self.TipoPersona.JURIDICA:
+            self.declarante = True  # las personas jurídicas declaran renta
+            cambios = True
+        return cambios
 
     def tiene(self, codigo):
         return codigo in [r.strip() for r in self.responsabilidades.split(";")]

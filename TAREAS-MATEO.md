@@ -135,6 +135,12 @@ Todos están en `web/src/config.ts` y `web/src/secciones/Inicio.tsx`:
 
 ---
 
+## 7b. Tarifas tributarias (Carlos)
+
+- [ ] Administrador → **Tablas de tarifas**: revisar las 3 tablas nacionales de 2026 y la de ICA Bogotá (cargadas en borrador desde fuentes públicas), corregir lo necesario y usar la acción **Validar y poner en uso**.
+- [ ] Cargar las tarifas ICA por actividad de los municipios donde hay clientes (Bogotá con el Acuerdo 1084 de 2026 como **nueva versión** desde su fecha de vigencia).
+- [ ] En cada empresa: marcar si es agente de retención de IVA y los municipios donde es agente de ReteICA.
+
 ## 8. Después (desarrollo)
 
 - [ ] Conector real con la DIAN por token: `backend/documentos/dian/cliente.py` → `ClienteDIANPortal`.

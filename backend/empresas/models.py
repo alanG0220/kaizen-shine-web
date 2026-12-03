@@ -98,12 +98,16 @@ class Empresa(models.Model):
     razon_social = models.CharField(max_length=200)
     programa_contable = models.CharField(max_length=5, choices=Programa.choices)
     # Condición tributaria
-    agente_retencion = models.BooleanField(default=True)
+    agente_retencion = models.BooleanField("Agente de retención en la fuente", default=True)
+    agente_retencion_iva = models.BooleanField(
+        "Agente de retención de IVA", default=False,
+        help_text="Grandes contribuyentes y quienes la DIAN designe. Define si se practica ReteIVA.",
+    )
     gran_contribuyente = models.BooleanField(default=False)
     autorretenedor = models.BooleanField(default=False)
     regimen_simple = models.BooleanField(default=False)
     municipios_ica = models.CharField(
-        "Municipios de ICA (códigos DANE separados por coma)", max_length=200, blank=True
+        "Municipios donde es agente de ReteICA (códigos DANE separados por coma, ej. 11001)", max_length=200, blank=True
     )
     activa = models.BooleanField(default=True)
     aprendizaje_aprobaciones = models.PositiveSmallIntegerField(

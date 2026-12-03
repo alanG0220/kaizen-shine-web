@@ -131,15 +131,14 @@ def guardar_factura(empresa, nombre_archivo, contenido, resultado: Resultado):
         resultado.repetidos += 1
         return existente
 
-    tercero, _ = Tercero.objects.get_or_create(
-        nit=f.proveedor_nit,
-        defaults={
-            "dv": f.proveedor_dv,
-            "nombre": f.proveedor_nombre,
-            "responsabilidades": f.proveedor_responsabilidades,
-            "municipio": f.proveedor_municipio,
-        },
-    )
+    tercero, _ = Tercero.objects.get_or_create(nit=f.proveedor_nit, defaults={"nombre": f.proveedor_nombre})
+    if tercero.completar_desde(
+        dv=f.proveedor_dv, responsabilidades=f.proveedor_responsabilidades, ciiu=f.proveedor_ciiu,
+        municipio=f.proveedor_municipio, tipo_persona=f.proveedor_tipo_persona, nombre=f.proveedor_nombre,
+    ):
+        tercero.save()
+    if tercero.faltantes:
+        resultado.avisos.append(f"Proveedor {tercero.nombre} ({tercero.nit}): falta {', '.join(tercero.faltantes)}")
     doc = existente or Documento(empresa=empresa, cufe=f.cufe)
     doc.tercero = tercero
     doc.tipo, doc.prefijo, doc.numero, doc.fecha = f.tipo, f.prefijo, f.numero, f.fecha or None

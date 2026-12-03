@@ -52,6 +52,8 @@ class FacturaLeida:
     proveedor_nombre: str
     proveedor_responsabilidades: str
     proveedor_municipio: str
+    proveedor_ciiu: str
+    proveedor_tipo_persona: str  # "1" jurídica, "2" natural (cbc:AdditionalAccountID)
     receptor_nit: str
     subtotal: Decimal
     iva: Decimal
@@ -138,8 +140,14 @@ def leer(contenido: bytes) -> FacturaLeida:
     municipio = _txt(prov, "cac:PhysicalLocation/cac:Address/cbc:ID") or _txt(
         prov, "cac:PartyTaxScheme/cac:RegistrationAddress/cbc:ID"
     )
+    asp = doc.xpath("cac:AccountingSupplierParty", namespaces=NS)[0]
+    tipo_persona = _txt(asp, "cbc:AdditionalAccountID")
+    # El CIIU puede venir en la parte o en el esquema tributario, separado por ";" si son varios
+    ciiu = (_txt(prov, "cbc:IndustryClassificationCode") or _txt(prov, "cac:PartyTaxScheme/cbc:IndustryClassificationCode")).split(";")[0].strip()
     if not proveedor_nit:
         avisos.append("Sin NIT del proveedor")
+    if not ciiu:
+        avisos.append("El XML no trae el CIIU del proveedor (completar desde el RUT)")
     if not responsabilidades:
         avisos.append("Sin responsabilidades fiscales del proveedor (revisar RUT)")
 
@@ -182,6 +190,8 @@ def leer(contenido: bytes) -> FacturaLeida:
         proveedor_nombre=proveedor_nombre,
         proveedor_responsabilidades=responsabilidades,
         proveedor_municipio=municipio,
+        proveedor_ciiu=ciiu,
+        proveedor_tipo_persona=tipo_persona,
         receptor_nit=receptor_nit,
         subtotal=subtotal,
         iva=imp.get(IVA, Decimal(0)),

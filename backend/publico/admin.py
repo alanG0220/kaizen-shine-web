@@ -1,10 +1,11 @@
 from django.contrib import admin
+from import_export.admin import ExportMixin
 
 from .models import SolicitudContacto
 
 
 @admin.register(SolicitudContacto)
-class SolicitudAdmin(admin.ModelAdmin):
+class SolicitudAdmin(ExportMixin, admin.ModelAdmin):
     list_display = ("creada", "nombre", "empresa", "correo", "telefono", "atendida", "correo_enviado")
     list_filter = ("atendida",)
     list_editable = ("atendida",)
