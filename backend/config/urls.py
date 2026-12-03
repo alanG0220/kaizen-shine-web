@@ -55,6 +55,8 @@ urlpatterns = [
     path("api/inventario/ensamble/", inventario_api.ensamble),
     path("api/inventario/existencias/", inventario_api.existencias),
     path("api/pos/carta/", pos_api.carta),
+    path("api/pos/plataformas/", pos_api.plataformas),
+    path("api/pos/plataformas/<int:pk>/sincronizar/", pos_api.sincronizar_plataforma),
     path("api/pos/puntos/<int:pk>/estado/", pos_api.estado),
     path("api/pos/turnos/abrir/", pos_api.abrir_turno),
     path("api/pos/turnos/", pos_api.turnos),

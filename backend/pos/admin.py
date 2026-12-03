@@ -3,8 +3,14 @@ from simple_history.admin import SimpleHistoryAdmin
 
 from .models import (
     CategoriaCarta, Comanda, GrupoSeleccion, Impresora, ItemCarta, Mesa, MovimientoCaja, OpcionSeleccion, PuntoVenta,
-    RutaImpresion, SeleccionItem, Turno, Venta, Zona,
+    RutaImpresion, SeleccionItem, Turno, Venta, Zona, IntegracionDomicilios,
 )
+
+
+class PlataformaInline(admin.TabularInline):
+    model = IntegracionDomicilios
+    extra = 0
+    readonly_fields = ("ultima_sincronizacion",)
 
 
 class ZonaInline(admin.TabularInline):
@@ -31,7 +37,7 @@ class RutaInline(admin.TabularInline):
 class PuntoVentaAdmin(SimpleHistoryAdmin):
     list_display = ("nombre", "empresa", "sede", "facturacion", "maneja_inventario", "es_restaurante", "propina_sugerida")
     list_filter = ("empresa", "facturacion", "es_restaurante")
-    inlines = [ImpresoraInline, RutaInline, ZonaInline, MesaInline]
+    inlines = [ImpresoraInline, RutaInline, ZonaInline, MesaInline, PlataformaInline]
 
 
 @admin.register(CategoriaCarta)

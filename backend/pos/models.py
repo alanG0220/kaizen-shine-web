@@ -38,6 +38,13 @@ class Domicilio(models.TextChoices):
     TERCERO = "TER", "Tercero: mensajero externo o plataforma (ingreso para terceros)"
 
 
+class Plataforma(models.TextChoices):
+    RAPPI = "RAP", "Rappi"
+    DIDI = "DID", "DiDi Food"
+    AGREGADOR = "AGR", "Agregador (varias plataformas en una sola conexión)"
+    OTRA = "OTR", "Otra plataforma"
+
+
 class PuntoVenta(models.Model):
     class Facturacion(models.TextChoices):
         POS = "POS", "Documento equivalente POS (restaurantes)"
@@ -124,6 +131,39 @@ class Zona(models.Model):
 
     def __str__(self):
         return self.nombre
+
+
+class IntegracionDomicilios(models.Model):
+    """
+    Conexión de un punto de venta con una plataforma de domicilios (Rappi, DiDi Food, un agregador…)
+    para descargar sus órdenes y facturarlas. Las credenciales NUNCA se guardan aquí: solo el nombre
+    del secreto (variable de entorno del servidor) donde están.
+    """
+
+    punto_venta = models.ForeignKey(PuntoVenta, on_delete=models.CASCADE, related_name="plataformas")
+    plataforma = models.CharField(max_length=3, choices=Plataforma.choices)
+    id_tienda = models.CharField("ID de la tienda en la plataforma", max_length=80)
+    secreto_credenciales = models.CharField(
+        "Nombre del secreto con las credenciales", max_length=80, blank=True,
+        help_text="Nombre de la variable de entorno en el servidor (ej. RAPPI_CACAO_CAJA1). Nunca la llave misma.")
+    forma_pago = models.ForeignKey(
+        "empresas.FormaPago", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        help_text="Cuenta por cobrar a la plataforma: las órdenes pagadas en la app se cobran ahí.")
+    activa = models.BooleanField(default=True)
+    ultima_sincronizacion = models.DateTimeField(null=True, blank=True, editable=False)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = "integración de domicilios"
+        verbose_name_plural = "integraciones de domicilios"
+        unique_together = [("punto_venta", "plataforma", "id_tienda")]
+
+    def __str__(self):
+        return f"{self.get_plataforma_display()} · {self.punto_venta.nombre}"
+
+    def clean(self):
+        if self.forma_pago_id and self.forma_pago.empresa_id != self.punto_venta.empresa_id:
+            raise ValidationError({"forma_pago": "La forma de pago debe ser de la misma empresa."})
 
 
 class Mesa(models.Model):
@@ -394,6 +434,9 @@ class Venta(models.Model):
     recargo_valor = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     domicilio_por = models.CharField(max_length=3, choices=Domicilio.choices, blank=True,
                                      help_text="Vacío = el del punto de venta.")
+    integracion = models.ForeignKey(IntegracionDomicilios, on_delete=models.PROTECT, null=True, blank=True,
+                                    related_name="ventas", help_text="Plataforma de domicilios de donde llegó la orden.")
+    orden_externa = models.CharField("N.º de orden en la plataforma", max_length=80, blank=True)
     # Totales guardados al cerrar
     base = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     inc = models.DecimalField(max_digits=14, decimal_places=2, default=0)
@@ -412,8 +455,11 @@ class Venta(models.Model):
 
     class Meta:
         ordering = ["-creada"]
-        constraints = [models.UniqueConstraint(fields=["mesa_ref"], condition=models.Q(estado="ABI"),
-                                               name="una_cuenta_abierta_por_mesa")]
+        constraints = [
+            models.UniqueConstraint(fields=["mesa_ref"], condition=models.Q(estado="ABI"), name="una_cuenta_abierta_por_mesa"),
+            models.UniqueConstraint(fields=["integracion", "orden_externa"], condition=~models.Q(orden_externa=""),
+                                    name="orden_de_plataforma_una_sola_vez"),
+        ]
 
     def __str__(self):
         return self.numero or f"Pre-cuenta {self.pk}"
