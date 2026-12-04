@@ -104,3 +104,17 @@ function mensajeDeError(cuerpo, estado) {
   const campos = Object.values(cuerpo).flat().filter((v) => typeof v === "string");
   return campos.length ? campos.join(" ") : `No se pudo completar (error ${estado}).`;
 }
+
+/** Descarga un archivo protegido (con la sesión y la empresa activa) y lo guarda con el nombre dado. */
+export async function descargar(ruta, nombre) {
+  const r = await fetch(`${API}${ruta}`, {
+    headers: { Authorization: `Bearer ${tokens?.access}`, ...(empresaActiva ? { "X-Empresa": empresaActiva } : {}) },
+  });
+  if (!r.ok) throw new Error(`No se pudo descargar (error ${r.status}).`);
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nombre;
+  a.click();
+  URL.revokeObjectURL(url);
+}

@@ -8,6 +8,7 @@ import Productos from "./Productos";
 import SincronizarDIAN from "./SincronizarDIAN";
 import Productividad from "./Productividad";
 import Caja from "./Caja";
+import FacturacionElectronica from "./FacturacionElectronica";
 import Contabilidad from "./Contabilidad";
 import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Seguridad";
 import Produccion from "./Produccion";
@@ -185,6 +186,8 @@ export default function App() {
     { id: "productos", nombre: "Productos", modulo: "COST" },
     { id: "produccion", nombre: "Producción", modulo: "COST" },
     { id: "caja", nombre: "Caja", modulo: "POS" },
+    ...(["Administrador", "Contador", "Auxiliar"].includes(empresa?.rol) && (modulos.includes("FACT") || modulos.includes("POS"))
+      ? [{ id: "fe", nombre: "Facturación electrónica" }] : []),
     ...(["Administrador", "Contador"].includes(empresa?.rol)
       ? [{ id: "auditoria-caja", nombre: "Auditoría de caja", modulo: "POS" }] : []),
     ...(!yo.cliente ? [{ id: "nomina", nombre: "Nómina", modulo: "NOM" }] : []),
@@ -238,6 +241,8 @@ export default function App() {
           <AuditoriaCaja key={empresa.id} empresa={empresa} />
         ) : vistaActual === "nomina" ? (
           <Nomina key={empresa.id} empresa={empresa} />
+        ) : vistaActual === "fe" ? (
+          <FacturacionElectronica key={empresa.id} empresa={empresa} />
         ) : vistaActual === "contabilidad" ? (
           <Contabilidad key={empresa.id} empresa={empresa} />
         ) : vistaActual === "productos" ? (
