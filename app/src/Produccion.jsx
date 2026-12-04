@@ -43,7 +43,7 @@ export default function Produccion({ empresa }) {
       {vista === "ensamble" && <Ensamble empresa={empresa} setMensaje={setMensaje}
         alCrear={(o) => (listo(`Ensamble ${o.numero}: ${num(o.cantidad_real)} ${o.unidad} de ${o.producto}.`), setVista("ordenes"))} />}
       {vista === "recetas" && <Recetas key={recarga} empresa={empresa} setMensaje={setMensaje} listo={listo} />}
-      {vista === "existencias" && <Existencias key={recarga} />}
+      {vista === "existencias" && <Existencias key={recarga} empresa={empresa} setMensaje={setMensaje} listo={listo} />}
     </section>
   );
 }
@@ -376,7 +376,50 @@ function Ensamble({ empresa, setMensaje, alCrear }) {
   );
 }
 
-function Existencias() {
+/** Carga de saldos iniciales desde el informe de World Office: vista previa y confirmación. */
+function SaldosWO({ setMensaje, listo }) {
+  const [archivo, setArchivo] = useState(null);
+  const [vista, setVista] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  async function enviar(registrar) {
+    setOcupado(true);
+    try {
+      const fd = new FormData();
+      fd.append("archivo", archivo);
+      if (registrar) fd.append("registrar", "1");
+      const r = await api("/api/inventario/importar-saldos-wo/", { method: "POST", body: fd });
+      setVista(r);
+      if (registrar && r.registrados) listo(`Saldos iniciales cargados: ${r.registrados} productos por ${pesos(r.valor_total)}.`);
+    } catch (e) {
+      setMensaje({ error: e.message });
+    } finally {
+      setOcupado(false);
+    }
+  }
+  return (
+    <details className="tarjeta saldos-wo">
+      <summary>Cargar saldos iniciales desde World Office</summary>
+      <p className="ayuda">En World Office: Inventarios → «Saldo de productos y valoración de inventarios» a la fecha de corte, exportado a Excel.
+        Cada producto entra al kárdex con su cantidad y costo; los que no existen se crean en el catálogo con su grupo.</p>
+      <input type="file" accept=".xlsx" onChange={(e) => (setArchivo(e.target.files[0]), setVista(null))} />
+      <button disabled={!archivo || ocupado} onClick={() => enviar(false)}>Vista previa</button>
+      {vista && (
+        <div className="vista-wo">
+          <p><b>{vista.empresa}</b> · {vista.fecha} · {vista.filas} productos ({vista.productos_reconocidos} ya en el catálogo, {vista.productos_nuevos.length} nuevos)</p>
+          <p>Valor total: <b>{pesos(vista.valor_total)}</b> · {Object.entries(vista.por_clase).map(([k, v]) => `${k}: ${pesos(v)}`).join(" · ")}</p>
+          {vista.errores.map((x, i) => <p key={i} className="error">{x}</p>)}
+          {vista.omitidos.length > 0 && <details><summary>{vista.omitidos.length} omitidos</summary><ul>{vista.omitidos.map((x, i) => <li key={i}>{x}</li>)}</ul></details>}
+          {vista.registrados > 0 ? <p className="aviso-ok">Registrados {vista.registrados} productos en el kárdex.</p> : vista.errores.length === 0 && (
+            <button disabled={ocupado} onClick={() => confirm("¿Cargar estos saldos al kárdex? Solo se hace una vez por empresa.") && enviar(true)}>
+              {ocupado ? "Cargando…" : "Cargar saldos"}</button>
+          )}
+        </div>
+      )}
+    </details>
+  );
+}
+
+function Existencias({ empresa, setMensaje, listo }) {
   const [filas, setFilas] = useState(null);
   const [clase, setClase] = useState("");
   const [buscar, setBuscar] = useState("");
@@ -389,6 +432,7 @@ function Existencias() {
   const total = visibles.reduce((s, f) => s + Number(f.valor), 0);
   return (
     <div className="existencias">
+      {["Administrador", "Contador"].includes(empresa.rol) && <SaldosWO setMensaje={setMensaje} listo={listo} />}
       <div className="fila">
         <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar producto o código" />
         <select value={clase} onChange={(e) => setClase(e.target.value)}>

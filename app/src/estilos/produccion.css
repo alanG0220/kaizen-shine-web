@@ -36,3 +36,7 @@ button.cerrar-detalle { background: transparent; color: var(--suave); border: 0;
 .recetas-costos .num.alto { color: var(--rojo, #b91c1c); font-weight: 600; }
 .recetas-costos .resultado-importacion { margin: 10px 0; font-size: 13px; }
 .recetas-costos .resultado-importacion li { margin: 2px 0; }
+
+.saldos-wo { margin-bottom: 12px; }
+.saldos-wo summary { cursor: pointer; font-weight: 600; }
+.saldos-wo .vista-wo { margin-top: 10px; font-size: 13px; }

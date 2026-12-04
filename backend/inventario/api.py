@@ -96,6 +96,25 @@ def importar_recetas(request):
     return Response(asdict(importar(archivo, e)))
 
 
+@api_view(["POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
+@parser_classes([MultiPartParser])
+def importar_saldos_wo(request):
+    """Saldos iniciales de inventario desde el informe de World Office. Sin «registrar» es solo la vista previa."""
+    from dataclasses import asdict
+
+    from .saldos_wo import importar
+
+    e = empresa_activa(request)
+    if rol_en(request, e) not in ("ADM", "CON"):
+        return Response({"error": "Solo el contador o un administrador carga los saldos iniciales"}, status=403)
+    archivo = request.FILES.get("archivo")
+    if archivo is None or not archivo.name.lower().endswith((".xlsx", ".xlsm")):
+        return Response({"error": "Adjunte el Excel «Saldo de productos y valoración de inventarios» de World Office"}, status=400)
+    r = importar(archivo, e, registrar=str(request.data.get("registrar", "")) in ("1", "true", "si"))
+    return Response(asdict(r))
+
+
 @api_view(["GET"])
 @permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
 def recetas(request):

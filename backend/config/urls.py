@@ -72,6 +72,7 @@ urlpatterns = [
     path("api/inventario/importar-materias-primas/", inventario_api.importar_materias_primas),
     path("api/inventario/recetas/", inventario_api.recetas),
     path("api/inventario/importar-recetas/", inventario_api.importar_recetas),
+    path("api/inventario/importar-saldos-wo/", inventario_api.importar_saldos_wo),
     path("api/inventario/recetas/<int:pk>/costeo/", inventario_api.costeo_receta),
     path("api/inventario/produccion/", inventario_api.ordenes_produccion),
     path("api/inventario/produccion/<int:pk>/<str:paso>/", inventario_api.ejecutar_orden),
