@@ -153,6 +153,13 @@ def leer(contenido):
     representante = " ".join(x for x in (casillas.get("104", ""), casillas.get("105", ""), casillas.get("106", ""),
                                          casillas.get("107", "")) if x)
     codigos = sorted(responsabilidades)
+    fecha = _fecha(casillas.get("61", ""))
+    if not fecha:  # copias sin casilla 61: se usa la fecha en que se generó el PDF
+        for linea in lineas:
+            m = re.search(r"Fecha generación documento PDF:\s*(\d{2})-(\d{2})-(\d{4})", linea)
+            if m:
+                fecha = f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
+                break
     return {
         "nit": nit,
         "dv": dv[:1],
@@ -171,7 +178,7 @@ def leer(contenido):
         "otras_actividades": [otras[i:i + 4] for i in range(0, len(otras) - 3, 4)],
         "responsabilidades": [{"codigo": c, "nombre": RESPONSABILIDADES.get(c, responsabilidades[c])} for c in codigos],
         "representante_legal": {"nombre": representante, "documento": _digitos(casillas.get("101", ""))},
-        "fecha_formulario": _fecha(casillas.get("61", "")),
+        "fecha_formulario": fecha,
         # Lo que se deduce para la parametrización (el usuario lo confirma en el formulario).
         "agente_retencion": "07" in codigos,
         "agente_retencion_iva": "09" in codigos,
