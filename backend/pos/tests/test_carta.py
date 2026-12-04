@@ -56,6 +56,18 @@ class CargaCartaTest(TestCase):
         self.assertEqual(ItemCarta.objects.filter(empresa=self.e).count(), 4)
         self.assertEqual(CategoriaCarta.objects.filter(empresa=self.e).count(), 4)
 
+    def test_columna_receta_cuando_el_nombre_de_la_carta_es_distinto(self):
+        enc = ("Categoría", "Nombre", "Precio", "Código", "Impoconsumo %", "IVA %", "Tipo", "Receta")
+        r = self.c.post("/api/pos/config/carta/importar/", {"archivo": excel(
+            [("Entradas", "Ceviche especial del chef", 35000, None, 0, None, "plato", "CEVICHE DE LA CASA")], enc)},
+            format="multipart").data
+        self.assertEqual((r["creados"], r["recetas_borrador"]), (["Ceviche especial del chef"], []))
+        self.assertEqual(ItemCarta.objects.get(empresa=self.e).receta, self.ceviche)
+        r = self.c.post("/api/pos/config/carta/importar/", {"archivo": excel(
+            [("Entradas", "Otro plato", 1000, None, 0, None, "plato", "NO EXISTE")], enc)}, format="multipart").data
+        self.assertIn("no existe la receta", r["errores"][0])
+        self.assertEqual(Receta.objects.filter(empresa=self.e).count(), 1)
+
     def test_error_no_guarda_nada(self):
         r = self.c.post("/api/pos/config/carta/importar/", {"archivo": excel([("A", "Bueno", 1000), ("A", "Malo", "gratis")])},
                         format="multipart").data

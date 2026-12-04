@@ -3,9 +3,12 @@ Carga de la carta del POS sin digitarla: desde un Excel o desde las recetas ya i
 
 Excel (primera hoja, una fila por producto; los encabezados se reconocen sin importar mayúsculas ni tildes):
     Categoría | Nombre | Precio | Código (opcional) | Impoconsumo % (opcional) | IVA % (opcional) | Tipo (opcional)
+    | Receta (opcional)
 Tipo: «plato» (por defecto) o «producto» (reventa: vinos, bebidas, productos de vitrina).
+Receta: nombre de la receta en Kaizen cuando el nombre en la carta es distinto (p. ej. «Tablita para picar x 2»
+en la carta y «TABLITA X 2» en el libro de recetas).
 
-Cada fila se cruza con una receta (por nombre) o con un producto de la empresa (por código de WO o nombre).
+Cada fila se cruza con una receta (por la columna Receta o por nombre) o con un producto de la empresa (por código de WO o nombre).
 Si no existe, un plato queda como receta en borrador para completar después y un producto se crea en el
 catálogo como mercancía para la venta. Reimportar actualiza precio y categoría sin duplicar.
 """
@@ -29,6 +32,7 @@ COLUMNAS = {
     "inc": ("IMPOCONSUMO", "IMPOCONSUMO %", "INC", "INC %", "ICO", "ICO %"),
     "iva": ("IVA", "IVA %"),
     "tipo": ("TIPO",),
+    "receta": ("RECETA", "RECETA KAIZEN", "NOMBRE RECETA"),
 }
 
 
@@ -59,10 +63,10 @@ def plantilla():
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Carta"
-    ws.append(["Categoría", "Nombre", "Precio", "Código", "Impoconsumo %", "IVA %", "Tipo"])
-    ws.append(["Entradas", "Ceviche de la casa", 32000, "", 8, 0, "plato"])
-    ws.append(["Vinos", "Vino tinto de la casa botella", 95000, "VT01", 0, 19, "producto"])
-    for col, ancho in zip("ABCDEFG", (18, 40, 12, 12, 14, 8, 10)):
+    ws.append(["Categoría", "Nombre", "Precio", "Código", "Impoconsumo %", "IVA %", "Tipo", "Receta"])
+    ws.append(["Entradas", "Ceviche de la casa", 32000, "", 8, 0, "plato", "CEVICHE"])
+    ws.append(["Vinos", "Vino tinto de la casa botella", 95000, "VT01", 0, 19, "producto", ""])
+    for col, ancho in zip("ABCDEFGH", (18, 40, 12, 12, 14, 8, 10, 30)):
         ws.column_dimensions[col].width = ancho
     b = io.BytesIO()
     wb.save(b)
@@ -133,7 +137,13 @@ def importar_excel(archivo, empresa, inc_por_defecto=Decimal("8")):
             inc = inc_por_defecto
         codigo = str(val("codigo") or "").strip()[:30]
         es_producto = normalizar(val("tipo")).startswith(("PRODUCTO", "REVENTA", "MERCANCIA"))
-        receta = None if es_producto else recetas.get(normalizar(nombre))
+        receta = None
+        if not es_producto:
+            pedida = " ".join(str(val("receta") or "").split())
+            receta = recetas.get(normalizar(pedida or nombre))
+            if pedida and receta is None:
+                r.errores.append(f"Fila {n} ({nombre}): no existe la receta «{pedida}».")
+                continue
         producto = None
         if receta is None:
             producto = productos.get(normalizar(codigo)) if codigo else None
