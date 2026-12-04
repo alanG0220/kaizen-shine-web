@@ -36,7 +36,9 @@ def _doc_json(d):
     return {"id": d.id, "tipo": d.get_tipo_display(), "numero": f"{d.prefijo}{d.numero}", "fecha": d.fecha,
             "adquirente": f"{d.adquirente_documento} {d.adquirente_nombre}", "total": d.total, "cufe": d.cufe,
             "estado": d.estado, "estado_nombre": d.get_estado_display(), "ambiente": d.get_ambiente_display(),
-            "set_pruebas": d.set_pruebas, "respuesta": d.respuesta, "errores": d.errores.splitlines()}
+            "set_pruebas": d.set_pruebas, "respuesta": d.respuesta, "errores": d.errores.splitlines(),
+            "codigo_tipo": d.tipo, "referencia": d.referencia and f"{d.referencia.prefijo}{d.referencia.numero}",
+            "concepto": d.concepto}
 
 
 def _resumen(e, c):
@@ -132,7 +134,8 @@ def set_pruebas(request):
     e, c = _config(request, ("ADM", "CON"))
     try:
         cantidad = max(1, min(int(request.data.get("cantidad", 8)), 30))
-        docs = E.set_de_pruebas(e, cantidad)
+        notas = max(0, min(int(request.data.get("notas", 0)), cantidad))
+        docs = E.set_de_pruebas(e, cantidad, notas)
     except E.ErrorEmision as err:
         return Response({"error": str(err)}, status=400)
     c.estado = ConfiguracionEmisor.Estado.SET_PRUEBAS
@@ -170,6 +173,47 @@ def reenviar(request, pk):
     except E.ErrorEmision as err:
         return Response({"error": str(err)}, status=400)
     return Response(_doc_json(d))
+
+
+def _lineas(datos):
+    from decimal import Decimal, InvalidOperation
+
+    from .motor import ubl as U
+
+    lineas = []
+    try:
+        for i, l in enumerate(datos or [], 1):
+            lineas.append(U.Linea(str(l.get("descripcion") or f"Línea {i}")[:300], Decimal(str(l.get("cantidad", 1))),
+                                  Decimal(str(l["precio"])), codigo=str(l.get("codigo", ""))[:50],
+                                  iva=Decimal(str(l.get("iva", 0))), inc=Decimal(str(l.get("inc", 0)))))
+    except (KeyError, InvalidOperation, TypeError, AttributeError):
+        raise E.ErrorEmision("Cada línea necesita al menos el precio unitario sin impuestos (y cantidad, IVA o INC si aplica).")
+    if any(l.cantidad <= 0 or l.precio < 0 for l in lineas):
+        raise E.ErrorEmision("Las cantidades deben ser mayores que cero y los precios no pueden ser negativos.")
+    return lineas
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def nota(request, pk):
+    """Nota crédito o débito sobre una factura: {clase: NC|ND, concepto, descripcion, lineas: [...]}."""
+    _config(request, ("ADM", "CON"))
+    d = _doc(request, pk)
+    try:
+        n = E.emitir_nota(d, str(request.data.get("clase", "")).upper(), str(request.data.get("concepto", "")),
+                          _lineas(request.data.get("lineas")), str(request.data.get("descripcion", ""))[:500],
+                          origen=f"fe.manual:{request.user.id}")
+    except E.ErrorEmision as err:
+        return Response({"error": str(err)}, status=400)
+    return Response(_doc_json(n), status=201)
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def conceptos(request):
+    from .motor import ubl as U
+
+    return Response({"NC": U.CONCEPTOS_NC, "ND": U.CONCEPTOS_ND})
 
 
 @api_view(["GET"])

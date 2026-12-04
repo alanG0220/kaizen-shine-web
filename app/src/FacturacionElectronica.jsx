@@ -10,6 +10,7 @@ export default function FacturacionElectronica({ empresa }) {
   const [r, setR] = useState(null);
   const [mensaje, setMensaje] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+  const [notaDe, setNotaDe] = useState(null); // factura sobre la que se hace una nota
   const cargar = () => api("/api/fe/").then(setR).catch((e) => setMensaje({ error: e.message }));
   useEffect(() => { cargar(); }, []);
   if (!r) return <p className="vacio">{mensaje?.error || "Cargando…"}</p>;
@@ -71,13 +72,15 @@ export default function FacturacionElectronica({ empresa }) {
             <tbody>
               {r.documentos.map((d) => (
                 <tr key={d.id}>
-                  <td><b>{d.numero}</b><br /><small className="sub">{d.set_pruebas ? "Set de pruebas" : d.tipo}</small></td>
+                  <td><b>{d.numero}</b><br /><small className="sub">{d.set_pruebas ? "Set de pruebas · " : ""}{d.tipo}{d.referencia ? ` de ${d.referencia}` : ""}</small></td>
                   <td>{fecha(d.fecha)}</td><td>{d.adquirente}</td><td>{pesos(d.total)}</td>
                   <td><span className={`estado-pill e-${d.estado}`}>{d.estado_nombre}</span>
                     {(d.respuesta || d.errores.length > 0) && <details><summary>Respuesta DIAN</summary><p>{d.respuesta}</p><ul>{d.errores.map((x, i) => <li key={i}>{x}</li>)}</ul></details>}</td>
                   <td className="acciones-doc">
                     <button className="enlace" disabled={ocupado} onClick={() => accion(() => api(`/api/fe/documentos/${d.id}/consultar/`, { method: "POST" }), "Estado actualizado.")}>Consultar</button>
                     {["ERR", "REC"].includes(d.estado) && <button className="enlace" disabled={ocupado} onClick={() => accion(() => api(`/api/fe/documentos/${d.id}/reenviar/`, { method: "POST" }), "Reenviado.")}>Reenviar</button>}
+                    {puede && d.codigo_tipo === "01" && (d.estado === "ACE" || (d.set_pruebas && d.estado === "ENV")) &&
+                      <button className="enlace" disabled={ocupado} onClick={() => setNotaDe(d)}>Nota</button>}
                     <a className="enlace" href="#" onClick={(e) => (e.preventDefault(), descargar(`/api/fe/documentos/${d.id}/xml/`, `${d.numero}.xml`).catch((x) => setMensaje({ error: x.message })))}>XML</a>
                   </td>
                 </tr>
@@ -86,6 +89,10 @@ export default function FacturacionElectronica({ empresa }) {
           </table>
         )}
       </div>
+
+      {notaDe && <NotaFactura factura={notaDe} cerrar={() => setNotaDe(null)}
+        guardar={(cuerpo) => accion(() => api(`/api/fe/documentos/${notaDe.id}/nota/`, { method: "POST", body: JSON.stringify(cuerpo) }),
+          (x) => (setNotaDe(null), `Se emitió la ${x.tipo.toLowerCase()} ${x.numero} (${x.estado_nombre.toLowerCase()}).`))} ocupado={ocupado} />}
 
       {empresa.rol === "Administrador" && (
         <div className="tarjeta ambiente">
@@ -129,17 +136,74 @@ function Credenciales({ r, ocupado, accion }) {
   );
 }
 
+const CONCEPTOS = {
+  NC: { 1: "Devolución parcial de bienes o servicio no aceptado", 2: "Anulación de la factura", 3: "Rebaja o descuento",
+    4: "Ajuste de precio", 5: "Descuento por pronto pago", 6: "Descuento por volumen de ventas" },
+  ND: { 1: "Intereses", 2: "Gastos por cobrar", 3: "Cambio del valor", 4: "Otros" },
+};
+
+/** Nota crédito o débito sobre una factura aceptada. La anulación total copia las líneas de la factura. */
+function NotaFactura({ factura, cerrar, guardar, ocupado }) {
+  const [f, setF] = useState({ clase: "NC", concepto: "2", descripcion: "" });
+  const [lineas, setLineas] = useState([{ descripcion: "", cantidad: 1, precio: "", iva: 19 }]);
+  const anulacion = f.clase === "NC" && f.concepto === "2";
+  const cambiar = (i, k, v) => setLineas(lineas.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+  const total = lineas.reduce((t, l) => t + Number(l.cantidad || 0) * Number(l.precio || 0) * (1 + Number(l.iva || 0) / 100), 0);
+  return (
+    <div className="modal" onClick={cerrar}>
+      <form className="tarjeta nota-fe" onClick={(e) => e.stopPropagation()} onSubmit={(e) => (e.preventDefault(),
+        guardar({ ...f, lineas: anulacion ? [] : lineas.map((l) => ({ ...l, cantidad: Number(l.cantidad), iva: Number(l.iva || 0) })) }))}>
+        <h3>Nota sobre la factura {factura.numero}</h3>
+        <p className="sub">{factura.adquirente} · total {pesos(factura.total)}</p>
+        <div className="campos">
+          <label>Tipo<select value={f.clase} onChange={(e) => setF({ ...f, clase: e.target.value, concepto: e.target.value === "NC" ? "2" : "1" })}>
+            <option value="NC">Nota crédito (disminuye)</option><option value="ND">Nota débito (aumenta)</option></select></label>
+          <label>Concepto DIAN<select value={f.concepto} onChange={(e) => setF({ ...f, concepto: e.target.value })}>
+            {Object.entries(CONCEPTOS[f.clase]).map(([k, v]) => <option key={k} value={k}>{k}. {v}</option>)}</select></label>
+          <label className="ancho">Descripción (opcional)<input maxLength={500} value={f.descripcion} onChange={(e) => setF({ ...f, descripcion: e.target.value })} /></label>
+        </div>
+        {anulacion ? <p className="ayuda">Se anula la factura completa: la nota repite todas sus líneas y sus impuestos.</p> : (
+          <>
+            <table className="tabla-fe">
+              <thead><tr><th>Descripción</th><th>Cantidad</th><th>Precio sin impuestos</th><th>IVA %</th><th /></tr></thead>
+              <tbody>
+                {lineas.map((l, i) => (
+                  <tr key={i}>
+                    <td><input required value={l.descripcion} onChange={(e) => cambiar(i, "descripcion", e.target.value)} /></td>
+                    <td><input type="number" min="0.01" step="0.01" required value={l.cantidad} onChange={(e) => cambiar(i, "cantidad", e.target.value)} /></td>
+                    <td><input type="number" min="0" step="0.01" required value={l.precio} onChange={(e) => cambiar(i, "precio", e.target.value)} /></td>
+                    <td><select value={l.iva} onChange={(e) => cambiar(i, "iva", e.target.value)}><option value={19}>19</option><option value={5}>5</option><option value={0}>0</option></select></td>
+                    <td>{lineas.length > 1 && <button type="button" className="enlace" onClick={() => setLineas(lineas.filter((_, j) => j !== i))}>Quitar</button>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <button type="button" className="enlace" onClick={() => setLineas([...lineas, { descripcion: "", cantidad: 1, precio: "", iva: 19 }])}>+ Línea</button>
+            <p className="sub">Total de la nota: <b>{pesos(total)}</b></p>
+          </>
+        )}
+        <div className="acciones">
+          <button type="button" className="secundario" onClick={cerrar}>Cancelar</button>
+          <button disabled={ocupado}>{ocupado ? "Enviando…" : "Emitir y enviar a la DIAN"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function SetPruebas({ r, ocupado, accion }) {
   const [cantidad, setCantidad] = useState(8);
+  const [notas, setNotas] = useState(0);
   const enviados = r.documentos.filter((d) => d.set_pruebas);
   return (
     <div className="set-pruebas">
       <p className="ayuda">Envía facturas de prueba (consumidor final, rango SETP de la DIAN) al TestSetId de la empresa. Indique la cantidad que pide el portal.
         Luego use «Consultar» en cada documento; cuando el portal de la DIAN muestre el set como aceptado, la empresa queda habilitada.</p>
       <label>Facturas a enviar <input type="number" min="1" max="30" value={cantidad} onChange={(e) => setCantidad(e.target.value)} /></label>
+      <label>Notas crédito y débito (una de cada por factura) <input type="number" min="0" max={cantidad} value={notas} onChange={(e) => setNotas(e.target.value)} /></label>
       <button disabled={ocupado || r.faltantes.length > 0 || !r.test_set_id}
-        onClick={() => accion(() => api("/api/fe/set-pruebas/", { method: "POST", body: JSON.stringify({ cantidad: Number(cantidad) }) }),
-          (x) => `Se enviaron ${x.enviados} facturas al set de pruebas.${x.errores?.length ? ` ${x.errores.length} con error de conexión: use «Reenviar».` : ""}`)}>
+        onClick={() => accion(() => api("/api/fe/set-pruebas/", { method: "POST", body: JSON.stringify({ cantidad: Number(cantidad), notas: Number(notas) }) }),
+          (x) => `Se enviaron ${x.enviados} documentos al set de pruebas.${x.errores?.length ? ` ${x.errores.length} con error de conexión: use «Reenviar».` : ""}`)}>
         {ocupado ? "Enviando…" : "Enviar set de pruebas"}
       </button>
       {enviados.length > 0 && <span className="sub">{enviados.filter((d) => d.estado === "ACE").length} de {enviados.length} aceptadas.</span>}

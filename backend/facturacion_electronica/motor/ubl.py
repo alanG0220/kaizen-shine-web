@@ -12,7 +12,7 @@ from lxml import etree
 from . import codigos as C
 
 NS = {
-    None: "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2",
+    None: "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2",  # la raíz cambia en notas (CreditNote-2, DebitNote-2)
     "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
     "cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
     "ds": "http://www.w3.org/2000/09/xmldsig#",
@@ -108,9 +108,47 @@ class Factura:
         return {"base": base, "iva": iva, "inc": inc, "total": base + iva + inc, "impuestos": impuestos}
 
 
+# Notas crédito (91) y débito (92) que corrigen una factura electrónica: conceptos de la DIAN (tabla 13.2.4/13.2.5)
+CONCEPTOS_NC = {"1": "Devolución parcial de los bienes o no aceptación parcial del servicio", "2": "Anulación de factura electrónica",
+                "3": "Rebaja o descuento parcial o total", "4": "Ajuste de precio",
+                "5": "Descuento comercial por pronto pago", "6": "Descuento comercial por volumen de ventas"}
+CONCEPTOS_ND = {"1": "Intereses", "2": "Gastos por cobrar", "3": "Cambio del valor", "4": "Otros"}
+
+# Lo que cambia entre factura, nota crédito y nota débito
+CLASES = {
+    "FV": {"raiz": "Invoice", "perfil": "DIAN 2.1: Factura Electrónica de Venta", "linea": "InvoiceLine",
+           "cantidad": "InvoicedQuantity", "total": "LegalMonetaryTotal", "esquema": "CUFE-SHA384"},
+    "NC": {"raiz": "CreditNote", "perfil": "DIAN 2.1: Nota Crédito de Factura Electrónica de Venta", "linea": "CreditNoteLine",
+           "cantidad": "CreditedQuantity", "total": "LegalMonetaryTotal", "esquema": "CUDE-SHA384", "personalizacion": "20"},
+    "ND": {"raiz": "DebitNote", "perfil": "DIAN 2.1: Nota Débito de Factura Electrónica de Venta", "linea": "DebitNoteLine",
+           "cantidad": "DebitedQuantity", "total": "RequestedMonetaryTotal", "esquema": "CUDE-SHA384", "personalizacion": "30"},
+}
+
+
+@dataclass
+class Referencia:
+    """Factura que corrige la nota."""
+    numero: str  # con prefijo
+    cufe: str
+    fecha: str  # AAAA-MM-DD
+
+
+@dataclass
+class Nota(Factura):
+    clase: str = "NC"  # NC o ND
+    referencia: Referencia = None
+    concepto: str = "2"
+    descripcion: str = ""
+    prefijo_nota: str = ""
+
+    @property
+    def id(self):
+        return f"{self.prefijo_nota}{self.numero}"
+
+
 def _e(padre, etiqueta, texto=None, **attrs):
     pref, nombre = etiqueta.split(":") if ":" in etiqueta else (None, etiqueta)
-    el = etree.SubElement(padre, f"{{{NS[pref]}}}{nombre}")
+    el = etree.SubElement(padre, f"{{{padre.nsmap[None] if pref is None else NS[pref]}}}{nombre}")
     for k, v in attrs.items():
         el.set(k, v)
     if texto is not None:
@@ -187,26 +225,47 @@ def _impuestos(padre, impuestos):
             _e(esquema, "cbc:Name", TRIBUTOS[codigo])
 
 
+def _raiz(clase):
+    nsmap = {**NS, None: f"urn:oasis:names:specification:ubl:schema:xsd:{CLASES[clase]['raiz']}-2"}
+    return etree.Element(f"{{{nsmap[None]}}}{CLASES[clase]['raiz']}", nsmap=nsmap)
+
+
 def factura(f: Factura, software_id, pin, ambiente, nit_software=None):
-    """Devuelve (árbol XML sin firmar, cufe). La firma va en el segundo UBLExtension (placeholder)."""
+    """Factura de venta: devuelve (árbol XML sin firmar, cufe). La firma va en el segundo UBLExtension."""
+    return _documento(f, "FV", software_id, pin, ambiente, nit_software)
+
+
+def nota(n: Nota, software_id, pin, ambiente, nit_software=None):
+    """Nota crédito o débito sobre una factura: devuelve (árbol XML sin firmar, cude)."""
+    if n.clase not in ("NC", "ND") or n.referencia is None:
+        raise ValueError("La nota debe ser NC o ND y referenciar una factura.")
+    conceptos = CONCEPTOS_NC if n.clase == "NC" else CONCEPTOS_ND
+    if n.concepto not in conceptos:
+        raise ValueError(f"Concepto {n.concepto} no válido para {n.clase}.")
+    return _documento(n, n.clase, software_id, pin, ambiente, nit_software)
+
+
+def _documento(f, clase, software_id, pin, ambiente, nit_software=None):
+    c = CLASES[clase]
     t = f.totales()
     e, a = f.emisor, f.adquirente
-    codigo = C.cufe(f.id, f.fecha, f.hora, t["base"], t["iva"], t["inc"], 0, t["total"], e.documento, a.documento,
-                    f.resolucion.clave_tecnica, ambiente)
-    raiz = etree.Element(f"{{{NS[None]}}}Invoice", nsmap=NS)
+    datos = (f.id, f.fecha, f.hora, t["base"], t["iva"], t["inc"], 0, t["total"], e.documento, a.documento)
+    codigo = C.cufe(*datos, f.resolucion.clave_tecnica, ambiente) if clase == "FV" else C.cude(*datos, pin, ambiente)
+    raiz = _raiz(clase)
 
     ext = _e(raiz, "ext:UBLExtensions")
     dian = _e(_e(_e(ext, "ext:UBLExtension"), "ext:ExtensionContent"), "sts:DianExtensions")
-    control = _e(dian, "sts:InvoiceControl")
-    _e(control, "sts:InvoiceAuthorization", f.resolucion.numero)
-    periodo = _e(control, "sts:AuthorizationPeriod")
-    _e(periodo, "cbc:StartDate", f.resolucion.vigencia_desde)
-    _e(periodo, "cbc:EndDate", f.resolucion.vigencia_hasta)
-    rango = _e(control, "sts:AuthorizedInvoices")
-    if f.resolucion.prefijo:
-        _e(rango, "sts:Prefix", f.resolucion.prefijo)
-    _e(rango, "sts:From", f.resolucion.desde)
-    _e(rango, "sts:To", f.resolucion.hasta)
+    if clase == "FV":  # solo la factura lleva la resolución de numeración
+        control = _e(dian, "sts:InvoiceControl")
+        _e(control, "sts:InvoiceAuthorization", f.resolucion.numero)
+        periodo = _e(control, "sts:AuthorizationPeriod")
+        _e(periodo, "cbc:StartDate", f.resolucion.vigencia_desde)
+        _e(periodo, "cbc:EndDate", f.resolucion.vigencia_hasta)
+        rango = _e(control, "sts:AuthorizedInvoices")
+        if f.resolucion.prefijo:
+            _e(rango, "sts:Prefix", f.resolucion.prefijo)
+        _e(rango, "sts:From", f.resolucion.desde)
+        _e(rango, "sts:To", f.resolucion.hasta)
     _e(_e(dian, "sts:InvoiceSource"), "cbc:IdentificationCode", "CO", listAgencyID="6",
        listAgencyName="United Nations Economic Commission for Europe",
        listSchemeURI="urn:oasis:names:specification:ubl:codelist:gc:CountryIdentificationCode-2.1")
@@ -221,22 +280,35 @@ def factura(f: Factura, software_id, pin, ambiente, nit_software=None):
     _e(firma, "ds:Signature", Id="placeholder")
 
     _e(raiz, "cbc:UBLVersionID", "UBL 2.1")
-    _e(raiz, "cbc:CustomizationID", f.tipo_operacion)
-    _e(raiz, "cbc:ProfileID", "DIAN 2.1: Factura Electrónica de Venta")
+    _e(raiz, "cbc:CustomizationID", f.tipo_operacion if clase == "FV" else c["personalizacion"])
+    _e(raiz, "cbc:ProfileID", c["perfil"])
     _e(raiz, "cbc:ProfileExecutionID", ambiente)
     _e(raiz, "cbc:ID", f.id)
-    _e(raiz, "cbc:UUID", codigo, schemeID=ambiente, schemeName="CUFE-SHA384")
+    _e(raiz, "cbc:UUID", codigo, schemeID=ambiente, schemeName=c["esquema"])
     _e(raiz, "cbc:IssueDate", f.fecha)
     _e(raiz, "cbc:IssueTime", f.hora)
-    if f.vence:
-        _e(raiz, "cbc:DueDate", f.vence)
-    _e(raiz, "cbc:InvoiceTypeCode", f.tipo_factura)
+    if clase == "FV":
+        if f.vence:
+            _e(raiz, "cbc:DueDate", f.vence)
+        _e(raiz, "cbc:InvoiceTypeCode", f.tipo_factura)
+    elif clase == "NC":
+        _e(raiz, "cbc:CreditNoteTypeCode", "91")
     if f.nota:
         _e(raiz, "cbc:Note", f.nota)
     _e(raiz, "cbc:DocumentCurrencyCode", "COP", listAgencyID="6",
        listAgencyName="United Nations Economic Commission for Europe", listID="ISO 4217 Alpha")
     _e(raiz, "cbc:LineCountNumeric", len(f.lineas))
-    _parte(raiz, "cac:AccountingSupplierParty", e, prefijo=f.resolucion.prefijo)
+    if clase != "FV":
+        conceptos = CONCEPTOS_NC if clase == "NC" else CONCEPTOS_ND
+        disc = _e(raiz, "cac:DiscrepancyResponse")
+        _e(disc, "cbc:ReferenceID", f.referencia.numero)
+        _e(disc, "cbc:ResponseCode", f.concepto)
+        _e(disc, "cbc:Description", f.descripcion or conceptos[f.concepto])
+        ref = _e(_e(raiz, "cac:BillingReference"), "cac:InvoiceDocumentReference")
+        _e(ref, "cbc:ID", f.referencia.numero)
+        _e(ref, "cbc:UUID", f.referencia.cufe, schemeName="CUFE-SHA384")
+        _e(ref, "cbc:IssueDate", f.referencia.fecha)
+    _parte(raiz, "cac:AccountingSupplierParty", e, prefijo=f.resolucion.prefijo if clase == "FV" else None)
     _parte(raiz, "cac:AccountingCustomerParty", a)
     pago = _e(raiz, "cac:PaymentMeans")
     _e(pago, "cbc:ID", f.forma_pago)
@@ -244,16 +316,16 @@ def factura(f: Factura, software_id, pin, ambiente, nit_software=None):
     if f.forma_pago == "2" and f.vence:
         _e(pago, "cbc:PaymentDueDate", f.vence)
     _impuestos(raiz, t["impuestos"])
-    lmt = _e(raiz, "cac:LegalMonetaryTotal")
+    lmt = _e(raiz, f"cac:{c['total']}")
     _monto(lmt, "cbc:LineExtensionAmount", t["base"])
     _monto(lmt, "cbc:TaxExclusiveAmount", t["base"])
     _monto(lmt, "cbc:TaxInclusiveAmount", t["total"])
     _monto(lmt, "cbc:PayableAmount", t["total"])
 
     for i, l in enumerate(f.lineas, 1):
-        il = _e(raiz, "cac:InvoiceLine")
+        il = _e(raiz, f"cac:{c['linea']}")
         _e(il, "cbc:ID", i)
-        _e(il, "cbc:InvoicedQuantity", C.dos(l.cantidad), unitCode=l.unidad)
+        _e(il, f"cbc:{c['cantidad']}", C.dos(l.cantidad), unitCode=l.unidad)
         _monto(il, "cbc:LineExtensionAmount", l.base)
         imp = {}
         for codigo_imp, pct in (("01", l.iva), ("04", l.inc)):
@@ -267,6 +339,49 @@ def factura(f: Factura, software_id, pin, ambiente, nit_software=None):
         _monto(precio, "cbc:PriceAmount", l.precio)
         _e(precio, "cbc:BaseQuantity", C.dos(l.cantidad), unitCode=l.unidad)
     return raiz, codigo
+
+
+# --------------------------------------------------------------------------- lectura de una factura emitida
+def _txt(nodo, ruta):
+    x = nodo.find(ruta, NS_LECTURA)
+    return x.text if x is not None and x.text else ""
+
+
+NS_LECTURA = {"cac": NS["cac"], "cbc": NS["cbc"]}
+
+
+def leer_adquirente(xml_bytes):
+    """Parte del adquirente tal como quedó en el XML de la factura (para que la nota lo repita igual)."""
+    raiz = etree.fromstring(xml_bytes)
+    cliente = raiz.find("cac:AccountingCustomerParty", NS_LECTURA)
+    party = cliente.find("cac:Party", NS_LECTURA)
+    tax = party.find("cac:PartyTaxScheme", NS_LECTURA)
+    cid = tax.find("cbc:CompanyID", NS_LECTURA)
+    dirx = tax.find("cac:RegistrationAddress", NS_LECTURA)
+    return Parte(documento=cid.text, tipo_documento=cid.get("schemeName", "13"), dv=cid.get("schemeID", ""),
+                 nombre=_txt(tax, "cbc:RegistrationName"), persona=_txt(cliente, "cbc:AdditionalAccountID") or "2",
+                 responsabilidades=_txt(tax, "cbc:TaxLevelCode") or "R-99-PN", tributo=_txt(tax, "cac:TaxScheme/cbc:ID") or "ZZ",
+                 municipio=_txt(dirx, "cbc:ID") or "11001", ciudad=_txt(dirx, "cbc:CityName") or "Bogotá, D.C.",
+                 departamento=_txt(dirx, "cbc:CountrySubentity") or "Bogotá",
+                 cod_departamento=_txt(dirx, "cbc:CountrySubentityCode") or "11",
+                 direccion=_txt(dirx, "cac:AddressLine/cbc:Line"), correo=_txt(party, "cac:Contact/cbc:ElectronicMail"),
+                 telefono=_txt(party, "cac:Contact/cbc:Telephone"))
+
+
+def leer_lineas(xml_bytes):
+    """Líneas de la factura (para anularla completa con una nota crédito)."""
+    raiz = etree.fromstring(xml_bytes)
+    lineas = []
+    for il in raiz.findall("cac:InvoiceLine", NS_LECTURA):
+        cantidad = il.find("cbc:InvoicedQuantity", NS_LECTURA)
+        pct = {sub.findtext("cac:TaxCategory/cac:TaxScheme/cbc:ID", namespaces=NS_LECTURA):
+               Decimal(sub.findtext("cac:TaxCategory/cbc:Percent", namespaces=NS_LECTURA) or "0")
+               for sub in il.findall("cac:TaxTotal/cac:TaxSubtotal", NS_LECTURA)}
+        lineas.append(Linea(descripcion=_txt(il, "cac:Item/cbc:Description"), cantidad=Decimal(cantidad.text),
+                            precio=Decimal(_txt(il, "cac:Price/cbc:PriceAmount")), unidad=cantidad.get("unitCode", "94"),
+                            codigo=_txt(il, "cac:Item/cac:StandardItemIdentification/cbc:ID"),
+                            iva=pct.get("01", Decimal("0")), inc=pct.get("04", Decimal("0"))))
+    return lineas
 
 
 def nombre_archivo(prefijo, nit, anio, consecutivo):

@@ -235,6 +235,9 @@ class DocumentoElectronico(models.Model):
     errores = models.TextField(blank=True)
     application_response = models.TextField(blank=True)
     origen = models.CharField(max_length=60, blank=True, help_text="pos.venta:15, ventas.factura:3…")
+    referencia = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="notas",
+                                   help_text="Factura que corrige una nota crédito o débito.")
+    concepto = models.CharField("Concepto de corrección (DIAN)", max_length=1, blank=True)
     creado = models.DateTimeField(auto_now_add=True)
     actualizado = models.DateTimeField(auto_now=True)
 
