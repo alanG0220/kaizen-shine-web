@@ -28,7 +28,7 @@
 .tabla-fe details { font-size: 12px; margin-top: 4px; }
 .acciones-doc { display: flex; gap: 10px; white-space: nowrap; }
 .fe .ayuda { font-size: 12.5px; color: var(--suave); margin: 0; }
-.fe button.enlace, .fe a.enlace { background: none; border: 0; color: #246cb4; padding: 0; font-size: 13px; }
+.fe button.enlace, .fe a.enlace { background: none; border: 0; color: #2c6e91; padding: 0; font-size: 13px; }
 
 /* Nota crédito / débito */
 .nota-fe { max-width: 760px; width: 100%; }

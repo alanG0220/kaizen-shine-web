@@ -15,7 +15,7 @@
 .formulario-config .campo input:not([type=checkbox]), .formulario-config .campo select { width: 100%; min-width: 0; }
 .formulario-config .campo-bool { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 8px; }
 .formulario-config .acciones { display: flex; gap: 8px; justify-content: flex-end; }
-button.enlace { background: none; border: 0; color: #246cb4; padding: 0; justify-self: start; }
+button.enlace { background: none; border: 0; color: #2c6e91; padding: 0; justify-self: start; }
 .tabla-config { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--tarjeta); }
 .tabla-config th, .tabla-config td { padding: 6px 8px; border-bottom: 1px solid var(--borde); text-align: left; white-space: nowrap; }
 .tabla-config tr.inactiva td { color: var(--suave); text-decoration: line-through; }

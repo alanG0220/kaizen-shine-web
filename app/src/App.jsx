@@ -134,19 +134,48 @@ function Carga({ empresa, alTerminar }) {
   );
 }
 
-function Modulos({ empresa, catalogo }) {
+/** Pantallas de cada módulo. La facturación electrónica también se usa desde el POS. */
+const PANTALLAS_MODULO = {
+  CONT: ["documentos", "contabilidad"],
+  FACT: ["fe"],
+  POS: ["caja", "auditoria-caja", "fe"],
+  NOM: ["nomina"],
+  COST: ["productos", "produccion"],
+};
+
+/** Módulos de la empresa: cada módulo contratado es un botón que lleva a sus pantallas. */
+function Modulos({ empresa, catalogo, pestanas, ir }) {
   const activos = empresa.modulos || [];
+  const disponibles = (codigo) => (PANTALLAS_MODULO[codigo] || [])
+    .filter((id) => !(codigo === "POS" && id === "fe" && activos.includes("FACT")))
+    .map((id) => pestanas.find((p) => p.id === id)).filter(Boolean);
   return (
     <section>
       <h2>Módulos de {empresa.razon_social}</h2>
-      <p className="ayuda">Kaizen se contrata por módulos. Para activar uno nuevo, comunícate con tu asesor de Kaizen.</p>
+      <p className="ayuda">Toca un módulo para entrar. Kaizen se contrata por módulos: para activar uno nuevo, comunícate con tu asesor de Kaizen.</p>
       <div className="modulos">
-        {catalogo.map((m) => (
-          <div key={m.codigo} className={activos.includes(m.codigo) ? "modulo activo" : "modulo"}>
-            <b>{m.nombre}</b>
-            <span>{activos.includes(m.codigo) ? "Contratado" : "Disponible para contratar"}</span>
-          </div>
-        ))}
+        {catalogo.map((m) => {
+          const contratado = activos.includes(m.codigo);
+          const destinos = contratado ? disponibles(m.codigo) : [];
+          return contratado && destinos.length ? (
+            <div key={m.codigo} className="modulo activo">
+              <button type="button" className="modulo-entrar" onClick={() => ir(destinos[0].id)}>
+                <b>{m.nombre}</b>
+                <span>Contratado · Entrar →</span>
+              </button>
+              {destinos.length > 1 && (
+                <div className="modulo-pantallas">
+                  {destinos.map((d) => <button key={d.id} type="button" className="enlace" onClick={() => ir(d.id)}>{d.nombre}</button>)}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div key={m.codigo} className={contratado ? "modulo activo" : "modulo"}>
+              <b>{m.nombre}</b>
+              <span>{contratado ? "Contratado (sin pantallas para tu rol)" : "Disponible para contratar"}</span>
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -230,7 +259,7 @@ export default function App() {
         ) : !empresa ? (
           <p className="centro">No tienes empresas asignadas. Pide acceso al administrador.</p>
         ) : vistaActual === "modulos" ? (
-          <Modulos empresa={empresa} catalogo={yo.catalogo_modulos} />
+          <Modulos empresa={empresa} catalogo={yo.catalogo_modulos} pestanas={pestanas} ir={setVista} />
         ) : vistaActual === "productividad" ? (
           <Productividad key={empresa.id} empresa={empresa} />
         ) : vistaActual === "produccion" ? (

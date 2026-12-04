@@ -76,8 +76,14 @@ header .logo { height: 40px; width: auto; }
 .modulos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 12px; }
 .modulo { border: 1px solid #dde3ea; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 6px; opacity: .65; }
 .modulo span { font-size: 13px; color: var(--suave); }
-.modulo.activo { opacity: 1; border-color: #246cb4; background: #f3f8fd; }
-.modulo.activo span { color: #246cb4; font-weight: 600; }
+.modulo.activo { opacity: 1; border-color: #2c6e91; background: #f4f7fa; }
+.modulo.activo span { color: #2c6e91; font-weight: 600; }
+.modulo-entrar { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+.modulo-entrar b { font-size: 16px; color: var(--texto); }
+.modulo.activo:has(.modulo-entrar):hover { border-color: #1b4965; box-shadow: 0 2px 10px rgb(27 73 101 / .15); }
+.modulo-entrar:focus-visible { outline: 2px solid #2c6e91; outline-offset: 4px; border-radius: 4px; }
+.modulo-pantallas { display: flex; flex-wrap: wrap; gap: 4px 12px; border-top: 1px solid #dce4ec; padding-top: 8px; }
+.modulo-pantallas .enlace { font-size: 13px; color: #1b4965; }
 
 /* Bandeja de revisión */
 .acciones { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
