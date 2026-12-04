@@ -4,7 +4,7 @@ from import_export.widgets import ForeignKeyWidget
 from import_export.admin import ImportExportMixin
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import ModuloEmpresa, Acceso, Bodega, CuentaPUC, Empresa, FormaPago, Impuesto, Organizacion, PerfilUsuario, Sede, TipoComprobante
+from .models import ModuloEmpresa, Acceso, Bodega, CuentaPUC, CuentaPUCBase, Empresa, FormaPago, Impuesto, Organizacion, PerfilUsuario, Sede, TipoComprobante
 
 
 class SedeInline(admin.TabularInline):
@@ -154,3 +154,17 @@ class OrganizacionAdmin(SimpleHistoryAdmin):
 class PerfilAdmin(SimpleHistoryAdmin):
     list_display = ("usuario", "organizacion", "tipo", "empresa_cliente", "admin_organizacion")
     list_filter = ("organizacion", "tipo", "admin_organizacion")
+
+
+@admin.register(CuentaPUCBase)
+class CuentaPUCBaseAdmin(admin.ModelAdmin):
+    """Catálogo común (Decreto 2650): se actualiza con empresas/datos/puc_comercial_2650.csv y una migración."""
+    list_display = ("codigo", "nombre", "activa_por_defecto")
+    search_fields = ("codigo", "nombre")
+    list_filter = ("activa_por_defecto",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

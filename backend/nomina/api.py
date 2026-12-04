@@ -70,7 +70,7 @@ def _resumen(request, e):
         "cuentas": [{"concepto": c.value, "nombre": c.label,
                      "cuenta": next(({"id": x.cuenta_id, "texto": str(x.cuenta)} for x in e.cuentas_nomina.select_related("cuenta")
                                      if x.concepto == c.value), None)} for c in Concepto],
-        "catalogo_cuentas": [{"id": c.id, "texto": str(c)} for c in CuentaPUC.objects.filter(empresa=e, movimiento=True)
+        "catalogo_cuentas": [{"id": c.id, "texto": str(c)} for c in CuentaPUC.objects.filter(empresa=e, movimiento=True, activa=True)
                              .filter(codigo__regex=r"^(5|7|2)")],
         "sedes": [{"id": s.id, "nombre": str(s)} for s in Sede.objects.filter(empresa=e)],
         "opciones": {"tipo_documento": _opciones(Empleado.TipoDocumento.choices), "contrato": _opciones(Empleado.Contrato.choices),

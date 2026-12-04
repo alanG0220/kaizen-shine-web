@@ -37,7 +37,7 @@ export default function Contabilidad({ empresa }) {
       )}
       <div className="vistas">
         {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
-          ["cxc", "Cartera"], ["cxp", "Proveedores"],
+          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["plan", "Plan de cuentas"],
           ...(r.puede_aprobar ? [["cierre", "Cierre de meses"], ["arranque", "Arranque"]] : [])]
           .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null))}>{n}</button>)}
       </div>
@@ -48,6 +48,7 @@ export default function Contabilidad({ empresa }) {
       {vista === "balance" && <Balance setMensaje={setMensaje} irAuxiliar={(c) => (setVista("auxiliar"), setAux(c))} />}
       {vista === "auxiliar" && <Auxiliar setMensaje={setMensaje} />}
       {(vista === "cxc" || vista === "cxp") && <Cartera key={vista} tipo={vista.toUpperCase()} setMensaje={setMensaje} />}
+      {vista === "plan" && <PlanCuentas puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "cierre" && <Cierre resumen={r} setMensaje={setMensaje} recargar={recargar} />}
       {vista === "arranque" && <Arranque resumen={r} setMensaje={setMensaje} recargar={recargar} />}
     </section>
@@ -425,6 +426,87 @@ function Cartera({ tipo, setMensaje }) {
         </table>
       )}
       <p className="ayuda">Para abonar o pagar una factura, registre el recibo o egreso con el mismo <b>documento cruce</b> y el tercero en la línea de la cuenta de {tipo === "CXC" ? "clientes (13)" : "proveedores (22/23)"}.</p>
+    </div>
+  );
+}
+
+const CLASES_PUC = [["", "Todas las clases"], ["1", "1 Activo"], ["2", "2 Pasivo"], ["3", "3 Patrimonio"], ["4", "4 Ingresos"],
+  ["5", "5 Gastos"], ["6", "6 Costos de ventas"], ["7", "7 Costos de producción"], ["8", "8 Orden deudoras"], ["9", "9 Orden acreedoras"]];
+
+/** PUC comercial común (hasta subcuenta) + auxiliares de la empresa; activar o desactivar cuentas. */
+function PlanCuentas({ puede, setMensaje }) {
+  const [f, setF] = useState({ q: "", clase: "1", estado: "" });
+  const [d, setD] = useState(null);
+  const [nueva, setNueva] = useState(null); // {padre, nombre, sufijo}
+  const [ocupado, setOcupado] = useState(false);
+  const cargar = () => api(`/api/contabilidad/plan/?${new URLSearchParams(f)}`).then(setD).catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => { cargar(); }, [f.clase, f.estado]); // eslint-disable-line react-hooks/exhaustive-deps
+  const accion = async (fn, ok) => {
+    setOcupado(true);
+    try {
+      const r = await fn();
+      setMensaje({ ok: typeof ok === "function" ? ok(r) : ok });
+      await cargar();
+    } catch (e) {
+      setMensaje({ error: e.message });
+    } finally {
+      setOcupado(false);
+    }
+  };
+  if (!d) return <p className="vacio">Cargando el plan de cuentas…</p>;
+  const puedeAuxiliar = (c) => c.activa && !c.hijas && (c.codigo.length === 6 || c.codigo.length === 4);
+  return (
+    <div className="tarjeta plan-cuentas">
+      {!d.tiene_puc && (
+        <div className="alerta">
+          <p>Esta empresa no tiene completo el <b>PUC comercial</b> (Decreto 2650 de 1993). Al aplicarlo se crean las cuentas que faltan hasta subcuenta y
+            los niveles 1 a 6 quedan con el nombre común a todas las empresas. Las auxiliares propias se conservan.</p>
+          {puede && <button disabled={ocupado} onClick={() => accion(() => json("/api/contabilidad/plan/aplicar/", "POST", {}),
+            (r) => `PUC aplicado: ${r.creadas} cuentas nuevas, ${r.renombradas} nombres unificados.${r.no_estandar.length ? ` Cuentas propias fuera del decreto: ${r.no_estandar.join(", ")}.` : ""}`)}>
+            Aplicar PUC comercial</button>}
+        </div>
+      )}
+      <form className="filtros" onSubmit={(e) => (e.preventDefault(), cargar())}>
+        <input placeholder="Código o nombre" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
+        <select value={f.clase} onChange={(e) => setF({ ...f, clase: e.target.value })}>{CLASES_PUC.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
+        <select value={f.estado} onChange={(e) => setF({ ...f, estado: e.target.value })}>
+          <option value="">Activas e inactivas</option><option value="activas">Solo activas</option><option value="inactivas">Solo inactivas</option></select>
+        <button>Buscar</button>
+        <span className="sub">{d.total} cuentas en la empresa</span>
+      </form>
+      <p className="ayuda">Clases, grupos, cuentas y subcuentas (hasta 6 dígitos) son el PUC común: no se renombran. Cada empresa activa lo que usa y crea
+        sus <b>auxiliares de 8 dígitos</b> debajo de una subcuenta; desde ese momento el movimiento va en las auxiliares.</p>
+      <table className="tabla-contable plan">
+        <thead><tr><th>Código</th><th>Nombre</th><th>Nivel</th><th>Movimiento</th>{puede && <th>Activa</th>}{puede && <th />}</tr></thead>
+        <tbody>
+          {d.cuentas.map((c) => [
+            <tr key={c.id} className={`nivel-${c.codigo.length} ${c.activa ? "" : "inactiva"}`}>
+              <td className="codigo">{c.codigo}</td>
+              <td style={{ paddingLeft: `${Math.min(c.codigo.length, 8) * 6}px` }}>{c.nombre}
+                {!c.estandar && c.codigo.length <= 6 && <small className="sub"> · fuera del PUC</small>}</td>
+              <td>{c.nivel}</td>
+              <td>{c.movimiento ? "Sí" : ""}</td>
+              {puede && <td><input type="checkbox" checked={c.activa} disabled={ocupado}
+                onChange={(e) => accion(() => json("/api/contabilidad/plan/activar/", "POST", { codigo: c.codigo, activa: e.target.checked }),
+                  (r) => `${e.target.checked ? "Activadas" : "Desactivadas"} ${r.cambiadas} cuentas.`)} /></td>}
+              {puede && <td>{puedeAuxiliar(c) && <button className="enlace" onClick={() => setNueva({ padre: c.codigo, nombre: "", sufijo: "" })}>+ Auxiliar</button>}</td>}
+            </tr>,
+            nueva?.padre === c.codigo && (
+              <tr key={`${c.id}-n`} className="nueva-auxiliar"><td colSpan={puede ? 6 : 4}>
+                <form onSubmit={(e) => (e.preventDefault(), accion(() => json("/api/contabilidad/plan/auxiliar/", "POST", nueva),
+                  (r) => (setNueva(null), `Auxiliar ${r.codigo} ${r.nombre} creada.`)))}>
+                  <span>{c.codigo}</span>
+                  <input className="sufijo" maxLength={2} placeholder="01" value={nueva.sufijo} onChange={(e) => setNueva({ ...nueva, sufijo: e.target.value.replace(/\D/g, "") })} />
+                  <input required autoFocus placeholder="Nombre de la auxiliar (ej. Bancolombia ahorros 123)" value={nueva.nombre} onChange={(e) => setNueva({ ...nueva, nombre: e.target.value })} />
+                  <button disabled={ocupado}>Crear</button> <button type="button" className="secundario" onClick={() => setNueva(null)}>Cancelar</button>
+                  <small className="sub">Deje el código vacío para tomar el siguiente libre.</small>
+                </form>
+              </td></tr>
+            ),
+          ])}
+        </tbody>
+      </table>
+      {d.truncado && <p className="sub">Se muestran las primeras 3.000 cuentas: filtre por clase o busque por código.</p>}
     </div>
   );
 }

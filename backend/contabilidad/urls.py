@@ -17,4 +17,8 @@ urlpatterns = [
     path("api/contabilidad/importar/saldos/", api.importar_saldos),
     path("api/contabilidad/migrar-wo/", api.migrar_wo),
     path("api/contabilidad/cartera/", api.cartera),
+    path("api/contabilidad/plan/", api.plan),
+    path("api/contabilidad/plan/aplicar/", api.plan_aplicar),
+    path("api/contabilidad/plan/auxiliar/", api.plan_auxiliar),
+    path("api/contabilidad/plan/activar/", api.plan_activar),
 ]

@@ -55,6 +55,8 @@ def _validar(empresa, fecha, lineas):
             raise ErrorContable(f"La cuenta {l.cuenta.codigo} no es de esta empresa.")
         if not l.cuenta.movimiento:
             raise ErrorContable(f"La cuenta {l.cuenta.codigo} no acepta movimiento (es de un nivel superior).")
+        if not l.cuenta.activa:
+            raise ErrorContable(f"La cuenta {l.cuenta.codigo} está inactiva en el plan de cuentas de la empresa.")
         if l.debito < 0 or l.credito < 0 or (l.debito and l.credito) or not (l.debito or l.credito):
             raise ErrorContable(f"La línea {i} debe tener valor en débito o en crédito, no en ambos.")
         if l.centro_costo is not None and l.centro_costo.empresa_id != empresa.id:

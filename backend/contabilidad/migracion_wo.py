@@ -269,6 +269,10 @@ def migrar(empresa, archivo_terceros, contenido_balance, fecha, *, registrar=Fal
             elif c.movimiento != mov:
                 c.movimiento = mov
                 c.save(update_fields=["movimiento"])
+        from empresas.puc import ajustar_movimiento
+
+        ajustar_movimiento(empresa)  # si la empresa ya tenía el PUC base, sus subcuentas ceden el movimiento a las auxiliares
+        cuentas = {c.codigo: c for c in CuentaPUC.objects.filter(empresa=empresa)}
         nits = {t.nit: t for t in Tercero.objects.filter(nit__in={l[1] for l in lineas_saldo if l[1]})}
         lineas = [Linea(cuenta=cuentas[cod], debito=d, credito=c, tercero=nits.get(nit),
                         descripcion=f"Saldo WO{(' · ' + nombre) if nombre else ''}"[:200],

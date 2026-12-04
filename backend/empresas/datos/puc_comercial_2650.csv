@@ -1,0 +1,2500 @@
+codigo,nombre,activa
+1,Activo,1
+11,Disponible,1
+1105,Caja,1
+110505,Caja general,1
+110510,Cajas menores,1
+110515,Moneda extranjera,1
+1110,Bancos,1
+111005,Moneda nacional,1
+111010,Moneda extranjera,1
+1115,Remesas en transito,1
+111505,Moneda nacional,1
+111510,Moneda extranjera,1
+1120,Cuentas de ahorro,1
+112005,Bancos,1
+112010,Corporaciones de ahorro y vivienda,1
+112015,Organismos cooperativos financieros,1
+1125,Fondos,1
+112505,Rotatorios moneda nacional,1
+112510,Rotatorios moneda extranjera,1
+112515,Especiales moneda nacional,1
+112520,Especiales moneda extranjera,1
+112525,De amortización moneda nacional,1
+112530,De amortización moneda extranjera,1
+12,Inversiones,1
+1205,Acciones,1
+120505,"Agricultura, ganadería, caza y silvicultura",1
+120510,Pesca,1
+120515,Explotación de minas y canteras,1
+120520,Industria manufacturera,1
+120525,"Suministro de electricidad, gas y agua",1
+120530,Construcción,1
+120535,Comercio al por mayor y al por menor,1
+120540,Hoteles y restaurantes,1
+120545,"Transporte, almacenamiento y comunicaciones",1
+120550,Actividad financiera,1
+120555,"Actividades inmobiliarias, empresariales y de alquiler",1
+120560,Enseñanza,1
+120565,Servicios sociales y de salud,1
+120570,"Otras actividades de servicios comunitarios, sociales",1
+120599,Ajustes por inflación,0
+1210,Cuotas o partes de interés social,1
+121005,"Agricultura, ganadería, caza y silvicultura",1
+121010,Pesca,1
+121015,Explotación de minas y canteras,1
+121020,Industria manufacturera,1
+121025,"Suministro de electricidad, gas y agua",1
+121030,Construcción,1
+121035,Comercio al por mayor y al por menor,1
+121040,Hoteles y restaurantes,1
+121045,"Transporte, almacenamiento y comunicaciones",1
+121050,Actividad financiera,1
+121055,"Actividades inmobiliarias, empresariales y de alquiler",1
+121060,Enseñanza,1
+121065,Servicios sociales y de salud,1
+121070,"Otras actividades de servicios comunitarios, sociales y personales",1
+121099,Ajustes por inflación,0
+1215,Bonos,1
+121505,Bonos públicos moneda nacional,1
+121510,Bonos públicos moneda extranjera,1
+121515,Bonos ordinarios,1
+121520,Bonos convertibles en acciones,1
+121595,Otros,1
+1220,Cédulas,1
+122005,Cédulas de capitalización,1
+122010,Cédulas hipotecarias,1
+122015,Cédulas de inversión,1
+122095,Otras,1
+1225,Certificados,1
+122505,Certificados de depósito a término(CDT),1
+122510,Certificados de depósito de ahorro,1
+122515,Certificados de ahorro de valor constante (C.A.V.C.),1
+122520,Certificados de cambio,1
+122525,Certificados cafeteros valorizables,1
+122530,Certificados eléctricos valorizables (C.E.V.),1
+122535,Certificados de reembolso tributario (C.E.R.T.),1
+122540,Certificados de desarrollo turístico,1
+122545,Certificados de inversión forestal (C.I.F.),1
+122595,Otros,1
+1230,Papeles comerciales,1
+123005,Empresas comerciales,1
+123010,Empresas industriales,1
+123015,Empresas de servicios,1
+1235,Títulos,1
+123505,Títulos de desarrollo agropecuario,1
+123510,Títulos canjeables por certificados de cambio,1
+123515,Títulos de tesorería (T.E.S.),1
+123520,Títulos de participación,1
+123525,Títulos de crédito de fomento,1
+123530,Títulos financieros agroindustriales (T.F.A.),1
+123535,Títulos de ahorro cafetero (T.A.C.),1
+123540,Títulos de ahorro nacional (T.A.N.),1
+123545,Títulos energéticos de rentabilidad creciente (T.E.R.),1
+123550,Títulos de ahorro educativo (T.A.E.),1
+123555,TÍtulos financieros industriales y comerciales,1
+123560,Tesoros,1
+123565,Títulos de devolución de impuestos nacionales (TIDIS),1
+123570,Títulos inmobiliarios,1
+123595,Otros,1
+1240,Aceptaciones bancarias o financieras,1
+124005,Bancos comerciales,1
+124010,Compañías de financiamiento comercial,1
+124015,Corporaciones financieras,1
+124095,Otras,1
+1245,Derechos fiduciarios,1
+124505,Fideicomisos de inversión moneda nacional,1
+124510,Fideicomisos de inversión moneda extranjera,1
+1250,Derechos de recompra de inversiones negociadas,1
+125005,Acciones,1
+125010,Cuotas o partes de interés social,1
+125015,Bonos,1
+125020,Cédulas,1
+125025,Certificados,1
+125030,Papeles comerciales,1
+125035,Títulos,1
+125040,Aceptaciones bancarias o financieras,1
+125095,Otros,1
+125099,Ajustes por inflación,0
+1255,Obligatorias,1
+125505,Bonos de financiamiento especial,1
+125510,Bonos de financiamiento presupuestal,1
+125515,Bonos para desarrollo social y seguridad interna (B.D.S.I.),1
+125595,Otras,1
+1260,Cuentas en participación,1
+126099,Ajustes por inflación,0
+1295,Otras inversiones,1
+129505,Aportes en cooperativas,1
+129510,Derechos en clubes sociales,1
+129515,Acciones o derechos en clubes deportivos,1
+129520,Bonos en colegios,1
+129595,Diversas,1
+129599,Ajustes por inflación,0
+1299,Provisiones,1
+129905,Acciones,1
+129910,Cuotas o partes de interés social,1
+129915,Bonos,1
+129920,Cédulas,1
+129925,Certificados,1
+129930,Papeles comerciales,1
+129935,Títulos,1
+129940,Aceptaciones bancarias o financieras,1
+129945,Derechos fiduciarios,1
+129950,Derechos de recompra de inversiones negociadas,1
+129955,Obligatorias,1
+129960,Cuentas en participación,1
+129995,Otras inversiones,1
+13,Deudores,1
+1305,Clientes,1
+130505,Nacionales,1
+130507,Clientes POS,1
+130510,Del exterior,1
+130515,Deudores del sistema,1
+1310,Cuentas corrientes comerciales,1
+131005,Casa matriz,1
+131010,Compañías vinculadas,1
+131015,Accionistas o socios,1
+131020,Particulares,1
+131095,Otras,1
+1315,Cuentas por cobrar a casa matriz,1
+131505,Ventas,1
+131510,Pagos a nombre de casa matriz,1
+131515,Valores recibidos por casa matriz,1
+131520,Préstamos,1
+1320,Cuentas por cobrar a vinculados económicos,1
+132005,Filiales,1
+132010,Subsidiarias,1
+132015,Sucursales,1
+1323,Cuentas por cobrar a directores,1
+1325,Cuentas por cobrar a socios y accionistas,1
+132505,A socios,1
+132510,A accionistas,1
+1328,Aportes por cobrar,1
+1330,Anticipos y avances,1
+133005,A proveedores,1
+133010,A contratistas,1
+133015,A trabajadores,1
+133020,A agentes,1
+133025,A concesionarios,1
+133030,De adjudicaciones,1
+133095,Otros,1
+1332,Cuentas de operación conjunta,1
+1335,Depósitos,1
+133505,Para importaciones,1
+133510,Para servicios,1
+133515,Para contratos,1
+133520,Para responsabilidades,1
+133525,Para juicios ejecutivos,1
+133530,"Para adquisición de acciones, cuotas o derechos",1
+133535,En garantía,1
+133595,Otros,1
+1340,Promesas de compra venta,1
+134005,De bienes raíces,1
+134010,De maquinaria y equipo,1
+134015,De flota y equipo de transporte,1
+134020,De flota y equipo aéreo,1
+134025,De flota y equipo férreo,1
+134030,De flota y equipo fluvial y/o marítimo,1
+134035,De semovientes,1
+134095,De otros bienes,1
+1345,Ingresos por cobrar,1
+134505,Dividendos y/o participaciones,1
+134510,Intereses,1
+134515,Comisiones,1
+134520,Honorarios,1
+134525,Servicios,1
+134530,Arrendamientos,1
+134535,CERT por cobrar,1
+134595,Otros,1
+1350,Retención sobre contratos,1
+135005,De construcción,1
+135010,De prestación de servicios,1
+135095,Otros,1
+1355,Anticipo de impuestos y contribuciones o saldos a favor,1
+135505,Anticipo de impuestos de renta y complementarios,1
+135510,Anticipo de impuestos de industria y comercio,1
+135515,Retención en la fuente,1
+135517,Impuesto a las ventas retenido,1
+135518,Impuesto de industria y comercio retenido,1
+135520,Sobrantes en liquidación privada de impuestos,1
+135525,Contribuciones,1
+135530,Impuestos descontables,1
+135595,Otros,1
+1360,Reclamaciones,1
+136005,A compañías aseguradoras,1
+136010,A transportadores,1
+136015,Por tiquetes aéreos,1
+136095,Otras,1
+1365,Cuentas por cobrar a trabajadores,1
+136505,Vivienda,1
+136510,Vehículos,1
+136515,Educación,1
+136520,"Médicos, odontológicos y similares",1
+136525,Calamidad doméstica,1
+136530,Responsabilidades,1
+136595,Otros,1
+1370,Préstamos a particulares,1
+137005,Cón garantía real,1
+137010,Cón garantía personal,1
+1380,Deudores varios,1
+138005,Depositarios,1
+138010,Comisionistas de bolsas,1
+138015,Fondo de inversión,1
+138020,Cuentas por cobrar de terceros,1
+138025,Pagos por cuenta de terceros,1
+138030,Fondos de inversión social,1
+138095,Otros,1
+1385,Derechos de recompra de cartera negociada,1
+1390,Deudas de difícil cobro,1
+1399,Provisiones,1
+139905,Clientes,1
+139910,Cuentas corrientes comerciales,1
+139915,Cuentas por cobrar a casa matriz,1
+139920,Cuentas por cobrar a vinculados económicos,1
+139925,Cuentas por cobrar a socios y accionistas,1
+139930,Anticipos y avances,1
+139932,Cuentas de operación conjunta,1
+139935,Depósitos,1
+139940,Promesas de compraventa,1
+139945,Ingresos por cobrar,1
+139950,Retención sobre contratos,1
+139955,Reclamaciones,1
+139960,Cuentas por cobrar a trabajadores,1
+139965,Préstamos a particulares,1
+139975,Deudores varios,1
+139980,Derechos de recompra de cartera negociada,1
+14,Inventarios,1
+1405,Materias primas,1
+140599,Ajustes por inflación,0
+1410,Productos en proceso,1
+141099,Ajustes por inflación,0
+1415,Obras de construcción en curso,1
+141599,Ajustes por inflación,0
+1417,Obras de urbanismo,1
+141799,Ajustes por inflación,0
+1420,Contratos en ejecución,1
+142099,Ajustes por inflación,0
+1425,Cultivos en desarrollo,1
+142599,Ajustes por inflación,0
+1428,Plantaciones agrícolas,1
+1430,Productos terminados,1
+143005,Productos manufacturados,1
+143010,Productos extraídos y/o procesados,1
+143015,Productos agrícolas y forestales,1
+143020,Subproductos,1
+143025,Productos de pesca,1
+143099,Ajustes por inflación,0
+1435,Mercancías no fabricadas por la empresa,1
+143599,Ajustes por inflación,0
+1440,Bienes raíces para la venta,1
+144099,Ajustes por inflación,0
+1445,Semovientes,1
+144505,Especies mayores,1
+144510,Especies menores,1
+144599,Ajustes por inflación,0
+1450,Terrenos,1
+145005,Por urbanizar,1
+145010,Urbanizados por construir,1
+145099,Ajustes por inflación,0
+1455,"Materiales, repuestos y accesorios",1
+145505,Combustibles y lubricantes,1
+145510,Abonos y fertilizantes,1
+145515,Semillas terminadas,1
+145520,Fungicidas y herbicidas,1
+145525,Materiales y repuestos,1
+145530,Loza y cristalería,1
+145535,Herramientas,1
+145540,Medicinas,1
+145545,Elementos hospitalarios,1
+145550,Instrumental quirúrgico,1
+145555,Dotación y suministro a trabajadores,1
+145560,Elementos de ropería y lencería,1
+145595,Otros,1
+145599,Ajustes por inflación,0
+1460,Envases y empaques,1
+146099,Ajustes por inflación,0
+1465,Inventarios en tránsito,1
+146501,Variación de Existencias,1
+146599,Ajustes por inflación,0
+1499,Provisiones,1
+149905,Para obsolescencia,1
+149910,Para diferencia de inventario físico,1
+149915,Para pérdidas de inventarios,1
+149920,Lifo,1
+15,"Propiedades, planta y equipo",1
+1504,Terrenos,1
+150405,Urbanos,1
+150410,Rurales,1
+150499,Ajustes por inflación,0
+1506,Materiales proyectos petroleros,1
+150605,Tuberías y equipo,1
+150610,Costos de importación materiales,1
+150615,Proyectos de construcción,1
+150699,Ajustes por inflación,0
+1508,Construcciones en curso,1
+150805,Construcciones y edificaciones,1
+150810,Acueductos plantas y redes,1
+150815,Vías de comunicación,1
+150820,Pozos artesianos,1
+150825,Proyectos de exploración,1
+150830,Proyectos de desarrollo,1
+150899,Ajustes por inflación,0
+1512,Maquinaria y equipos en montaje,1
+151205,Maquinaria y equipo,1
+151210,Equipo de oficina,1
+151215,Equipo de computación y comunicación,1
+151220,Equipo médico-científico,1
+151225,Equipo de hoteles y restaurantes,1
+151230,Flota y equipo de transporte,1
+151235,Flota y equipo fluvial y/o marítimo,1
+151240,Flota y equipo aéreo,1
+151245,Flota y equipo férreo,1
+151250,Plantas y redes,1
+151299,Ajustes por inflación,0
+1516,Construcciones y edificaciones,1
+151605,Edificios,1
+151610,Oficinas,1
+151615,Almacenes,1
+151620,Fábricas y plantas industriales,1
+151625,Salas de exhibición y ventas,1
+151630,Cafetería y casinos,1
+151635,Silos,1
+151640,Invernaderos,1
+151645,Casetas y campamentos,1
+151650,Instalaciones agropecuarias,1
+151655,Viviendas para empleados y obreros,1
+151660,Terminal de buses y taxis,1
+151663,Terminal marítimo,1
+151665,Terminal férreo,1
+151670,"Parqueaderos, garajes y depósitos",1
+151675,Hangares,1
+151680,Bodegas,1
+151695,Otros,1
+151699,Ajustes por inflación,0
+1520,Maquinaria y equipo,1
+152099,Ajustes por inflación,0
+1524,Equipo de oficina,1
+152405,Muebles y enseres,1
+152410,Equipos,1
+152495,Otros,1
+152499,Ajustes por inflación,0
+1528,Equipo de computación y comunicación,1
+152805,Equipos de procesamiento de datos,1
+152810,Equipos de telecomunicaciones,1
+152815,Equipos de radio,1
+152820,Satélites y antenas,1
+152825,Líneas telefónicas,1
+152895,Otros,1
+152899,Ajustes por inflación,0
+1532,Equipo médico-científico,1
+153205,Médico,1
+153210,Odontológico,1
+153215,Laboratorio,1
+153220,Instrumental,1
+153295,Otros,1
+153299,Ajustes por inflación,0
+1536,Equipo de hoteles y restaurantes,1
+153605,De habitaciones,1
+153610,De comestibles y bebidas,1
+153695,Otros,1
+153699,Ajustes por inflación,0
+1540,Flota y equipo de transporte,1
+154005,"Autos, camionetas y camperos",1
+154008,"Camiones, volquetas y furgones",1
+154010,Tractomulas y remolques,1
+154015,Buses y busetas,1
+154017,Recolectores y contenedores,1
+154020,Montacargas,1
+154025,Palas y grúas,1
+154030,Motocicletas,1
+154035,Bicicletas,1
+154040,Estibas y carretas,1
+154045,Bandas transportadoras,1
+154095,Otros,1
+154099,Ajustes por inflación,0
+1544,Flota y equipo fluvial y/o marítimo,1
+154405,Buques,1
+154410,Lanchas,1
+154415,Remolcadoras,1
+154420,Botes,1
+154425,Boyas,1
+154430,Amarres,1
+154435,Contenedores y chassises,1
+154440,Gabarras,1
+154495,Otros,1
+154499,Ajustes por inflación,0
+1548,Flota y equipo aéreo,1
+154805,Aviones,1
+154810,Avionetas,1
+154815,Helicopteros,1
+154820,Turbinas y motores,1
+154825,Manuales de entrenamiento personal tecnico,1
+154830,Equipos de vuelo,1
+154895,Otros,1
+154899,Ajustes por inflación,0
+1552,Flota y equipo férreo,1
+155205,Locomotoras,1
+155210,Vagones,1
+155215,Redes ferreas,1
+155295,Otros,1
+155299,Ajustes por inflación,0
+1556,"Acueductos, plantas y redes",1
+155605,Instalaciones para agua y energía,1
+155610,Acueducto acequias y canalizaciones,1
+155615,Plantas de generación hidráulica,1
+155620,Plantas de generación térmica,1
+155625,Plantas de generación a gas,1
+155628,"Plantas de generación diésel, gasolina y petróleo",1
+155630,Plantas de distribución,1
+155635,Plantas de transmisión y subestaciones,1
+155640,Oleoductos,1
+155645,Gasoductos,1
+155647,Poliductos,1
+155650,Redes de distribución,1
+155655,Plantas de tratamiento,1
+155660,Redes de recolección de aguas negras,1
+155665,Instalaciones y equipo de bombeo,1
+155670,Redes de distribución de vapor,1
+155675,Redes de aire,1
+155680,Redes alimentación de gas,1
+155682,Redes externas de telefonía,1
+155685,Plantas deshidratadoras,1
+155695,Otros,1
+155699,Ajustes por inflación,0
+1560,Armamento de vigilancia,1
+156099,Ajustes por inflación,0
+1562,Envases y empaques,1
+156299,Ajustes por inflación,0
+1564,Plantaciones agrícolas y forestales,1
+156405,Cultivos en desarrollo,1
+156410,Cultivos amortizables,1
+156499,Ajustes por inflación,0
+1568,Vías de comunicación,1
+156805,Pavimentación y patios,1
+156810,Vías,1
+156815,Puentes,1
+156820,Calles,1
+156825,Aeródromos,1
+156895,Otros,1
+156899,Ajustes por inflación,0
+1572,Minas y canteras,1
+157205,Minas,1
+157210,Canteras,1
+157299,Ajustes por inflación,0
+1576,Pozos artesianos,1
+157699,Ajustes por inflación,0
+1580,Yacimientos,1
+158099,Ajustes por inflación,0
+1584,Semovientes,1
+158405,Especies menores,1
+158410,Especies mayores,1
+158499,Ajustes por inflación,0
+1588,"Propiedades, planta y equipo en tránsito",1
+158805,Maquinaria y equipo,1
+158810,Equipo de oficina,1
+158815,Equipo de computación y comunicación,1
+158820,Equipo médico científico,1
+158825,Equipo de hoteles y restaurantes,1
+158830,Flota y equipo de transporte,1
+158835,Flota y equipo fluvial y/o marítimo,1
+158840,Flota y equipo aéreo,1
+158845,Flota y equipo férreo,1
+158850,Plantas y redes,1
+158855,Armamento de vigilancia,1
+158860,Semovientes,1
+158865,Envases y empaques,1
+158899,Ajustes por inflación,0
+1592,Depreciación acumulada,1
+159205,Construcciones y edificaciones,1
+159210,Maquinaria y equipo,1
+159215,Equipo de oficina,1
+159220,Equipo de computación y comunicación,1
+159225,Equipo médico científico,1
+159230,Equipo de hoteles y restaurantes,1
+159235,Flota y equipo de transporte,1
+159240,Flota y equipo fluvial y/o marítimo,1
+159245,Flota y equipo aéreo,1
+159250,Flota y equipo férreo,1
+159255,Acueductos plantas y redes,1
+159260,Armamento de vigilancia,1
+159265,Envases y empaques,1
+159299,Ajustes por inflación,0
+1596,Depreciación diferida,1
+159605,Exceso fiscal sobre la contable,1
+159610,Defecto fiscal sobre la contable (cr),1
+159699,Ajustes por inflación,0
+1597,Amortización acumulada,1
+159705,Plantaciones agrícolas y forestales,1
+159710,Vías de comunicación,1
+159715,Semovientes,1
+159799,Ajustes por inflación,0
+1598,Agotamiento acumulado,1
+159805,Minas y canteras,1
+159815,Pozos artesianos,1
+159820,Yacimientos,1
+159899,Ajustes por inflación,0
+1599,Provisiones,1
+159904,Terrenos,1
+159906,Materiales proyectos petroleros,1
+159908,Construcciones en curso,1
+159912,Maquinaria en montaje,1
+159916,Construcciones y edificaciones,1
+159920,Maquinaria y equipo,1
+159924,Equipo de oficina,1
+159928,Equipo de computación y comunicación,1
+159932,Equipo médico científico,1
+159936,Equipo de hoteles y restaurantes,1
+159940,Flota y equipo de transporte,1
+159944,Flota y equipo fluvial y/o marítimo,1
+159948,Flota y equipo aéreo,1
+159952,Flota y equipo férreo,1
+159956,"Acueductos, plantas y redes",1
+159960,Armamento de vigilancia,1
+159962,Envases y empaques,1
+159964,Plantaciones agrícolas y forestales,1
+159968,Vías de comunicación,1
+159972,Minas y canteras,1
+159980,Pozos artesianos,1
+159984,Yacimientos,1
+159988,Semovientes,1
+159992,Propiedades planta y equipo en tránsito,1
+16,Intangibles,1
+1605,Crédito mercantil,1
+160505,Formado o estimado,1
+160510,Adquirido o comprado,1
+160599,Ajustes por inflación,0
+1610,Marcas,1
+161005,Adquiridas,1
+161010,Formadas,1
+161099,Ajustes por inflación,0
+1615,Patentes,1
+161505,Adquiridas,1
+161510,Formadas,1
+161599,Ajustes por inflación,0
+1620,Concesiones y franquicias,1
+162005,Concesiones,1
+162010,Franquicias,1
+162099,Ajustes por inflación,0
+1625,Derechos,1
+162505,Derechos de autor,1
+162510,Puesto de bolsa,1
+162515,En fideicomisos inmobiliarios,1
+162520,En fideicomisos de garantía,1
+162525,En fideicomisos de administración,1
+162595,Otros,1
+162599,Ajustes por inflación,0
+1630,Know how,1
+163099,Ajustes por inflación,0
+1635,Licencias,1
+163599,Ajustes por inflación,0
+1698,Depreciación y/o amortización acumulada,1
+169805,Crédito mercantil,1
+169810,Marcas,1
+169815,Patentes,1
+169820,Concesiones y franquicias,1
+169830,Derechos,1
+169835,Know how,1
+169840,Licencias,1
+169899,Ajustes por inflación,0
+1699,Provisiones,1
+17,Diferidos,1
+1705,Gastos pagados por anticipado,1
+170505,Intereses,1
+170510,Honorarios,1
+170515,Comisiones,1
+170520,Seguros y fianzas,1
+170525,Arrendamientos,1
+170530,Bodegajes,1
+170535,Mantenimiento equipos,1
+170540,Servicios,1
+170545,Suscripciones,1
+170595,Otros,1
+1710,Cargos diferidos,1
+171004,Organización y preoperativos,1
+171008,Remodelaciones,1
+171012,"Estudios, investigaciones y proyectos",1
+171016,Programas para computador (software),1
+171020,Útiles y papelería,1
+171024,Mejoras a propiedades ajenas,1
+171028,Contribuciones y afiliaciones,1
+171032,Entrenamiento de personal,1
+171036,Ferias y exposiciones,1
+171040,Licencias,1
+171044,"Publicidad, propaganda y avisos",1
+171048,Elementos de aseo y cafetería,1
+171052,Moldes y troqueles,1
+171056,Instrumental quirúrgico,1
+171060,Dotación y suministro a trabajadores,1
+171064,Elementos de ropería y lencería,1
+171068,Loza y cristalería,1
+171072,Descuento en colocación de bonos,1
+171076,"Impuesto de renta diferido ""débitos"" por diferencias",1
+171080,Concursos y licitaciones,1
+171095,Otros,1
+171099,Ajustes por inflación,0
+1715,Costos de exploración por amortizar,1
+171505,Pozos secos,1
+171510,Pozos no comerciales,1
+171515,Otros costos de exploración,1
+171599,Ajustes por inflación,0
+1720,Costos de explotación y desarrollo,1
+172005,Perforación y explotación,1
+172010,Perforaciones campos en desarrollo,1
+172015,Facilidades de producción,1
+172020,Servicio a pozos,1
+172099,Ajustes por inflación,0
+1730,Cargos por corrección monetaria diferida,0
+1798,Amortización acumulada,1
+179801,Amortización acumulada (para activos corrientes),1
+179802,Amortización acumulada (para activos no corrientes),1
+179805,Costos de exploración por amortizar,1
+179810,Costos de explotación y desarrollo,1
+179899,Ajustes por inflación,0
+18,Otros activos,1
+1805,Bienes de arte y cultura,1
+180505,Obras de arte,1
+180510,Bibliotecas,1
+180595,Otros,1
+180599,Ajustes por inflación,0
+1895,Diversos,1
+189505,Máquinas porteadoras,1
+189510,Bienes entregados en comodato,1
+189515,Amortización acumulada de bienes entregados en comodato (cr),1
+189520,Bienes recibidos en pago,1
+189525,Derechos sucesorales,1
+189530,Estampillas,1
+189595,Otros,1
+189599,Ajustes por inflación,0
+1899,Provisiones,1
+189905,Bienes de arte y cultura,1
+189995,Diversos,1
+19,Valorizaciones,1
+1905,De inversiones,1
+190505,Acciones,1
+190510,Cuotas o partes de interés social,1
+190515,Derechos fiduciarios,1
+1910,"De propiedades, planta y equipo",1
+191004,Terrenos,1
+191006,Materiales proyectos petroleros,1
+191008,Construcciones y edificaciones,1
+191012,Maquinaria y equipo,1
+191016,Equipo de oficina,1
+191020,Equipo de computación y comunicación,1
+191024,Equipo médico científico,1
+191028,Equipo de hoteles y restaurantes,1
+191032,Flota y equipo de transporte,1
+191036,Flota y equipo fluvial y/o marítimo,1
+191040,Flota y equipo aéreo,1
+191044,Flota y equipo férreo,1
+191048,Acueductos plantas y redes,1
+191052,Armamento de vigilancia,1
+191056,Envases y empaques,1
+191060,Plantaciones agrícolas y forestales,1
+191064,Vias de comunicacion,1
+191068,Minas y canteras,1
+191072,Pozos artesianos,1
+191076,Yacimientos,1
+191080,Semovientes,1
+1995,De otros activos,1
+199505,Bienes de arte y cultura,1
+199510,Bienes entregados en comodato,1
+199515,Bienes recibidos en pago,1
+199520,Inventario de semovientes,1
+2,Pasivo,1
+21,Obligaciones financieras,1
+2105,Bancos nacionales,1
+210505,Sobregiros,1
+210510,Pagares,1
+210515,Cartas de credito,1
+210520,Aceptaciones bancarias,1
+2110,Bancos del exterior,1
+211005,Sobregiros,1
+211010,Pagares,1
+211015,Cartas de credito,1
+211020,Aceptaciones bancarias,1
+2115,Corporaciones financieras,1
+211505,Pagares,1
+211510,Aceptaciones financieras,1
+211515,Cartas de credito,1
+2120,Compañías de financiamiento comercial,1
+212005,Pagares,1
+212010,Aceptaciones financieras,1
+2125,Corporaciones de ahorro y vivienda,1
+212505,Sobregiros,1
+212510,Pagares,1
+212515,Hipotecarias,1
+2130,Entidades financieras del exterior,1
+2135,Compromisos de recompra de inversiones negociadas,1
+213505,Acciones,1
+213510,Cuotas o partes de interes social,1
+213515,Bonos,1
+213520,Cedulas,1
+213525,Certificados,1
+213530,Papeles comerciales,1
+213535,Titulos,1
+213540,Aceptaciones bancarias o financieras,1
+213595,Otros,1
+2140,Compromisos de recompra de cartera negociada,1
+2145,Obligaciones gubernamentales,1
+214505,Gobierno nacional,1
+214510,Entidades oficiales,1
+2195,Otras obligaciones,1
+219505,Particulares,1
+219510,Compañias vinculadas,1
+219515,Casa matriz,1
+219520,Socios o accionistas,1
+219525,Fondos y cooperativas,1
+219595,Otras,1
+22,Proveedores,1
+2205,Nacionales,1
+2210,Del exterior,1
+2215,Cuentas corrientes comerciales,1
+2220,Casa matriz,1
+2225,Compañías vinculadas,1
+23,Cuentas por pagar,1
+2305,Cuentas corrientes comerciales,1
+2310,A casa matriz,1
+2315,A compañías vinculadas,1
+2320,A contratistas,1
+2330,Órdenes de compra por utilizar,1
+2335,Costos y gastos por pagar,1
+233505,Gastos financieros,1
+233510,Gastos legales,1
+233515,"Libros, suscripciones, periodicos y revistas",1
+233520,Comisiones,1
+233525,Honorarios,1
+233530,Servicios tecnicos,1
+233535,Servicios de mantenimiento,1
+233540,Arrendamientos,1
+233545,"Transportes, fletes y acarreos",1
+233550,Servicios publicos,1
+233555,Seguros,1
+233560,Gastos de viaje,1
+233565,Gastos de representación y relaciones publicas,1
+233570,Servicios aduaneros,1
+233595,Otros,1
+2340,Instalamentos por pagar,1
+2345,Acreedores oficiales,1
+2350,Regalías por pagar,1
+2355,Deudas con accionistas o socios,1
+235505,Accionistas,1
+235510,Socios,1
+2357,Deudas con directores,1
+2360,Dividendos o participaciones por pagar,1
+236005,Dividendos,1
+236010,Participaciones,1
+2365,Retención en la fuente,1
+236505,Salarios y pagos laborales,1
+236510,Dividendos y/o participaciones,1
+236515,Honorarios,1
+236520,Comisiones,1
+236525,Servicios,1
+236530,Arrendamientos,1
+236535,Rendimientos financieros,1
+236540,Compras,1
+236545,"Loterías, rifas, apuestas y similares",1
+236550,Por pagos al exterior,1
+236555,Por ingresos obtenidos en el exterior,1
+236560,Enajenación propiedades planta y equipo personas naturales,1
+236565,Por impuesto de timbre,1
+236570,Otras retenciones y patrimonio,1
+236575,Autorretenciones,1
+2367,Impuesto a las ventas retenido,1
+2368,Impuesto de industria y comercio retenido,1
+2370,Retenciones y aportes de nómina,1
+237005,Aportes al ISS,1
+237010,"Aportes al ICBF, sena y cajas de compensacion",1
+237015,Aportes al FIC,1
+237025,Embargos judiciales,1
+237030,Libranzas,1
+237035,Sindicatos,1
+237040,Cooperativas,1
+237045,Fondos,1
+237095,Otros,1
+2375,Cuotas por devolver,1
+2380,Acreedores varios,1
+238005,Depositarios,1
+238010,Comisionistas de bolsas,1
+238015,Sociedad administradora - fondos de inversion,1
+238020,Reintegros por pagar,1
+238025,Fondo de perseverancia,1
+238030,Fondos de cesantias y/o pensiones,1
+238035,Donaciones asignadas por pagar,1
+238095,Otros,1
+24,"Impuestos, gravámenes y tasas",1
+2404,De renta y complementarios,1
+240405,Vigencia fiscal corriente,1
+240410,Vigencias fiscales anteriores,1
+2408,Impuesto sobre las ventas por pagar,1
+240805,IVA Generado,1
+240810,IVA Descontable,1
+240820,IVA Descontable a Regimen Simplificado (Commun/Proporcional) - Solo Esta la DIAN lo Interpreta Utilizable,1
+240821,IVA retenido a regimen simplificado,1
+240825,INC Generado,1
+240830,INC Descontable,1
+2412,De industria y comercio,1
+241205,Vigencia fiscal corriente,1
+241210,Vigencias fiscales anteriores,1
+2416,A la propiedad raíz,1
+2420,Derechos sobre instrumentos públicos,1
+2424,De valorización,1
+242405,Vigencia fiscal corriente,1
+242410,Vigencias fiscales anteriores,1
+2428,De turismo,1
+2432,Tasa por utilización de puertos,1
+2436,De vehículos,1
+243605,Vigencia fiscal corriente,1
+243610,Vigencias fiscales anteriores,1
+2440,De espectáculos públicos,1
+2444,De hidrocarburos y minas,1
+244405,De hidrocarburos,1
+244410,De minas,1
+2448,Regalías e impuestos a la pequeña y mediana minería,1
+2452,A las exportaciones cafeteras,1
+2456,A las importaciones,1
+2460,Cuotas de fomento,1
+2464,"De licores, cervezas y cigarrillos",1
+246405,De licores,1
+246410,De cervezas,1
+246415,De cigarrillos,1
+2468,Al sacrificio de ganado,1
+2472,Al azar y juegos,1
+2476,Gravámenes y regalías por utilización del suelo,1
+2495,Otros,1
+249515,IBUA,1
+249525,ICUI,1
+25,Obligaciones laborales,1
+2505,Salarios por pagar,1
+2510,Cesantías consolidadas,1
+251005,Ley laboral anterior,1
+251010,Ley 50 de 1990 y normas posteriores,1
+2515,Intereses sobre cesantías,1
+2520,Prima de servicios,1
+2525,Vacaciones consolidadas,1
+252501,A 252598,1
+2530,Prestaciones extralegales,1
+253005,Primas,1
+253010,Auxilios,1
+253015,Dotación y suministro a trabajadores,1
+253020,Bonificaciones,1
+253025,Seguros,1
+253095,Otras,1
+2532,Pensiones por pagar,1
+2535,Cuotas partes pensiones de jubilación,1
+2540,Indemnizaciones laborales,1
+26,Pasivos estimados y provisiones,1
+2605,Para costos y gastos,1
+260505,Intereses,1
+260510,Comisiones,1
+260515,Honorarios,1
+260520,Servicios tecnicos,1
+260525,"Transportes, fletes y acarreos",1
+260530,Gastos de viaje,1
+260535,Servicios publicos,1
+260540,Regalias,1
+260545,Garantias,1
+260550,Materiales y repuestos,1
+260595,Otros,1
+2610,Para obligaciones laborales,1
+261005,Cesantias,1
+261010,Intereses sobre cesantias,1
+261015,Vacaciones,1
+261020,Prima de servicios,1
+261025,Prestaciones extralegales,1
+261030,Viaticos,1
+261095,Otras,1
+2615,Para obligaciones fiscales,1
+261505,De renta y complementarios,1
+261510,De industria y comercio,1
+261515,Tasa por utilización de puertos,1
+261520,De vehiculos,1
+261525,De hidrocarburos y minas,1
+261595,Otros,1
+2620,Pensiones de jubilación,1
+262005,Calculo actuarial pensiones de jubilacion,1
+262010,Pensiones de jubilación por amortizar (db),1
+2625,Para obras de urbanismo,1
+262505,Acueducto y alcantarillado,1
+262510,Energía eléctrica,1
+262515,Telefonos,1
+262595,Otros,1
+2630,Para mantenimiento y reparaciones,1
+263005,Terrenos,1
+263010,Construcciones y edificaciones,1
+263015,Maquinaria y equipo,1
+263020,Equipo de oficina,1
+263025,Equipo de computación y comunicacion,1
+263030,Equipo medico - cientifico,1
+263035,Equipo de hoteles y restaurantes,1
+263040,Flota y equipo de transporte,1
+263045,Flota y equipo fluvial y/o marítimo,1
+263050,Flota y equipo aéreo,1
+263055,Flota y equipo férreo,1
+263060,Acueductos plantas y redes,1
+263065,Armamento de vigilancia,1
+263070,Envases y empaques,1
+263075,Plantaciones agrícolas y forestales,1
+263080,Vias de cumunicación,1
+263085,Pozos artesianos,1
+263095,Otros,1
+2635,Para contingencias,1
+263505,Multas y sanciones autoridades administrativas,1
+263510,Intereses por multas y sanciones,1
+263515,Reclamos,1
+263520,Laborales,1
+263525,Civiles,1
+263530,Penales,1
+263535,Administrativos,1
+263540,Comerciales,1
+263595,Otras,1
+2640,Para obligaciones de garantías,1
+2695,Provisiones diversas,1
+269505,Para beneficencia,1
+269510,Para comunicaciones,1
+269515,Para perdida en transporte,1
+269520,Para operacion,1
+269525,Para protección de bienes agotables,1
+269530,Para ajustes en redención de unidades,1
+269535,Autoseguro,1
+269540,Planes y programas de reforestación y electrificacion,1
+269595,Otras,1
+27,Diferidos,1
+2705,Ingresos recibidos por anticipado,1
+270505,Intereses,1
+270510,Comisiones,1
+270515,Arrendamientos,1
+270520,Honorarios,1
+270525,Servicios tecnicos,1
+270530,De suscriptores,1
+270535,"Transportes, fletes y acarreos",1
+270540,Mercancia en transito ya vendida,1
+270545,Matriculas y pensiones,1
+270550,Cuotas de administracion,1
+270595,Otros,1
+2710,Abonos diferidos,1
+271005,Reajuste del sistema,1
+2715,Utilidad diferida en ventas a plazos,1
+2720,Credito por corrección monetaria diferida,0
+2725,Impuestos diferidos,1
+272505,Por depreciación flexible,1
+272595,Diversos,1
+272599,Ajustes por inflación,0
+28,Otros pasivos,1
+2805,Anticipos y avances recibidos,1
+280505,De clientes,1
+280510,Sobre contratos,1
+280515,Para obras en proceso,1
+280595,Otros,1
+2810,Depósitos recibidos,1
+281005,Para futura suscripción de acciones,1
+281010,Para futuro pago de cuotas o derechos sociales,1
+281015,Para garantia en la prestación de servicios,1
+281020,Para garantia de contratos,1
+281025,De licitaciones,1
+281030,De manejo de bienes,1
+281035,Fondo de reserva,1
+281095,Otros,1
+2815,Ingresos recibidos para terceros,1
+281505,Valores recibidos para terceros,1
+281510,Venta por cuenta de terceros,1
+2820,Cuentas de operación conjunta,1
+2825,Retenciones a terceros sobre contratos,1
+282505,Cumplimiento obligaciones laborales,1
+282510,Para estabilidad de obra,1
+282515,Garantia cumplimiento de contratos,1
+2830,Embargos judiciales,1
+283005,Indemnizaciones,1
+283010,Depositos judiciales,1
+2835,Acreedores del sistema,1
+283505,Cuotas netas,1
+283510,Grupos en formacion,1
+2840,Cuentas en participación,1
+2895,Diversos,1
+289505,Prestamos de productos,1
+289510,Reembolso de costos exploratorios,1
+289515,Programa de extensión agropecuaria,1
+29,Bonos y papeles comerciales,1
+2905,Bonos en circulación,1
+290505,Garantia general,1
+290510,Garantia especifica,1
+2910,Bonos obligatoriamente convertibles en acciones,1
+2915,Papeles comerciales,1
+2920,Bonos pensionales,1
+2925,Títulos pensionales,1
+3,Patrimonio,1
+31,Capital social,1
+3105,Capital suscrito y pagado,1
+310505,Capital autorizado,1
+310510,Capital por suscribir (db),1
+310515,Capital suscrito por cobrar (db),1
+3110,"Acciones, cuotas o partes de interes social propias readquiridas (db)",1
+311005,Acciones propias readquiridas (db),1
+311010,Cuotas o partes de interes social propias readquiridas (db),1
+3115,Aportes sociales,1
+311505,Cuotas o partes de interes social,1
+311510,Aportes de socios - fondo mutuo de inversion,1
+311515,Contribución de la empresa - fondo mutuo de inversion,1
+311520,Suscripciones del publico,1
+3120,Capital asignado,1
+3125,Inversión suplementaria al capital asignado,1
+3130,Capital de personas naturales,1
+3135,Aportes del Estado,1
+3140,Fondo social,1
+32,Superávit de capital,1
+3205,"Prima en colocación de acciones, cuotas o partes de interés social",1
+320505,Prima en colocación de acciones,1
+320510,Prima en colocación de acciones por cobrar (db),1
+320515,Prima en colocación de cuotas o partes de interes social,1
+3210,Donaciones,1
+321005,En dinero,1
+321010,En valores mobiliarios,1
+321015,En bienes muebles,1
+321020,En bienes inmuebles,1
+321025,En intangibles,1
+3215,Crédito mercantil,1
+3220,Know how,1
+3225,Superávit método de participación,1
+33,Reservas,1
+3305,Reservas obligatorias,1
+330505,Reserva legal,1
+330510,Reservas por disposiciones fiscales,1
+330515,Reserva para readquisición de acciones,1
+330517,Reserva para readquisición de cuotas o partes de interes social,1
+330520,Reserva para extensión agropecuaria,1
+330525,Reserva ley 7a. de 1990,1
+330530,Reserva para reposición de semovientes,1
+330535,Reserva ley 4a de 1980,1
+330595,Otras,1
+3310,Reservas estatutarias,1
+331005,Para futuras capitalizaciones,1
+331010,Para reposición de activos,1
+331015,Para futuros ensanches,1
+331095,Otras,1
+3315,Reservas ocasionales,1
+331505,Para beneficencia y civismo,1
+331510,Para futuras capitalizaciones,1
+331515,Para futuros ensanches,1
+331520,Para adquisición o reposición de propiedades planta y equipo,1
+331525,Para investigaciones y desarrollo,1
+331530,Para fomento economico,1
+331535,Para capital de trabajo,1
+331540,Para estabilización de rendimientos,1
+331545,A disposición del maximo organo social,1
+331595,Otras,1
+34,Revalorización del patrimonio,1
+3405,Ajustes por inflación,0
+340505,De capital social,1
+340510,De superavit de capital,1
+340515,De reservas,1
+340520,De resultados de ejercicios anteriores,1
+340525,De activos en periodo improductivo,1
+3410,Saneamiento fiscal,1
+3415,Ajustes por inflación decreto 3019 de 1989,0
+35,"Dividendos o participaciones decretados en acciones, cuotas o partes de interés social",1
+3505,Dividendos decretados en acciones,1
+3510,Participaciones decretadas en cuotas o partes de interés social,1
+36,Resultados del ejercicio,1
+3605,Utilidad del ejercicio,1
+360505,Utilidad del ejercicio,1
+360510,Utilidad por exposición a la inflación,1
+3610,Pérdida del ejercicio,1
+361005,Perdida del ejercicio,1
+361010,Perdida por exposición a la inflación,1
+37,Resultados de ejercicios anteriores,1
+3705,Utilidades acumuladas,1
+3710,Pérdidas acumuladas,1
+38,Superávit por valorizaciones,1
+3805,De inversiones,1
+380505,Acciones,1
+380510,Cuotas o partes de interes social,1
+380515,Derechos fiduciarios,1
+3810,"De propiedades, planta y equipo",1
+381004,Terrenos,1
+381006,Materiales proyectos petroleros,1
+381008,Construcciones y edificaciones,1
+381012,Maquinaria y equipo,1
+381016,Equipo de oficina,1
+381020,Equipo de computación y comunicacion,1
+381024,Equipo medico cientifico,1
+381028,Equipo de hoteles y restaurantes,1
+381032,Flota y equipo de transporte,1
+381036,Flota y equipo fluvial y/o marítimo,1
+381040,Flota y equipo aéreo,1
+381044,Flota y equipo férreo,1
+381048,Acueductos plantas y redes,1
+381052,Armamento de vigilancia,1
+381056,Envases y empaques,1
+381060,Plantaciones agrícolas y forestales,1
+381064,Vias de comunicacion,1
+381068,Minas y canteras,1
+381072,Pozos artesianos,1
+381076,Yacimientos,1
+381080,Semovientes,1
+3895,De otros activos,1
+389505,Bienes de arte y cultura,1
+389510,Bienes entregados en comodato,1
+389515,Bienes recibidos en pago,1
+389520,Inventario de semovientes,1
+4,Ingresos,1
+41,Operacionales,1
+4105,"Agricultura, ganadería, caza y silvicultura",1
+410505,Cultivo de cereales,1
+410510,"Cultivos de hortalizas, legumbres y plantas ornamentales",1
+410515,"Cultivos de frutas, nueces y plantas aromaticas",1
+410520,Cultivo de cafe,1
+410525,Cultivo de flores,1
+410530,Cultivo de caña de azucar,1
+410535,Cultivo de algodón y plantas para material textil,1
+410540,Cultivo de banano,1
+410545,Otros cultivos agrícolas,1
+410550,"Cria de ovejas, cabras, asnos, mulas y burdeganos",1
+410555,Cria de ganado caballar y vacuno.,1
+410560,Producción avicola,1
+410565,Cria de otros animales,1
+410570,Servicios agrícolas y ganaderos,1
+410575,Actividad de caza,1
+410580,Actividad de silvicultura,1
+410599,Ajustes por inflación,0
+4110,Pesca,1
+411005,Actividad de pesca,1
+411010,Explotación de criaderos de peces,1
+411095,Actividades conexas,1
+411099,Ajustes por inflación,0
+4115,Explotación de minas y canteras,1
+411505,Carbon,1
+411510,Petroleo crudo,1
+411512,Gas natural,1
+411514,Servicios relacionados con extracción de petroleo y gas,1
+411515,Minerales de hierro,1
+411520,Minerales metaliferos no ferrosos,1
+411525,"Piedra, arena y arcilla",1
+411527,Piedras preciosas,1
+411528,Oro,1
+411530,Otras minas y canteras,1
+411532,Prestación de servicios sector minero,1
+411595,Actividades conexas,1
+411599,Ajustes por inflación,0
+4120,Industrias manufactureras,1
+412001,Producción y procesamiento de carnes y productos carnicos,1
+412002,Productos de pescado,1
+412003,"Productos de frutas, legumbres y hortalizas",1
+412004,Elaboración de aceites y grasas,1
+412005,Elaboración de productos lacteos,1
+412006,Elaboración de productos de molineria,1
+412007,Elaboración de almidones y derivados,1
+412008,Elaboración de alimentos para animales,1
+412009,Elaboración de productos para panaderia,1
+412010,Elaboración de azucar y melazas,1
+412011,"Elaboración de cacao, chocolate y confiteria",1
+412012,Elaboración de pastas y productos farinaceos,1
+412013,Elaboración de productos de cafe,1
+412014,Elaboración de otros productos alimenticios,1
+412015,Elaboración de bebidas alcoholicas y alcohol etilico,1
+412016,Elaboración de vinos,1
+412017,Elaboración de bebidas malteadas y de malta,1
+412018,Elaboración de bebidas no alcoholicas,1
+412019,Elaboración de productos de tabaco,1
+412020,Preparación e hilatura de fibras textiles y tejeduria,1
+412021,Acabado de productos textiles,1
+412022,Elaboración de articulos de materiales textiles,1
+412023,Elaboración de tapices y alfombras,1
+412024,"Elaboración de cuerdas, cordeles, bramantes y redes",1
+412025,Elaboración de otros productos textiles,1
+412026,Elaboración de tejidos,1
+412027,Elaboración de prendas de vestir,1
+412028,"Preparacion, adobo y teñido de pieles",1
+412029,"Curtido, adobo o preparación de cuero",1
+412030,"Elaboración de maletas, bolsos y similares",1
+412031,Elaboración de calzado,1
+412032,"Producción de madera, articulos de madera y corcho",1
+412033,"Elaboración de pasta y productos de madera, papel y carton",1
+412034,Ediciones y publicaciones,1
+412035,Impresion,1
+412036,Servicios relacionados con la edición y la impresion,1
+412037,Reproducción de grabaciones,1
+412038,Elaboración de productos de horno de coque,1
+412039,Elaboración de productos de la refinación de petroleo,1
+412040,Elaboración de sustancias quimicas basicas,1
+412041,Elaboración de abonos y compuestos de nitrogeno,1
+412042,Elaboración de plastico y caucho sintetico,1
+412043,Elaboración de productos quimicos de uso agropecuario,1
+412044,"Elaboración de pinturas, tintas y masillas",1
+412045,Elaboración de productos farmaceuticos y botanicos,1
+412046,"Elaboración de jabones, detergentes y preparados de tocador",1
+412047,Elaboración de otros productos quimicos,1
+412048,Elaboración de fibras,1
+412049,Elaboración de otros productos de caucho,1
+412050,Elaboración de productos de plastico,1
+412051,Elaboración de vidrio y productos de vidrio,1
+412052,"Elaboración de productos de ceramica, loza, piedra, arcilla y porcelana",1
+412053,"Elaboración de cemento, cal y yeso",1
+412054,"Elaboración de articulos de hormigon, cemento y yeso",1
+412055,"Corte, tallado y acabado de la piedra",1
+412056,Elaboración de otros productos minerales no metalicos,1
+412057,Industrias basicas y fundición de hierro y acero,1
+412058,Productos primarios de metales preciosos y de metales no ferrosos,1
+412059,Fundición de metales no ferrosos,1
+412060,Fabricación de productos metalicos para uso estructural,1
+412061,"Forja, prensado, estampado, laminado de metal y pulvimetalurgia",1
+412062,Revestimiento de metales y obras de ingenieria mecanica,1
+412063,Fabricación de articulos de ferreteria,1
+412064,Elaboración de otros productos de metal,1
+412065,Fabricación de maquinaria y equipo,1
+412066,Fabricación de equipos de elevación y manipulacion,1
+412067,Elaboración de aparatos de uso domestico,1
+412068,Elaboración de equipo de oficina,1
+412069,Elaboración de pilas y baterias primarias,1
+412070,Elaboración de equipo de iluminacion,1
+412071,Elaboración de otros tipos de equipo electrico,1
+412072,"Fabricación de equipos de radio, televisión y comunicaciones",1
+412073,Fabricación de aparatos e instrumentos medicos,1
+412074,Fabricación de instrumentos de medición y control,1
+412075,Fabricación de instrumentos de optica y equipo fotografico,1
+412076,Fabricación de relojes,1
+412077,Fabricación de vehiculos automotores,1
+412078,Fabricación de carrocerias para automotores,1
+412079,Fabricación de partes piezas y accesorios para automotores,1
+412080,Fabricación y reparación de buques y otras embarcaciones,1
+412081,Fabricación de locomotoras y material rodante para ferrocarriles,1
+412082,Fabricación de aeronaves,1
+412083,Fabricación de motocicletas,1
+412084,Fabricación de bicicletas y sillas de ruedas,1
+412085,Fabricación de otros tipos de transporte,1
+412086,Fabricación de muebles,1
+412087,Fabricación de joyas y articulos conexos,1
+412088,Fabricación de instrumentos de musica,1
+412089,Fabricación de articulos y equipo para deporte,1
+412090,Fabricación de juegos y juguetes,1
+412091,Reciclamiento de desperdicios,1
+412095,Productos de otras industrias manufactureras,1
+412099,Ajustes por inflación,0
+4125,"Suministro de electricidad, gas y agua",1
+412505,"Generacion, captación y distribución de Energía eléctrica",1
+412510,Fabricación de gas y distribución de combustibles gaseosos,1
+412515,"Captacion, depuración y distribución de agua",1
+412595,Actividades conexas,1
+412599,Ajustes por inflación,0
+4130,Construcción,1
+413005,Preparación de terrenos,1
+413010,Construcción de edificios y obras de ingenieria civil,1
+413015,Acondicionamiento de edificios,1
+413020,Terminación de edificaciones,1
+413025,Alquiler de equipo con operarios,1
+413095,Actividades conexas,1
+413099,Ajustes por inflación,0
+4135,Comercio al por mayor y al por menor,1
+413502,Venta de vehiculos automotores,1
+413504,"Mantenimiento, reparación y lavado de vehiculos automotores",1
+413506,"Venta de partes, piezas y accesorios de vehiculos automotores",1
+413508,"Venta de combustibles solidos, liquidos, gaseosos",1
+413510,"Venta de lubricantes, aditivos, llantas y lujos para automotores",1
+413512,Venta a cambio de retribución o por contrata,1
+413514,"Venta de insumos, materias primas agropecuarias y flores",1
+413516,Venta de otros insumos y materias primas no agropecuarias,1
+413518,Venta de animales vivos y cueros,1
+413520,Venta de productos en almacenes no especializados,1
+413522,Venta de productos agropecuarios,1
+413524,"Venta de productos textiles, de vestir, de cuero y calzado",1
+413526,Venta de papel y carton,1
+413528,"Venta de libros, revistas, elementos de papeleria, utiles y textos escolares",1
+413530,"Venta de juegos, juguetes y articulos deportivos",1
+413532,Venta de instrumentos quirurgicos y ortopedicos,1
+413534,Venta de articulos en relojerias y joyerias,1
+413536,Venta de electrodomesticos y muebles,1
+413538,"Venta de productos de aseo, farmaceuticos, medicinales, y articulos de tocador",1
+413540,"Venta de cubiertos, vajillas, cristaleria, porcelanas, ceramicas y otros articulos de uso domestico",1
+413542,"Venta de materiales de construccion, fontaneria y calefaccion",1
+413544,Venta de pinturas y lacas,1
+413546,Venta de productos de vidrios y marqueteria,1
+413548,Venta de herramientas y articulos de ferreteria,1
+413550,Venta de quimicos,1
+413552,"Venta de productos intermedios, desperdicios y desechos",1
+413554,"Venta de maquinaria, equipo de oficina y programas de computador",1
+413556,Venta de articulos en cacharrerias y miscelaneas,1
+413558,Venta de instrumentos musicales,1
+413560,Venta de articulos en casas de empeño y prenderias,1
+413562,Venta de equipo fotografico,1
+413564,Venta de equipo optico y de precision,1
+413566,Venta de empaques,1
+413568,Venta de equipo profesional y cientifico,1
+413570,"Venta de loterias, rifas, chance, apuestas y similares",1
+413572,Reparación de efectos personales y electrodomesticos,1
+413595,Venta de otros productos,1
+413599,Ajustes por inflación,0
+4140,Hoteles y restaurantes,1
+414005,Hoteleria,1
+414010,Campamento y otros tipos de hospedaje,1
+414015,Restaurantes,1
+414020,Bares y cantinas,1
+414095,Actividades conexas,1
+414099,Ajustes por inflación,0
+4145,"Transporte, almacenamiento y comunicaciones",1
+414505,Servicio de transporte por carretera,1
+414510,Servicio de transporte por via ferrea,1
+414515,Servicio de transporte por via acuatica,1
+414520,Servicio de transporte por via aerea,1
+414525,Servicio de transporte por tuberias,1
+414530,Manipulación de carga,1
+414535,Almacenamiento y deposito,1
+414540,Servicios complementarios para el transporte,1
+414545,Agencias de viaje,1
+414550,Otras agencias de transporte,1
+414555,Servicio postal y de correo,1
+414560,Servicio telefonico,1
+414565,Servicio de telegrafo,1
+414570,Servicio de transmisión de datos,1
+414575,Servicio de radio y televisión por cable,1
+414580,Transmisión de sonido e imagenes por contrato,1
+414595,Actividades conexas,1
+414599,Ajustes por inflación,0
+4150,Actividad financiera,1
+415005,Venta de inversiones,1
+415010,Dividendos de sociedades anonimas y/o asimiladas,1
+415015,Participaciones de sociedades limitadas y/o asimiladas,1
+415020,Intereses,1
+415025,Reajuste monetario - upac,1
+415030,Comisiones,1
+415035,Operaciones de descuento,1
+415040,Cuotas de inscripción - consorcios,1
+415045,Cuotas de administración - consorcios,1
+415050,Reajuste del sistema - consorcios,1
+415055,Eliminación de suscriptores - consorcios,1
+415060,Cuotas de ingreso o retiro - sociedad administradora,1
+415065,Servicios a comisionistas,1
+415070,Inscripciones y cuotas,1
+415075,Recuperación de garantias,1
+415095,Actividades conexas,1
+415099,Ajustes por inflación,0
+4155,"Actividades inmobiliarias, empresariales y de alquiler",1
+415505,Arrendamientos de bienes inmuebles,1
+415510,Inmobiliarias por retribución o contrata,1
+415515,Alquiler equipo de transporte,1
+415520,Alquiler maquinaria y equipo,1
+415525,Alquiler de efectos personales y enseres domesticos,1
+415530,Consultoria en equipo y programas de informatica,1
+415535,Procesamiento de datos,1
+415540,Mantenimiento y reparación de maquinaria de oficina,1
+415545,Investigaciones cientificas y de desarrollo,1
+415550,Actividades empresariales de consultoria,1
+415555,Publicidad,1
+415560,Dotación de personal,1
+415565,Investigación y seguridad,1
+415570,Limpieza de inmuebles,1
+415575,Fotografia,1
+415580,Envase y empaque,1
+415585,Fotocopiado,1
+415590,Mantenimiento y reparación de maquinaria y equipo,1
+415595,Actividades conexas,1
+415599,Ajustes por inflación,0
+4160,Enseñanza,1
+416005,Actividades relacionadas con la educacion,1
+416095,Actividades conexas,1
+416099,Ajustes por inflación,0
+4165,Servicios sociales y de salud,1
+416505,Servicio hospitalario,1
+416510,Servicio medico,1
+416515,Servicio odontologico,1
+416520,Servicio de laboratorio,1
+416525,Actividades veterinarias,1
+416530,Actividades de servicios sociales,1
+416595,Actividades conexas,1
+416599,Ajustes por inflación,0
+4170,"Otras actividades de servicios comunitarios, sociales y personales",1
+417005,Eliminación de desperdicios y aguas residuales,1
+417010,Actividades de asociacion,1
+417015,Producción y distribución de filmes y videocintas,1
+417020,Exhibición de filmes y videocintas,1
+417025,Actividad de radio y television,1
+417030,"Actividad teatral, musical y artistica",1
+417035,Grabación y producción de discos,1
+417040,Entretenimiento y esparcimiento,1
+417045,Agencias de noticias,1
+417050,Lavanderias y similares,1
+417055,Peluquerias y similares,1
+417060,Servicios funerarios,1
+417065,Zonas francas,1
+417095,Actividades conexas,1
+417099,Ajustes por inflación,0
+4175,Devoluciones en ventas (DB),1
+417599,Ajustes por inflación,0
+42,No operacionales,1
+4205,Otras ventas,1
+420505,Materia prima,1
+420510,Material de desecho,1
+420515,Materiales varios,1
+420520,Productos de diversificacion,1
+420525,Excedentes de exportacion,1
+420530,Envases y empaques,1
+420535,Productos agrícolas,1
+420540,De propaganda,1
+420545,Productos en remate,1
+420550,Combustibles y lubricantes,1
+420599,Ajustes por inflación,0
+4210,Financieros,1
+421005,Intereses,1
+421010,Reajuste monetario - upac,1
+421015,Descuentos amortizados,1
+421020,Diferencia en cambio,1
+421025,Financiación vehiculos,1
+421030,Financiación sistemas de viajes,1
+421035,Aceptaciones bancarias,1
+421040,Descuentos comerciales condicionados,1
+421045,Descuentos bancarios,1
+421050,Comisiones cheques de otras plazas,1
+421055,Multas y recargos,1
+421060,Sanciones cheques devueltos,1
+421095,Otros,1
+421099,Ajustes por inflación,0
+4215,Dividendos y participaciones,1
+421505,De sociedades anonimas y/o asimiladas,1
+421510,De sociedades limitadas y/o asimiladas,1
+421599,Ajustes por inflación,0
+4218,Ingresos método de participación,1
+4220,Arrendamientos,1
+422005,Terrenos,1
+422010,Construcciones y edificios,1
+422015,Maquinaria y equipo,1
+422020,Equipo de oficina,1
+422025,Equipo de computación y comunicacion,1
+422030,Equipo medico - cientifico,1
+422035,Equipo de hoteles y restaurantes,1
+422040,Flota y equipo de transporte,1
+422045,Flota y equipo fluvial y/o marítimo,1
+422050,Flota y equipo aéreo,1
+422055,Flota y equipo férreo,1
+422060,Acueductos plantas y redes,1
+422062,Envases y empaques,1
+422065,Plantaciones agrícolas y forestales,1
+422070,Aerodromos,1
+422075,Semovientes,1
+422099,Ajustes por inflación,0
+4225,Comisiones,1
+422505,Sobre inversiones,1
+422510,De concesionarios,1
+422515,De actividades financieras,1
+422520,Por venta de servicios de taller,1
+422525,Por venta de seguros,1
+422530,Por ingresos para terceros,1
+422535,Por distribución de peliculas,1
+422540,Derechos de autor,1
+422545,Derechos de programacion,1
+422599,Ajustes por inflación,0
+4230,Honorarios,1
+423005,Asesorias,1
+423010,Asistencia tecnica,1
+423015,Administración de vinculadas,1
+423099,Ajustes por inflación,0
+4235,Servicios,1
+423505,De bascula,1
+423510,De transporte,1
+423515,De prensa,1
+423520,Administrativos,1
+423525,Tecnicos,1
+423530,De computacion,1
+423535,De telefax,1
+423540,Taller de vehiculos,1
+423545,De recepción de aeronaves,1
+423550,De transporte programa gas natural,1
+423555,Por contratos,1
+423560,De trillla,1
+423565,De mantenimiento,1
+423570,Al personal,1
+423575,De casino,1
+423580,Fletes,1
+423585,Entre compañias,1
+423595,Otros,1
+423599,Ajustes por inflación,0
+4240,Utilidad en venta de inversiones,1
+424005,Acciones,1
+424010,Cuotas o partes de interes social,1
+424015,Bonos,1
+424020,Cedulas,1
+424025,Certificados,1
+424030,Papeles comerciales,1
+424035,Titulos,1
+424045,Derechos fiduciarios,1
+424050,Obligatorias,1
+424095,Otras,1
+424099,Ajustes por inflación,0
+4245,"Utilidad en venta de propiedades, planta y equipo",1
+424504,Terrenos,1
+424506,Materiales industria petrolera,1
+424508,Construcciones en curso,1
+424512,Maquinaria en montaje,1
+424516,Construcciones y edificaciones,1
+424520,Maquinaria y equipo,1
+424524,Equipo de oficina,1
+424528,Equipo de computación y comunicacion,1
+424532,Equipo medico - cientifico,1
+424536,Equipo de hoteles y restaurantes,1
+424540,Flota y equipo de transporte,1
+424544,Flota y equipo fluvial y/o marítimo,1
+424548,Flota y equipo aéreo,1
+424552,Flota y equipo férreo,1
+424556,Acueductos plantas y redes,1
+424560,Armamento de vigilancia,1
+424562,Envases y empaques,1
+424564,Plantaciones agrícolas y forestales,1
+424568,Vias de comunicacion,1
+424572,Minas y canteras,1
+424580,Pozos artesianos,1
+424584,Yacimientos,1
+424588,Semovientes,1
+424599,Ajustes por inflación,0
+4248,Utilidad en venta de otros bienes,1
+424805,Intangibles,1
+424810,Otros activos,1
+424899,Ajustes por inflación,0
+4250,Recuperaciones,1
+425005,Deudas malas,1
+425010,Seguros,1
+425015,Reclamos,1
+425020,Reintegro por personal en comision,1
+425025,Reintegro garantias,1
+425030,Descuentos concedidos,1
+425035,Reintegro provisiones,1
+425040,Gastos bancarios,1
+425045,De depreciacion,1
+425050,Reintegro de otros costos y gastos,1
+425099,Ajustes por inflación,0
+4255,Indemnizaciones,1
+425505,Por siniestro,1
+425510,Por suministros,1
+425515,Lucro cesante compañias de seguros,1
+425520,Daño emergente compañias de seguros,1
+425525,Por perdida de mercancia,1
+425530,Por incumplimiento de contratos,1
+425535,De terceros,1
+425540,Por incapacidades ISS,1
+425595,Otras,1
+425599,Ajustes por inflación,0
+4260,Participaciones en concesiones,1
+426099,Ajustes por inflación,0
+4265,Ingresos de ejercicios anteriores,1
+426599,Ajustes por inflación,0
+4275,Devoluciones en otras ventas (DB),1
+427599,Ajustes por inflación,0
+4295,Diversos,1
+429503,Cert,1
+429505,Aprovechamientos,1
+429507,Auxilios,1
+429509,Donaciones,1
+429511,Ingresos por investigación y desarrollo,1
+429513,Por trabajos ejecutados,1
+429515,Regalias,1
+429517,Derivados de las exportaciones,1
+429519,Otros ingresos de explotacion,1
+429521,De la actividad ganadera,1
+429525,Derechos y licitaciones,1
+429530,Ingresos por elementos perdidos,1
+429533,Multas y recargos,1
+429535,Preavisos descontados,1
+429537,Reclamos,1
+429540,Recobro de daños,1
+429543,Premios,1
+429545,Bonificaciones,1
+429547,Productos descontados,1
+429549,Reconocimientos ISS,1
+429551,Excedentes,1
+429553,Sobrantes de caja menor,1
+429555,Sobrantes en liquidación fletes,1
+429557,Subsidios estatales,1
+429559,Capacitación distribuidores,1
+429561,De escrituracion,1
+429563,Registro promesas de venta,1
+429567,"Utiles, papeleria y fotocopias",1
+429571,Resultados matriculas y traspasos,1
+429573,Decoraciones,1
+429575,Manejo de carga,1
+429579,Historia clinica,1
+429581,Ajuste al peso,1
+429583,Llamadas telefonicas,1
+429599,Ajustes por inflación,0
+47,Ajustes por inflación,0
+4705,Corrección monetaria,0
+470505,Inversiones (cr),0
+470510,Inventarios (cr),0
+470515,"Propiedades, planta y equipo (cr)",0
+470520,Intangibles (cr),0
+470525,Activos diferidos,0
+470530,Otros activos (cr),0
+470535,Pasivos sujetos de ajuste,0
+470540,Patrimonio,0
+470545,Depreciación acumulada (db),0
+470550,Depreciación diferida (cr),0
+470555,Agotamiento acumulado (db),0
+470560,Amortización acumulada (db),0
+470565,Ingresos operacionales (db),0
+470570,Ingresos no operacionales (db),0
+470575,Gastos operacionales de administración (cr),0
+470580,Gastos operacionales de ventas (cr),0
+470585,Gastos no operacionales (cr),0
+470590,Compras (cr),0
+470592,Costo de ventas (cr),0
+470594,Costos de producción o de operación (db),0
+5,Gastos,1
+51,Operacionales de administración,1
+5105,Gastos de personal,1
+510503,Salario integral,1
+510506,Sueldos,1
+510512,Jornales,1
+510515,Horas extras y recargos,1
+510518,Comisiones,1
+510521,Viaticos,1
+510524,Incapacidades,1
+510527,Auxilio de transporte,1
+510530,Cesantias,1
+510533,Intereses sobre cesantias,1
+510536,Prima de servicios,1
+510539,Vacaciones,1
+510542,Primas extralegales,1
+510545,Auxilios,1
+510548,Bonificaciones,1
+510551,Dotación y suministro a trabajadores,1
+510554,Seguros,1
+510557,Cuotas partes pensiones de jubilacion,1
+510558,Amortización calculo actuarial pensiones de jubilacion,1
+510559,Pensiones de jubilacion,1
+510560,Indemnizaciones laborales,1
+510563,Capacitación al personal,1
+510566,Gastos deportivos y de recreacion,1
+510569,Aportes al ISS,1
+510572,Aportes cajas de compensación familiar,1
+510575,Aportes ICBF,1
+510578,Sena,1
+510581,Aportes sindicales,1
+510584,Gastos medicos y drogas,1
+510595,Otros,1
+510599,Ajustes por inflación,0
+5110,Honorarios,1
+511005,Junta directiva,1
+511010,Revisoría fiscal,1
+511015,Auditoría externa,1
+511020,Avaluos,1
+511025,Asesoría jurídica,1
+511030,Asesoria financiera,1
+511035,Asesoría técnica,1
+511095,Otros,1
+511099,Ajustes por inflación,0
+5115,Impuestos,1
+511505,Industria y comercio,1
+511510,De timbres,1
+511515,A la propiedad raiz,1
+511520,Derechos sobre instrumentos publicos,1
+511525,De valorizacion,1
+511530,De turismo,1
+511535,Tasa por utilización de puertos,1
+511540,De vehiculos,1
+511545,De espectaculos publicos,1
+511550,Cuotas de fomento,1
+511570,Iva descontable,1
+511595,Otros,1
+511599,Ajustes por inflación,0
+5120,Arrendamientos,1
+512005,Terrenos,1
+512010,Construcciones y edificaciones,1
+512015,Maquinaria y equipo,1
+512020,Equipo de oficina,1
+512025,Equipo de computación y comunicacion,1
+512030,Equipo medico - cientifico,1
+512035,Equipo de hoteles y restaurantes,1
+512040,Flota y equipo de transporte,1
+512045,Flota y equipo fluvial y/o marítimo,1
+512050,Flota y equipo aéreo,1
+512055,Flota y equipo férreo,1
+512060,Acueductos plantas y redes,1
+512065,Aerodromos,1
+512070,Semovientes,1
+512095,Otros,1
+512099,Ajustes por inflación,0
+5125,Contribuciones y afiliaciones,1
+512505,Contribuciones,1
+512510,Afiliaciones y sostenimiento,1
+512599,Ajustes por inflación,0
+5130,Seguros,1
+513005,Manejo,1
+513010,Cumplimiento,1
+513015,Corriente débil,1
+513020,Vida colectiva,1
+513025,Incendio,1
+513030,Terremoto,1
+513035,Sustracción y hurto,1
+513040,Flota y equipo de transporte,1
+513045,Flota y equipo fluvial y/o marítimo,1
+513050,Flota y equipo aéreo,1
+513055,Flota y equipo férreo,1
+513060,Responsabilidad civil y extracontractual,1
+513065,Vuelo,1
+513070,Rotura de maquinaria,1
+513075,Obligatorio accidente de transito,1
+513080,Lucro cesante,1
+513095,Otros,1
+513099,Ajustes por inflación,0
+5135,Servicios,1
+513505,Aseo y vigilancia,1
+513510,Temporales,1
+513515,Asistencia tecnica,1
+513520,Procesamiento electronico de datos,1
+513525,Acueducto y alcantarillado,1
+513530,Energía eléctrica,1
+513535,Teléfono,1
+513540,"Correo, portes y telegramas",1
+513545,Fax y telex,1
+513550,"Transporte, fletes y acarreos",1
+513555,Gas,1
+513595,Otros,1
+513599,Ajustes por inflación,0
+5140,Gastos legales,1
+514005,Notariales,1
+514010,Registro mercantil,1
+514015,Tramites y licencias,1
+514020,Aduaneros,1
+514025,Consulares,1
+514095,Otros,1
+514099,Ajustes por inflación,0
+5145,Mantenimiento y reparaciones,1
+514505,Terrenos,1
+514510,Construcciones y edificaciones,1
+514515,Maquinaria y equipo,1
+514520,Equipo de oficina,1
+514525,Equipo de computación y comunicacion,1
+514530,Equipo medico-cientifico,1
+514535,Equipo de hoteles y restaurantes,1
+514540,Flota y equipo de transporte,1
+514545,Flota y equipo fluvial y/o marítimo,1
+514550,Flota y equipo aéreo,1
+514555,Flota y equipo férreo,1
+514560,Acueductos plantas y redes,1
+514565,Armamento de vigilancia,1
+514570,Vias de comunicacion,1
+514599,Ajustes por inflación,0
+5150,Adecuación e instalación,1
+515005,Instalaciones eléctricas,1
+515010,Arreglos ornamentales,1
+515015,Reparaciones locativas,1
+515095,Otros,1
+515099,Ajustes por inflación,0
+5155,Gastos de viaje,1
+515505,Alojamiento y manutención,1
+515510,Pasajes fluviales y/o marítimos,1
+515515,Pasajes aéreos,1
+515520,Pasajes terrestres,1
+515525,Pasajes férreos,1
+515595,Otros,1
+515599,Ajustes por inflación,0
+5160,Depreciaciones,1
+516005,Construcciones y edificaciones,1
+516010,Maquinaria y equipo,1
+516015,Equipo de oficina,1
+516020,Equipo de computación y comunicacion,1
+516025,Equipo medico - cientifico,1
+516030,Equipo de hoteles y restaurantes,1
+516035,Flota y equipo de transporte,1
+516040,Flota y equipo fluvial y/o marítimo,1
+516045,Flota y equipo aéreo,1
+516050,Flota y equipo férreo,1
+516055,"Acueductos, plantas y redes",1
+516060,Armamento de vigilancia,1
+516099,Ajustes por inflación,0
+5165,Amortizaciones,1
+516505,Vias de comunicacion,1
+516510,Intangibles,1
+516515,Cargos diferidos,1
+516595,Otras,1
+516599,Ajustes por inflación,0
+5195,Diversos,1
+519505,Comisiones,1
+519510,"Libros, suscripciones, periodicos y revistas",1
+519515,Musica ambiental,1
+519520,Gastos de representación y relaciones públicas,1
+519525,Elementos de aseo y cafeteria,1
+519530,"Útiles, papelería y fotocopias",1
+519535,Combustibles y lubricantes,1
+519540,Envases y empaques,1
+519545,Taxis y buses,1
+519550,Estampillas,1
+519555,Microfilmacion,1
+519560,Casino y restaurante,1
+519565,Parqueaderos,1
+519570,Indemnización por daños a terceros,1
+519575,Polvora y similares,1
+519595,Otros,1
+519599,Ajustes por inflación,0
+5199,Provisiones,1
+519905,Inversiones,1
+519910,Deudores,1
+519915,"Propiedades, planta y equipo",1
+519995,Otros activos,1
+519999,Ajustes por inflación,0
+52,Operacionales de ventas,1
+5205,Gastos de personal,1
+520503,Salario integral,1
+520506,Sueldos,1
+520512,Jornales,1
+520515,Horas extras y recargos,1
+520518,Comisiones,1
+520521,Viaticos,1
+520524,Incapacidades,1
+520527,Auxilio de transporte,1
+520530,Cesantias,1
+520533,Intereses sobre cesantias,1
+520536,Prima de servicios,1
+520539,Vacaciones,1
+520542,Primas extralegales,1
+520545,Auxilios,1
+520548,Bonificaciones,1
+520551,Dotación y suministro a trabajadores,1
+520554,Seguros,1
+520557,Cuotas partes pensiones de jubilacion,1
+520558,Amortización calculo actuarial pensiones de jubilacion,1
+520559,Pensiones de jubilacion,1
+520560,Indemnizaciones laborales,1
+520563,Capacitación al personal,1
+520566,Gastos deportivos y de recreacion,1
+520569,Aportes al ISS,1
+520572,Aportes cajas de compensación familiar,1
+520575,Aportes ICBF,1
+520578,Sena,1
+520581,Aportes sindicales,1
+520584,Gastos medicos y drogas,1
+520595,Otros,1
+520599,Ajustes por inflación,0
+5210,Honorarios,1
+521005,Junta directiva,1
+521010,Revisoria fiscal,1
+521015,Auditoria externa,1
+521020,Avaluos,1
+521025,Asesoria juridica,1
+521030,Asesoria financiera,1
+521035,Asesoria tecnica,1
+521095,Otros,1
+521099,Ajustes por inflación,0
+5215,Impuestos,1
+521505,Industria y comercio,1
+521510,De timbres,1
+521515,A la propiedad raiz,1
+521520,Derechos sobre instrumentos publicos,1
+521525,De valorizacion,1
+521530,De turismo,1
+521535,Tasa por utilización de puertos,1
+521540,De vehiculos,1
+521545,De espectaculos publicos,1
+521550,Cuotas de fomento,1
+521555,Licores,1
+521560,Cervezas,1
+521565,Cigarrillos,1
+521570,Iva descontable,1
+521595,Otros,1
+521599,Ajustes por inflación,0
+5220,Arrendamientos,1
+522005,Terrenos,1
+522010,Construcciones y edificaciones,1
+522015,Maquinaria y equipo,1
+522020,Equipo de oficina,1
+522025,Equipo de computación y comunicacion,1
+522030,Equipo medico - cientifico,1
+522035,Equipo de hoteles y restaurantes,1
+522040,Flota y equipo de transporte,1
+522045,Flota y equipo fluvial y/o marítimo,1
+522050,Flota y equipo aéreo,1
+522055,Flota y equipo férreo,1
+522060,Acueductos plantas y redes,1
+522065,Aerodromos,1
+522070,Semovientes,1
+522095,Otros,1
+522099,Ajustes por inflación,0
+5225,Contribuciones y afiliaciones,1
+522505,Contribuciones,1
+522510,Afiliaciones y sostenimiento,1
+522599,Ajustes por inflación,0
+5230,Seguros,1
+523005,Manejo,1
+523010,Cumplimiento,1
+523015,Corriente débil,1
+523020,Vida colectiva,1
+523025,Incendio,1
+523030,Terremoto,1
+523035,Sustracción y hurto,1
+523040,Flota y equipo de transporte,1
+523045,Flota y equipo fluvial y/o marítimo,1
+523050,Flota y equipo aéreo,1
+523055,Flota y equipo férreo,1
+523060,Responsabilidad civil y extracontractual,1
+523065,Vuelo,1
+523070,Rotura de maquinaria,1
+523075,Obligatorio accidente de transito,1
+523080,Lucro cesante,1
+523095,Otros,1
+523099,Ajustes por inflación,0
+5235,Servicios,1
+523505,Aseo y vigilancia,1
+523510,Temporales,1
+523515,Asistencia tecnica,1
+523520,Procesamiento electronico de datos,1
+523525,Acueducto y alcantarillado,1
+523530,Energía eléctrica,1
+523535,Telefono,1
+523540,"Correo, portes y telegramas",1
+523545,Fax y telex,1
+523550,"Transporte, fletes y acarreos",1
+523555,Gas,1
+523560,Propaganda y publicidad,1
+523595,Otros,1
+523599,Ajustes por inflación,0
+5240,Gastos legales,1
+524005,Notariales,1
+524010,Registro mercantil,1
+524015,Tramites y licencias,1
+524020,Aduaneros,1
+524025,Consulares,1
+524095,Otros,1
+524099,Ajustes por inflación,0
+5245,Mantenimiento y reparaciones,1
+524505,Terrenos,1
+524510,Construcciones y edificaciones,1
+524515,Maquinaria y equipo,1
+524520,Equipo de oficina,1
+524525,Equipo de computación y comunicacion,1
+524530,Equipo medico - cientifico,1
+524535,Equipo de hoteles y restaurantes,1
+524540,Flota y equipo de transporte,1
+524545,Flota y equipo fluvial y/o marítimo,1
+524550,Flota y equipo aéreo,1
+524555,Flota y equipo férreo,1
+524560,Acueductos plantas y redes,1
+524565,Armamento de vigilancia,1
+524570,Vias de comunicacion,1
+524599,Ajustes por inflación,0
+5250,Adecuación e instalación,1
+525005,Instalaciones eléctricas,1
+525010,Arreglos ornamentales,1
+525015,Reparaciones locativas,1
+525095,Otros,1
+525099,Ajustes por inflación,0
+5255,Gastos de viaje,1
+525505,Alojamiento y manutencion,1
+525510,Pasajes fluviales y/o marítimos,1
+525515,Pasajes aéreos,1
+525520,Pasajes terrestres,1
+525525,Pasajes férreos,1
+525595,Otros,1
+525599,Ajustes por inflación,0
+5260,Depreciaciones,1
+526005,Construcciones y edificaciones,1
+526010,Maquinaria y equipo,1
+526015,Equipo de oficina,1
+526020,Equipo de computación y comunicacion,1
+526025,Equipo medico - cientifico,1
+526030,Equipo de hoteles y restaurantes,1
+526035,Flota y equipo de transporte,1
+526040,Flota y equipo fluvial y/o marítimo,1
+526045,Flota y equipo aéreo,1
+526050,Flota y equipo férreo,1
+526055,"Acueductos, plantas y redes",1
+526060,Armamento de vigilancia,1
+526065,Envases y empaques,1
+526099,Ajustes por inflación,0
+5265,Amortizaciones,1
+526505,Vias de comunicacion,1
+526510,Intangibles,1
+526515,Cargos diferidos,1
+526595,Otras,1
+526599,Ajustes por inflación,0
+5270,Financieros-reajuste del sistema,1
+527001,A 527098,1
+527099,Ajustes por inflación,0
+5275,Pérdidas método de participación,1
+5295,Diversos,1
+529505,Comisiones,1
+529510,"Libros, suscripciones, periodicos y revistas",1
+529515,Musica ambiental,1
+529520,Gastos de representación y relaciones publicas,1
+529525,Elementos de aseo y cafeteria,1
+529530,"Utiles, papeleria y fotocopias",1
+529535,Combustibles y lubricantes,1
+529540,Envases y empaques,1
+529545,Taxis y buses,1
+529550,Estampillas,1
+529555,Microfilmacion,1
+529560,Casino y restaurante,1
+529565,Parqueaderos,1
+529570,Indemnización por daños a terceros,1
+529575,Polvora y similares,1
+529595,Otros,1
+529599,Ajustes por inflación,0
+5299,Provisiones,1
+529905,Inversiones,1
+529910,Deudores,1
+529915,Inventarios,1
+529920,"Propiedades, planta y equipo",1
+529995,Otros activos,1
+529999,Ajustes por inflación,0
+53,No operacionales,1
+5305,Financieros,1
+530505,Gastos bancarios,1
+530510,Reajuste monetario - upac,1
+530515,Comisiones,1
+530520,Intereses,1
+530525,Diferencia en cambio,1
+530530,Gastos en negociación certificados de cambio,1
+530535,Descuentos comerciales condicionados,1
+530540,Gastos manejo y emisión de bonos,1
+530545,Prima amortizada,1
+530595,Otros,1
+530599,Ajustes por inflación,0
+5310,Pérdida en venta y retiro de bienes,1
+531005,Venta de inversiones,1
+531010,Venta de cartera,1
+531015,Venta de propiedades planta y equipo,1
+531020,Venta de intangibles,1
+531025,Venta de otros activos,1
+531030,Retiro de propiedades planta y equipo,1
+531035,Retiro de otros activos,1
+531040,Perdidas por siniestros,1
+531095,Otros,1
+531099,Ajustes por inflación,0
+5313,Pérdidas método de participación,1
+5315,Gastos extraordinarios,1
+531505,Costas y procesos judiciales,1
+531510,Actividades culturales y civicas,1
+531515,Costos y gastos de ejercicios anteriores,1
+531520,Impuestos asumidos,1
+531595,Otros,1
+531599,Ajustes por inflación,0
+5395,Gastos diversos,1
+539505,Demandas laborales,1
+539510,Demandas por incumplimiento de contratos,1
+539515,Indemnizaciones,1
+539520,"Multas, sanciones y litigios",1
+539525,Donaciones,1
+539530,Constitución de garantias,1
+539535,Amortización de bienes entregados en comodato,1
+539595,Otros,1
+539599,Ajustes por inflación,0
+54,Impuesto de renta y complementarios,1
+5405,Impuesto de renta y complementarios,1
+540505,Impuesto de renta y complementarios,1
+59,Ganancias y pérdidas,1
+5905,Ganancias y pérdidas,1
+590505,Ganancias y perdidas,1
+6,Costos de ventas,1
+61,Costo de ventas y de prestación de servicios,1
+6105,"Agricultura, ganadería, caza y silvicultura",1
+610505,Cultivo de cereales,1
+610510,"Cultivos de hortalizas, legumbres y plantas ornamentales",1
+610515,"Cultivos de frutas, nueces y plantas aromaticas",1
+610520,Cultivo de cafe,1
+610525,Cultivo de flores,1
+610530,Cultivo de caña de azucar,1
+610535,Cultivo de algodón y plantas para material textil,1
+610540,Cultivo de banano,1
+610545,Otros cultivos agrícolas,1
+610550,"Cria de ovejas, cabras, asnos, mulas y burdeganos",1
+610555,Cria de ganado caballar y vacuno.,1
+610560,Producción avicola,1
+610565,Cria de otros animales,1
+610570,Servicios agrícolas y ganaderos,1
+610575,Actividad de caza,1
+610580,Actividad de silvicultura,1
+610595,Actividades conexas,1
+610599,Ajustes por inflación,0
+6110,Pesca,1
+611005,Actividad de pesca,1
+611010,Explotación de criaderos de peces,1
+611095,Actividades conexas,1
+611099,Ajustes por inflación,0
+6115,Explotación de minas y canteras,1
+611505,Carbon,1
+611510,Petroleo crudo,1
+611512,Gas natural,1
+611514,Servicios relacionados con extracción de petroleo y gas,1
+611515,Minerales de hierro,1
+611520,Minerales metaliferos no ferrosos,1
+611525,"Piedra, arena y arcilla",1
+611527,Piedras preciosas,1
+611528,Oro,1
+611530,Otras minas y canteras,1
+611532,Prestación de servicios sector minero,1
+611595,Actividades conexas,1
+611599,Ajustes por inflación,0
+6120,Industrias manufactureras,1
+612001,Producción y procesamiento de carnes y productos carnicos,1
+612002,Productos de pescado,1
+612003,"Productos de frutas, legumbres y hortalizas",1
+612004,Elaboración de aceites y grasas,1
+612005,Elaboración de productos lacteos,1
+612006,Elaboración de productos de molineria,1
+612007,Elaboración de almidones y derivados,1
+612008,Elaboración de alimentos para animales,1
+612009,Elaboración de productos para panaderia,1
+612010,Elaboración de azucar y melazas,1
+612011,"Elaboración de cacao, chocolate y confiteria",1
+612012,Elaboración de pastas y productos farinaceos,1
+612013,Elaboración de productos de cafe,1
+612014,Elaboración de otros productos alimenticios,1
+612015,Elaboración de bebidas alcoholicas y alcohol etilico,1
+612016,Elaboración de vinos,1
+612017,Elaboración de bebidas malteadas y de malta,1
+612018,Elaboración de bebidas no alcoholicas,1
+612019,Elaboración de productos de tabaco,1
+612020,Preparación e hilatura de fibras textiles y tejeduria,1
+612021,Acabado de productos textiles,1
+612022,Elaboración de articulos de materiales textiles,1
+612023,Elaboración de tapices y alfombras,1
+612024,"Elaboración de cuerdas, cordeles, bramantes y redes",1
+612025,Elaboración de otros productos textiles,1
+612026,Elaboración de tejidos,1
+612027,Elaboración de prendas de vestir,1
+612028,"Preparacion, adobo y teñido de pieles",1
+612029,"Curtido, adobo o preparación de cuero",1
+612030,"Elaboración de maletas, bolsos y similares",1
+612031,Elaboración de calzado,1
+612032,"Producción de madera, articulos de madera y corcho",1
+612033,"Elaboración de pasta y productos de madera, papel y carton",1
+612034,Ediciones y publicaciones,1
+612035,Impresion,1
+612036,Servicios relacionados con la edición y la impresion,1
+612037,Reproducción de grabaciones,1
+612038,Elaboración de productos de horno de coque,1
+612039,Elaboración de productos de la refinación de petroleo,1
+612040,Elaboración de sustancias quimicas basicas,1
+612041,Elaboración de abonos y compuestos de nitrogeno,1
+612042,Elaboración de plastico y caucho sintetico,1
+612043,Elaboración de productos quimicos de uso agropecuario,1
+612044,"Elaboración de pinturas, tintas y masillas",1
+612045,Elaboración de productos farmaceuticos y botanicos,1
+612046,"Elaboración de jabones, detergentes y preparados de tocador",1
+612047,Elaboración de otros productos quimicos,1
+612048,Elaboración de fibras,1
+612049,Elaboración de otros productos de caucho,1
+612050,Elaboración de productos de plastico,1
+612051,Elaboración de vidrio y productos de vidrio,1
+612052,"Elaboración de productos de ceramica, loza, piedra, arcilla y porcelana",1
+612053,"Elaboración de cemento, cal y yeso",1
+612054,"Elaboración de articulos de hormigon, cemento y yeso",1
+612055,"Corte, tallado y acabado de la piedra",1
+612056,Elaboración de otros productos minerales no metalicos,1
+612057,Industrias basicas y fundición de hierro y acero,1
+612058,Productos primarios de metales preciosos y de metales no ferrosos,1
+612059,Fundición de metales no ferrosos,1
+612060,Fabricación de productos metalicos para uso estructural,1
+612061,"Forja, prensado, estampado, laminado de metal y pulvimetalurgia",1
+612062,Revestimiento de metales y obras de ingenieria mecanica,1
+612063,Fabricación de articulos de ferreteria,1
+612064,Elaboración de otros productos de metal,1
+612065,Fabricación de maquinaria y equipo,1
+612066,Fabricación de equipos de elevación y manipulacion,1
+612067,Elaboración de aparatos de uso domestico,1
+612068,Elaboración de equipo de oficina,1
+612069,Elaboración de pilas y baterias primarias,1
+612070,Elaboración de equipo de iluminacion,1
+612071,Elaboración de otros tipos de equipo electrico,1
+612072,"Fabricación de equipos de radio, televisión y comunicaciones",1
+612073,Fabricación de aparatos e instrumentos medicos,1
+612074,Fabricación de instrumentos de medición y control,1
+612075,Fabricación de instrumentos de optica y equipo fotografico,1
+612076,Fabricación de relojes,1
+612077,Fabricación de vehiculos automotores,1
+612078,Fabricación de carrocerias para automotores,1
+612079,Fabricación de partes piezas y accesorios para automotores,1
+612080,Fabricación y reparación de buques y otras embarcaciones,1
+612081,Fabricación de locomotoras y material rodante para ferrocarriles,1
+612082,Fabricación de aeronaves,1
+612083,Fabricación de motocicletas,1
+612084,Fabricación de bicicletas y sillas de ruedas,1
+612085,Fabricación de otros tipos de transporte,1
+612086,Fabricación de muebles,1
+612087,Fabricación de joyas y articulos conexos,1
+612088,Fabricación de instrumentos de musica,1
+612089,Fabricación de articulos y equipo para deporte,1
+612090,Fabricación de juegos y juguetes,1
+612091,Reciclamiento de desperdicios,1
+612095,Productos de otras industrias manufactureras,1
+612099,Ajustes por inflación,0
+6125,"Suministro de electricidad, gas y agua",1
+612505,"Generacion, captación y distribución de Energía eléctrica",1
+612510,Fabricación de gas y distribución de combustibles gaseosos,1
+612515,"Captacion, depuración y distribución de agua",1
+612595,Actividades conexas,1
+612599,Ajustes por inflación,0
+6130,Construcción,1
+613005,Preparación de terrenos,1
+613010,Construcción de edificios y obras de ingenieria civil,1
+613015,Acondicionamiento de edificios,1
+613020,Terminación de edificaciones,1
+613025,Alquiler de equipo con operario,1
+613095,Actividades conexas,1
+613099,Ajustes por inflación,0
+6135,Comercio al por mayor y al por menor,1
+613502,Venta de vehiculos automotores,1
+613504,"Mantenimiento, reparación y lavado de vehiculos automotores",1
+613506,"Venta de partes, piezas y accesorios de vehiculos automotores",1
+613508,"Venta de combustibles solidos, liquidos, gaseosos",1
+613510,"Venta de lubricantes, aditivos, llantas y lujos para automotores",1
+613512,Venta a cambio de retribución o por contrata,1
+613514,"Venta de insumos, materias primas agropecuarias y flores",1
+613516,Venta de otros insumos y materias primas no agropecuarias,1
+613518,Venta de animales vivos y cueros,1
+613520,Venta de productos en almacenes no especializados,1
+613522,Venta de productos agropecuarios,1
+613524,"Venta de productos textiles, de vestir, de cuero y calzado",1
+613526,Venta de papel y carton,1
+613528,"Venta de libros, revistas, elementos de papeleria, utiles y textos escolares",1
+613530,"Venta de juegos, juguetes y articulos deportivos",1
+613532,Venta de instrumentos quirurgicos y ortopedicos,1
+613534,Venta de articulos en relojerias y joyerias,1
+613536,Venta de electrodomesticos y muebles,1
+613538,"Venta de productos de aseo, farmaceuticos, medicinales, y articulos de tocador",1
+613540,"Venta de cubiertos, vajillas, cristaleria, porcelanas, ceramicas y otros articulos de uso domestico",1
+613542,"Venta de materiales de construccion, fontaneria y calefaccion",1
+613544,Venta de pinturas y lacas,1
+613546,Venta de productos de vidrios y marqueteria,1
+613548,Venta de herramientas y articulos de ferreteria,1
+613550,Venta de quimicos,1
+613552,"Venta de productos intermedios, desperdicios y desechos",1
+613554,"Venta de maquinaria, equipo de oficina y programas de computador",1
+613556,Venta de articulos en cacharrerias y miscelaneas,1
+613558,Venta de instrumentos musicales,1
+613560,Venta de articulos en casas de empeño y prenderias,1
+613562,Venta de equipo fotografico,1
+613564,Venta de equipo optico y de precision,1
+613566,Venta de empaques,1
+613568,Venta de equipo profesional y cientifico,1
+613570,"Venta de loterias, rifas, chance, apuestas y similares",1
+613572,Reparación de efectos personales y electrodomesticos,1
+613595,Venta de otros productos,1
+613599,Ajustes por inflación,0
+6140,Hoteles y restaurantes,1
+614005,Hoteleria,1
+614010,Campamento y otros tipos de hospedaje,1
+614015,Restaurantes,1
+614020,Bares y cantinas,1
+614095,Actividades conexas,1
+614099,Ajustes por inflación,0
+6145,"Transporte, almacenamiento y comunicaciones",1
+614505,Servicio de transporte por carretera,1
+614510,Servicio de transporte por via ferrea,1
+614515,Servicio de transporte por via acuatica,1
+614520,Servicio de transporte por via aerea,1
+614525,Servicio de transporte por tuberias,1
+614530,Manipulación de carga,1
+614535,Almacenamiento y deposito,1
+614540,Servicios complementarios para el transporte,1
+614545,Agencias de viaje,1
+614550,Otras agencias de transporte,1
+614555,Servicio postal y de correo,1
+614560,Servicio telefonico,1
+614565,Servicio de telegrafo,1
+614570,Servicio de transmisión de datos,1
+614575,Servicio de radio y televisión por cable,1
+614580,Transmisión de sonido e imagenes por contrato,1
+614595,Actividades conexas,1
+614599,Ajustes por inflación,0
+6150,Actividad financiera,1
+615005,De inversiones,1
+615010,De servicio de bolsa,1
+615099,Ajustes por inflación,0
+6155,"Actividades inmobiliarias, empresariales y de alquiler",1
+615505,Arrendamientos de bienes inmuebles,1
+615510,Inmobiliarias por retribución o contrata,1
+615515,Alquiler equipo de transporte,1
+615520,Alquiler maquinaria y equipo,1
+615525,Alquiler de efectos personales y enseres domesticos,1
+615530,Consultoria en equipo y programas de informatica,1
+615535,Procesamiento de datos,1
+615540,Mantenimiento y reparación de maquinaria de oficina,1
+615545,Investigaciones cientificas y de desarrollo,1
+615550,Actividades empresariales de consultoria,1
+615555,Publicidad,1
+615560,Dotación de personal,1
+615565,Investigación y seguridad,1
+615570,Limpieza de inmuebles,1
+615575,Fotografia,1
+615580,Envase y empaque,1
+615585,Fotocopiado,1
+615590,Mantenimiento y reparación de maquinaria y equipo,1
+615595,Actividades conexas,1
+615599,Ajustes por inflación,0
+6160,Enseñanza,1
+616005,Actividades relacionadas con la educacion,1
+616099,Ajustes por inflación,0
+6165,Servicios sociales y de salud,1
+616505,Servicio hospitalario,1
+616510,Servicio medico,1
+616515,Servicio odontologico,1
+616520,Servicio de laboratorio,1
+616525,Actividades veterinarias,1
+616530,Actividades de servicios sociales,1
+616595,Actividades conexas,1
+616599,Ajustes por inflación,0
+6170,"Otras actividades de servicios comunitarios, sociales y personales",1
+617005,Eliminación de desperdicios y aguas residuales,1
+617010,Actividades de asociacion,1
+617015,Producción y distribución de filmes y videocintas,1
+617020,Exhibición de filmes y videocintas,1
+617025,Actividad de radio y television,1
+617030,"Actividad teatral, musical y artistica",1
+617035,Grabación y producción de discos,1
+617040,Entretenimiento y esparcimiento,1
+617045,Agencias de noticias,1
+617050,Lavanderias y similares,1
+617055,Peluquerias y similares,1
+617060,Servicios funerarios,1
+617065,Zonas francas,1
+617095,Actividades conexas,1
+617099,Ajustes por inflación,0
+62,Compras,1
+6205,De mercancías,1
+620599,Ajustes por inflación,0
+6210,De materias primas,1
+621099,Ajustes por inflación,0
+6215,De materiales indirectos,1
+621599,Ajustes por inflación,0
+6220,Compra de energía,1
+622001,A 622098,1
+622099,Ajustes por inflación,0
+6225,Devoluciones en compras (CR),1
+622599,Ajustes por inflación,0
+7,Costos de producción o de operación,1
+71,Materia prima,1
+72,Mano de obra directa,1
+73,Costos indirectos,1
+74,Contratos de servicios,1
+8,Cuentas de orden deudoras,1
+81,Derechos contingentes,1
+8105,Bienes y valores entregados en custodia,1
+810505,Valores mobiliarios,1
+810510,Bienes muebles,1
+810599,Ajustes por inflación,0
+8110,Bienes y valores entregados en garantía,1
+811005,Valores mobiliarios,1
+811010,Bienes muebles,1
+811015,Bienes inmuebles,1
+811020,Contratos de ganado en participacion,1
+811099,Ajustes por inflación,0
+8115,Bienes y valores en poder de terceros,1
+811505,En arrendamiento,1
+811510,En prestamo,1
+811515,En deposito,1
+811520,En consignacion,1
+811599,Ajustes por inflación,0
+8120,Litigios y/o demandas,1
+812005,Ejecutivos,1
+812010,Incumplimiento de contratos,1
+8125,Promesas de compraventa,1
+8195,Diversas,1
+819505,Valores adquiridos por recibir,1
+819595,Otras,1
+819599,Ajustes por inflación.,0
+82,Deudoras fiscales,1
+83,Deudoras de control,1
+8305,Bienes recibidos en arrendamiento financiero,1
+830505,Bienes muebles,1
+830510,Bienes inmuebles,1
+830599,Ajustes por inflación,0
+8310,Títulos de inversión no colocados,1
+831005,Acciones,1
+831010,Bonos,1
+831095,Otros,1
+8315,"Propiedades, planta y equipo totalmente depreciados, agotados y/o amortizados",1
+831506,Materiales proyectos petroleros,1
+831516,Construcciones y edificaciones,1
+831520,Maquinaria y equipo,1
+831524,Equipo de oficina,1
+831528,Equipo de computación y comunicacion,1
+831532,Equipo medico - cientifico,1
+831536,Equipo de hoteles y restaurantes,1
+831540,Flota y equipo de transporte,1
+831544,Flota y equipo fluvial y/o marítimo,1
+831548,Flota y equipo aéreo,1
+831552,Flota y equipo férreo,1
+831556,"Acueductos, plantas y redes",1
+831560,Armamento de vigilancia,1
+831562,Envases y empaques,1
+831564,Plantaciones agrícolas y forestales,1
+831568,Vias de comunicacion,1
+831572,Minas y canteras,1
+831576,Pozos artesianos,1
+831580,Yacimientos,1
+831584,Semovientes,1
+831599,Ajustes por inflación,0
+8320,Créditos a favor no utilizados,1
+832005,Pais,1
+832010,Exterior,1
+8325,Activos castigados,1
+832505,Inversiones,1
+832510,Deudores,1
+832595,Otros activos,1
+8330,Títulos de inversión amortizados,1
+833005,Bonos,1
+833095,Otros,1
+8335,Capitalización por revalorización de patrimonio,1
+8395,Otras cuentas deudoras de control,1
+839505,Cheques postfechados,1
+839510,Certificados de deposito a termino,1
+839515,Cheques devueltos,1
+839520,Bienes y valores en fideicomiso,1
+839525,Intereses sobre deudas vencidas,1
+839595,Diversas,1
+839599,Ajustes por inflación,0
+8399,Ajustes por inflación activos,0
+839905,Inversiones,1
+839910,Inventarios,1
+839915,Propiedades planta y equipo,1
+839920,Intangibles,1
+839925,Cargos diferidos,1
+839995,Otros activos,1
+84,Derechos contingentes por contra (CR),1
+85,Deudoras fiscales por contra (CR),1
+86,Deudoras de control por contra (CR),1
+9,Cuentas de orden acreedoras,1
+91,Responsabilidades contingentes,1
+9105,Bienes y valores recibidos en custodia,1
+910505,Valores mobiliarios,1
+910510,Bienes muebles,1
+910599,Ajustes por inflación,0
+9110,Bienes y valores recibidos en garantía,1
+911005,Valores mobiliarios,1
+911010,Bienes muebles,1
+911015,Bienes inmuebles,1
+911020,Contratos de ganado en participacion,1
+911099,Ajustes por inflación,0
+9115,Bienes y valores recibidos de terceros,1
+911505,En arrendamiento,1
+911510,En prestamo,1
+911515,En deposito,1
+911520,En consignacion,1
+911525,En comodato,1
+911599,Ajustes por inflación,0
+9120,Litigios y/o demandas,1
+912005,Laborales,1
+912010,Civiles,1
+912015,Administrativos o arbitrales,1
+912020,Tributarios,1
+9125,Promesas de compraventa,1
+9130,Contratos de administración delegada,1
+9135,Cuentas en participación,1
+9195,Otras responsabilidades contingentes,1
+92,Acreedoras fiscales,1
+93,Acreedoras de control,1
+9305,Contratos de arrendamiento financiero,1
+930505,Bienes muebles,1
+930510,Bienes inmuebles,1
+9395,Otras cuentas de orden acreedoras de control,1
+939505,Documentos por cobrar descontados,1
+939510,Convenios de pago,1
+939515,Contratos de construcciones e instalaciones por ejecutar,1
+939520,Pedidos colocados,1
+939525,Adjudicaciones pendientes de legalizar,1
+939530,Reserva articulo 3o. ley 4/80,1
+939535,Reserva costo reposición semovientes,1
+939599,Ajustes por inflación,0
+9399,Ajustes por inflación patrimonio,0
+939905,Capital social,1
+939910,Superavit de capital,1
+939915,Reservas,1
+939925,"Dividendos o participaciones decretadas en acciones, cuotas o partes de interes social",1
+939930,Resultados de ejercicios anteriores,1
+94,Responsabilidades contingentes por contra (DB),1
+95,Acreedoras fiscales por contra (DB),1
+96,Acreedoras de control por contra (DB),1

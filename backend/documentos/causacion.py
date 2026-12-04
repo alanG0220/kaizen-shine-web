@@ -215,7 +215,7 @@ def aprobar(documento: Documento, usuario, cambios=None, revisar_solo=False, reg
         m = c.movimientos.filter(pk=mov_id).first()
         if m is None:
             raise NoSePuedeAprobar(f"El movimiento {mov_id} no es de este documento.")
-        if not CuentaPUC.objects.filter(pk=cuenta_id, empresa=empresa, movimiento=True).exists():
+        if not CuentaPUC.objects.filter(pk=cuenta_id, empresa=empresa, movimiento=True, activa=True).exists():
             raise NoSePuedeAprobar("La cuenta no existe en el plan de cuentas de la empresa o no acepta movimiento.")
         if m.clase != "GAS":
             raise NoSePuedeAprobar("Solo se cambian a mano las cuentas de costo o gasto; impuestos y retenciones "
