@@ -161,7 +161,7 @@ function CajaOperacion({ empresa, configura, configurar }) {
               })
             }
           />
-          <Carta carta={carta} venta={venta || mesaNueva} agregar={(item, opciones) =>
+          <Carta carta={carta} venta={venta || mesaNueva} punto={carta.puntos.find((p) => String(p.id) === String(puntoId))} agregar={(item, opciones) =>
             hacer(() =>
               venta
                 ? enviar(`/api/pos/ventas/${venta.id}/agregar/`, { item: item.id, opciones })
@@ -286,7 +286,13 @@ function Cuentas({ estado, reloj, actual, mesaNueva, abrir, ocupar, nueva }) {
   );
 }
 
-function Carta({ carta, venta, agregar }) {
+/** Precio que se cobra: el de la lista que el punto usa en el canal de la cuenta, o el de la carta. */
+function precioDe(item, punto, venta) {
+  const lista = punto?.listas?.[venta?.canal || "MES"];
+  return lista && item.precios?.[lista] != null ? item.precios[lista] : item.precio;
+}
+
+function Carta({ carta, venta, punto, agregar }) {
   const [categoria, setCategoria] = useState("fav");
   const [buscar, setBuscar] = useState("");
   const [eligiendo, setEligiendo] = useState(null);
@@ -319,19 +325,19 @@ function Carta({ carta, venta, agregar }) {
         {items.map((i) => (
           <button key={i.id} className="item" disabled={!venta} onClick={() => tocar(i)}>
             <b>{i.nombre}</b>
-            <span>{pesos(i.precio)}</span>
+            <span>{pesos(precioDe(i, punto, venta))}</span>
           </button>
         ))}
         {items.length === 0 && <p className="vacio">{categoria === "fav" && !buscar ? "Marque productos como favoritos para verlos aquí." : "Sin productos."}</p>}
       </div>
       {eligiendo && (
-        <Selecciones item={eligiendo} cancelar={() => setEligiendo(null)} listo={(ops) => (agregar(eligiendo, ops), setEligiendo(null))} />
+        <Selecciones item={eligiendo} precio={precioDe(eligiendo, punto, venta)} cancelar={() => setEligiendo(null)} listo={(ops) => (agregar(eligiendo, ops), setEligiendo(null))} />
       )}
     </div>
   );
 }
 
-function Selecciones({ item, cancelar, listo }) {
+function Selecciones({ item, precio, cancelar, listo }) {
   const [elegidas, setElegidas] = useState(new Set());
   const adicional = item.selecciones.flatMap((g) => g.opciones).filter((o) => elegidas.has(o.id))
     .reduce((s, o) => s + Number(o.ajuste_precio), 0);
@@ -375,7 +381,7 @@ function Selecciones({ item, cancelar, listo }) {
           <button type="button" className="secundario" onClick={cancelar}>Cancelar</button>
           <button type="button" disabled={faltan.length > 0} onClick={() => listo([...elegidas])}
             title={faltan.length ? `Falta elegir: ${faltan.map((g) => g.nombre).join(", ")}` : ""}>
-            Agregar {pesos(Number(item.precio) + adicional)}
+            Agregar {pesos(Number(precio ?? item.precio) + adicional)}
           </button>
         </div>
       </div>

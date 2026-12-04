@@ -31,6 +31,9 @@ const SECCIONES = [
       CUENTA("cuenta_domicilio_propio", "Cuenta domicilio propio", "Cuenta clase 4"),
       CUENTA("cuenta_inventario", "Cuenta de inventario"),
       CUENTA("cuenta_costo", "Cuenta de costo"),
+      { nombre: "lista_mesa", etiqueta: "Lista de precios en mesa", tipo: "select", opciones: "listas", oculto: true, ayuda: "Vacío: el precio de la carta." },
+      { nombre: "lista_llevar", etiqueta: "Lista de precios para llevar", tipo: "select", opciones: "listas", oculto: true },
+      { nombre: "lista_domicilio", etiqueta: "Lista de precios a domicilio", tipo: "select", opciones: "listas", oculto: true },
       { nombre: "activo", etiqueta: "Activo", tipo: "bool", predeterminado: true },
     ],
   },
@@ -83,10 +86,30 @@ const SECCIONES = [
       { nombre: "precio", etiqueta: "Precio", tipo: "dinero", requerido: true },
       { nombre: "tarifa_inc", etiqueta: "INC %", tipo: "numero", predeterminado: 8 },
       { nombre: "tarifa_iva", etiqueta: "IVA %", tipo: "numero", predeterminado: 0, oculto: true },
+      { nombre: "impuesto_mesa", etiqueta: "Impuesto en mesa", tipo: "select", opciones: "impuesto", predeterminado: "AUT", oculto: true,
+        ayuda: "Ej. impoconsumo en la mesa e IVA para llevar. Las tiendas del grupo 1 del SIMPLE: Sin impuesto." },
+      { nombre: "impuesto_llevar", etiqueta: "Impuesto para llevar", tipo: "select", opciones: "impuesto", predeterminado: "AUT", oculto: true },
+      { nombre: "impuesto_domicilio", etiqueta: "Impuesto a domicilio", tipo: "select", opciones: "impuesto", predeterminado: "AUT", oculto: true },
       { nombre: "receta", etiqueta: "Receta", tipo: "select", opciones: "recetas", oculto: true },
       { nombre: "producto", etiqueta: "Producto de inventario (reventa)", tipo: "select", opciones: "productos", oculto: true },
       { nombre: "favorito", etiqueta: "Favorito", tipo: "bool" },
       { nombre: "activo", etiqueta: "Activo", tipo: "bool", predeterminado: true },
+    ],
+  },
+  {
+    id: "listas", titulo: "Listas de precios",
+    ayuda: "Precios distintos a los de la carta, p. ej. «Para llevar» o «Domicilio». Cada punto de venta elige qué lista usa en cada canal (Puntos de venta → Más opciones).",
+    campos: [
+      { nombre: "nombre", etiqueta: "Lista", tipo: "texto", requerido: true },
+      { nombre: "activa", etiqueta: "Activa", tipo: "bool", predeterminado: true },
+    ],
+  },
+  {
+    id: "precios-lista", titulo: "Precios de cada lista", ayuda: "Si un producto no está en la lista, se cobra el precio de la carta. También se cargan desde el Excel con columnas «Precio <lista>».",
+    campos: [
+      { nombre: "lista", etiqueta: "Lista", tipo: "select", opciones: "listas", requerido: true },
+      { nombre: "item", etiqueta: "Producto de la carta", tipo: "select", opciones: "carta", requerido: true },
+      { nombre: "precio", etiqueta: "Precio (con impuestos)", tipo: "dinero", requerido: true },
     ],
   },
   {
@@ -152,7 +175,7 @@ const SECCIONES = [
 const GRUPOS_MENU = [
   ["Puntos de venta", ["puntos", "resoluciones"]],
   ["Salón", ["zonas", "mesas"]],
-  ["Carta", ["categorias", "carta", "grupos", "opciones", "selecciones-item"]],
+  ["Carta", ["categorias", "carta", "listas", "precios-lista", "grupos", "opciones", "selecciones-item"]],
   ["Impresión", ["impresoras", "rutas"]],
   ["Domicilios", ["plataformas"]],
 ];
@@ -167,10 +190,10 @@ export default function ConfiguracionPOS({ empresa, volver }) {
   const [recarga, setRecarga] = useState(0);
 
   async function cargarListas() {
-    const [puntos, resoluciones, categorias, carta, grupos] = await Promise.all(
-      ["puntos", "resoluciones", "categorias", "carta", "grupos"].map((r) => api(`/api/pos/config/${r}/`)));
+    const [puntos, resoluciones, categorias, carta, grupos, listasPrecios] = await Promise.all(
+      ["puntos", "resoluciones", "categorias", "carta", "grupos", "listas"].map((r) => api(`/api/pos/config/${r}/`)));
     setListas((l) => ({
-      ...l, puntos, categorias, grupos,
+      ...l, puntos, categorias, grupos, listas: listasPrecios,
       resoluciones: resoluciones.map((r) => ({ id: r.id, nombre: `${r.tipo_documento === "20" ? "POS" : "FE"} ${r.prefijo}${r.desde}–${r.prefijo}${r.hasta} (${r.numero_resolucion})` })),
       carta: carta.map((i) => ({ id: i.id, nombre: `${i.codigo ? `${i.codigo} · ` : ""}${i.nombre}` })),
     }));
@@ -269,7 +292,8 @@ function CargaCarta({ alCambiar }) {
       <div className="opciones-carga">
         <div>
           <h5>Desde Excel</h5>
-          <p className="ayuda">Columnas: Categoría, Nombre, Precio (con impuestos) y, si aplica, Código, Impoconsumo %, IVA % y Tipo (plato o producto).
+          <p className="ayuda">Columnas: Categoría, Nombre, Precio (con impuestos) y, si aplica, Código, Impoconsumo %, IVA %, Tipo (plato o producto), Receta,
+            Impuesto mesa / para llevar / domicilio (Impoconsumo, IVA o Ninguno) y una columna «Precio …» por cada lista de precios.
             <a href="#" onClick={(e) => (e.preventDefault(), descargar("/api/pos/config/carta/plantilla/", "plantilla-carta-kaizen.xlsx").catch((x) => setError(x.message)))}> Descargar plantilla</a></p>
           <input type="file" accept=".xlsx,.xlsm" onChange={(e) => setArchivo(e.target.files[0])} />
           <button disabled={!archivo || ocupado} onClick={excel}>{ocupado ? "Cargando…" : "Importar carta"}</button>
@@ -289,7 +313,8 @@ function CargaCarta({ alCambiar }) {
         <div className="resultado-carga">
           <p>{r.creados.length} nuevos · {r.actualizados.length} actualizados
             {r.recetas_borrador.length > 0 && ` · ${r.recetas_borrador.length} platos sin receta (quedaron en borrador para completarla)`}
-            {r.productos_nuevos.length > 0 && ` · ${r.productos_nuevos.length} productos de reventa nuevos`}</p>
+            {r.productos_nuevos.length > 0 && ` · ${r.productos_nuevos.length} productos de reventa nuevos`}
+            {r.listas?.length > 0 && ` · listas de precios: ${r.listas.join(", ")}`}</p>
           {r.errores.length > 0 && <ul>{r.errores.map((x, i) => <li key={i} className="error">{x}</li>)}</ul>}
         </div>
       )}
