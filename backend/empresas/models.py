@@ -120,6 +120,14 @@ class Empresa(models.Model):
     gran_contribuyente = models.BooleanField(default=False)
     autorretenedor = models.BooleanField(default=False)
     regimen_simple = models.BooleanField(default=False)
+    responsabilidades = models.CharField(
+        "Responsabilidades del RUT (casilla 53)", max_length=120, blank=True,
+        help_text="Códigos separados por coma, ej. 05,07,48,52.",
+    )
+    datos_rut = models.JSONField(
+        "Datos leídos del RUT", default=dict, blank=True,
+        help_text="Dirección, municipio, actividades CIIU, representante legal y fecha del formulario.",
+    )
     municipios_ica = models.CharField(
         "Municipios donde es agente de ReteICA (códigos DANE separados por coma, ej. 11001)", max_length=200, blank=True
     )

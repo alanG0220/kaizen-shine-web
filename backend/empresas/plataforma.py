@@ -70,6 +70,9 @@ def _empresa_json(e):
     return {"id": e.id, "nit": e.nit, "dv": e.dv, "razon_social": e.razon_social, "programa_contable": e.programa_contable,
             "activa": e.activa, "agente_retencion": e.agente_retencion, "gran_contribuyente": e.gran_contribuyente,
             "autorretenedor": e.autorretenedor, "regimen_simple": e.regimen_simple,
+            "agente_retencion_iva": e.agente_retencion_iva,
+            "responsabilidades": [c for c in e.responsabilidades.split(",") if c],
+            "rut_fecha": (e.datos_rut or {}).get("fecha_formulario", ""),
             "modulos": sorted(m.modulo for m in e.modulos.all() if m.activo)}
 
 
@@ -144,6 +147,9 @@ class EmpresaEntrada(serializers.Serializer):
     gran_contribuyente = serializers.BooleanField(default=False)
     autorretenedor = serializers.BooleanField(default=False)
     regimen_simple = serializers.BooleanField(default=False)
+    agente_retencion_iva = serializers.BooleanField(default=False)
+    responsabilidades = serializers.ListField(child=serializers.RegexField(r"^\d{1,2}$"), required=False)
+    datos_rut = serializers.DictField(required=False)
     modulos = serializers.ListField(child=serializers.ChoiceField(choices=sorted(CODIGOS_MODULO)), required=False)
     predeterminados = serializers.BooleanField(default=True)
 
@@ -164,6 +170,8 @@ def crear_empresa(request):
         return Response({"dv": [f"El dígito de verificación de ese NIT es {calculado}."]}, status=400)
     modulos, predeterminados = d.pop("modulos", []), d.pop("predeterminados")
     d["dv"] = calculado
+    d["responsabilidades"] = ",".join(sorted({c.zfill(2) for c in d.pop("responsabilidades", [])}))
+    d["datos_rut"] = _datos_rut(d.pop("datos_rut", None))
     with transaction.atomic():
         e = _guardar(Empresa(organizacion=o, **d))
         ModuloEmpresa.objects.bulk_create([ModuloEmpresa(empresa=e, modulo=m) for m in sorted(set(modulos))])
@@ -176,6 +184,41 @@ def crear_empresa(request):
     return Response(_empresa_json(e), status=201)
 
 
+# Solo se guardan estas claves del RUT leído (nada del archivo en sí).
+_CLAVES_RUT = ("tipo_contribuyente", "nombre_comercial", "direccion", "departamento", "municipio", "correo", "telefono",
+               "ciiu_principal", "ciiu_principal_desde", "ciiu_secundaria", "otras_actividades", "representante_legal",
+               "fecha_formulario")
+
+
+def _datos_rut(datos):
+    return {k: datos[k] for k in _CLAVES_RUT if datos and k in datos}
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def leer_rut(request):
+    """Lee el PDF del RUT y devuelve los datos para prellenar el formulario. No guarda nada."""
+    from .rut import RutIlegible, leer
+
+    archivo = request.FILES.get("archivo")
+    if archivo is None:
+        return Response({"archivo": ["Adjunte el RUT en PDF."]}, status=400)
+    if archivo.size > 5 * 1024 * 1024:
+        return Response({"archivo": ["El archivo supera 5 MB."]}, status=400)
+    try:
+        datos = leer(archivo.read())
+    except RutIlegible as exc:
+        return Response({"archivo": [str(exc)]}, status=400)
+    if datos["nit"]:
+        calculado = digito_verificacion(datos["nit"])
+        datos["dv_valido"] = not datos["dv"] or datos["dv"] == calculado
+        datos["dv"] = datos["dv"] or calculado
+    existentes = Empresa.objects.filter(nit=datos["nit"], organizacion__in=_organizaciones(request), es_plantilla=False)
+    datos["empresas_existentes"] = [{"id": e.id, "organizacion": e.organizacion_id, "razon_social": e.razon_social}
+                                    for e in existentes]
+    return Response(datos)
+
+
 class EmpresaCambio(serializers.Serializer):
     razon_social = serializers.CharField(max_length=200, required=False)
     programa_contable = serializers.ChoiceField(choices=Empresa.Programa.choices, required=False)
@@ -184,6 +227,9 @@ class EmpresaCambio(serializers.Serializer):
     gran_contribuyente = serializers.BooleanField(required=False)
     autorretenedor = serializers.BooleanField(required=False)
     regimen_simple = serializers.BooleanField(required=False)
+    agente_retencion_iva = serializers.BooleanField(required=False)
+    responsabilidades = serializers.ListField(child=serializers.RegexField(r"^\d{1,2}$"), required=False)
+    datos_rut = serializers.DictField(required=False)
 
 
 @api_view(["PATCH"])
@@ -194,7 +240,12 @@ def editar_empresa(request, pk):
         raise NotFound("Empresa no encontrada.")
     s = EmpresaCambio(data=request.data)
     s.is_valid(raise_exception=True)
-    for k, v in s.validated_data.items():
+    d = dict(s.validated_data)
+    if "responsabilidades" in d:
+        d["responsabilidades"] = ",".join(sorted({c.zfill(2) for c in d["responsabilidades"]}))
+    if "datos_rut" in d:
+        d["datos_rut"] = _datos_rut(d["datos_rut"])
+    for k, v in d.items():
         setattr(e, k, v)
     _guardar(e)
     return Response(_empresa_json(e))

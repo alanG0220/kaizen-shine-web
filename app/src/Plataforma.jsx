@@ -169,13 +169,62 @@ function FormOrganizacion({ datos, org, cerrar, listo }) {
 
 function FormEmpresa({ datos, org, cerrar, listo }) {
   const [f, setF] = useState({ nit: "", dv: "", razon_social: "", programa_contable: "SIIGO", agente_retencion: true, gran_contribuyente: false,
-    autorretenedor: false, regimen_simple: false, modulos: [], predeterminados: true });
+    autorretenedor: false, regimen_simple: false, agente_retencion_iva: false, modulos: [], predeterminados: true });
+  const [rut, setRut] = useState(null); // datos leídos del RUT
+  const [leyendo, setLeyendo] = useState(false);
+  const [errorRut, setErrorRut] = useState(null);
   const { enviarForm, error, errores, enviando } = useEnvio(listo);
   const alternar = (m) => setF({ ...f, modulos: f.modulos.includes(m) ? f.modulos.filter((x) => x !== m) : [...f.modulos, m] });
   const si = (k, texto) => <label className="campo-si"><input type="checkbox" checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} />{texto}</label>;
+
+  async function leerRut(archivo) {
+    if (!archivo) return;
+    setLeyendo(true);
+    setErrorRut(null);
+    try {
+      const cuerpo = new FormData();
+      cuerpo.append("archivo", archivo);
+      const d = await api("/api/plataforma/rut/", { method: "POST", body: cuerpo, sinEmpresa: true });
+      setRut(d);
+      setF((x) => ({ ...x, nit: d.nit, dv: d.dv, razon_social: d.razon_social, agente_retencion: d.agente_retencion,
+        agente_retencion_iva: d.agente_retencion_iva, gran_contribuyente: d.gran_contribuyente,
+        autorretenedor: d.autorretenedor, regimen_simple: d.regimen_simple }));
+    } catch (e) {
+      setRut(null);
+      setErrorRut(e.message);
+    } finally {
+      setLeyendo(false);
+    }
+  }
+
+  const cuerpo = () => ({ ...f, organizacion: org.id,
+    ...(rut ? { responsabilidades: rut.responsabilidades.map((r) => r.codigo), datos_rut: rut } : {}) });
   return (
     <form className="form-plataforma" onSubmit={(e) => (e.preventDefault(),
-      enviarForm("/api/plataforma/empresas/", "POST", { ...f, organizacion: org.id }, `Se creó ${f.razon_social}.`))}>
+      enviarForm("/api/plataforma/empresas/", "POST", cuerpo(), `Se creó ${f.razon_social}.`))}>
+      <div className="rut-carga">
+        <label className="boton-archivo">{leyendo ? "Leyendo RUT…" : rut ? "Leer otro RUT" : "Crear desde el RUT (PDF)"}
+          <input type="file" accept="application/pdf" hidden disabled={leyendo} onChange={(e) => leerRut(e.target.files[0])} /></label>
+        <span className="ayuda">El PDF que se descarga del portal de la DIAN (no escaneado). Solo se guardan los datos; el archivo no.</span>
+      </div>
+      {errorRut && <p className="error">{errorRut}</p>}
+      {rut && (
+        <div className="rut-resumen">
+          {!rut.dv_valido && <p className="error">El dígito de verificación del RUT no coincide con el NIT: revise el documento.</p>}
+          {rut.empresas_existentes.length > 0 && <p className="error">Ya existe una empresa con este NIT: {rut.empresas_existentes.map((e) => e.razon_social).join(", ")}.</p>}
+          <dl>
+            <dt>Dirección</dt><dd>{rut.direccion || "—"} · {rut.municipio.nombre} ({rut.municipio.codigo})</dd>
+            <dt>Correo · teléfono</dt><dd>{rut.correo || "—"} · {rut.telefono || "—"}</dd>
+            <dt>Actividades CIIU</dt><dd>{[rut.ciiu_principal, rut.ciiu_secundaria, ...rut.otras_actividades].filter(Boolean).join(" · ") || "—"}</dd>
+            <dt>Representante legal</dt><dd>{rut.representante_legal.nombre || "—"}</dd>
+            <dt>Fecha del RUT</dt><dd>{rut.fecha_formulario || "—"}</dd>
+          </dl>
+          <div className="responsabilidades">
+            {rut.responsabilidades.map((r) => <span key={r.codigo} className="chip" title={r.nombre}>{r.codigo} · {r.nombre}</span>)}
+          </div>
+          <p className="ayuda">Las casillas de abajo se marcaron según las responsabilidades del RUT. Revíselas antes de crear la empresa.</p>
+        </div>
+      )}
       <div className="campos">
         <label>Razón social<input required value={f.razon_social} onChange={(e) => setF({ ...f, razon_social: e.target.value })} />{error("razon_social")}</label>
         <label>NIT (sin dígito)<input required inputMode="numeric" value={f.nit} onChange={(e) => setF({ ...f, nit: e.target.value.replace(/\D/g, "") })} />{error("nit")}</label>
@@ -183,8 +232,8 @@ function FormEmpresa({ datos, org, cerrar, listo }) {
         <label>Programa contable<select value={f.programa_contable} onChange={(e) => setF({ ...f, programa_contable: e.target.value })}>{datos.programas.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>
       </div>
       <div className="opciones">
-        {si("agente_retencion", "Agente de retención")}{si("gran_contribuyente", "Gran contribuyente")}
-        {si("autorretenedor", "Autorretenedor")}{si("regimen_simple", "Régimen simple")}
+        {si("agente_retencion", "Agente de retención")}{si("agente_retencion_iva", "Agente de retención de IVA")}
+        {si("gran_contribuyente", "Gran contribuyente")}{si("autorretenedor", "Autorretenedor")}{si("regimen_simple", "Régimen simple")}
       </div>
       <h5>Módulos contratados</h5>
       <div className="opciones">
