@@ -176,6 +176,76 @@ def emitir_factura(empresa, resolucion: ResolucionNumeracion, adquirente: U.Part
     return doc
 
 
+# --------------------------------------------------------------------------- notas crédito y débito
+NOTAS = {"NC": (TipoDocumentoElectronico.NOTA_CREDITO, "NC", "nc"), "ND": (TipoDocumentoElectronico.NOTA_DEBITO, "ND", "nd")}
+VIGENTES = (DocumentoElectronico.Estado.GENERADO, DocumentoElectronico.Estado.ENVIADO, DocumentoElectronico.Estado.ACEPTADO)
+
+
+def acreditado(factura_doc):
+    """Total de las notas crédito vigentes (no rechazadas) sobre una factura."""
+    return sum((n.total for n in factura_doc.notas.filter(tipo=TipoDocumentoElectronico.NOTA_CREDITO, estado__in=VIGENTES)),
+               Decimal("0"))
+
+
+def emitir_nota(factura_doc: DocumentoElectronico, clase, concepto, lineas=None, descripcion="", *, origen="", enviar=True):
+    """Nota crédito (NC) o débito (ND) sobre una factura electrónica emitida por la empresa.
+
+    Sin líneas solo se admite la anulación total (NC concepto 2): se copian las líneas de la factura.
+    """
+    if clase not in NOTAS:
+        raise ErrorEmision("La nota debe ser crédito (NC) o débito (ND).")
+    if factura_doc.tipo != TipoDocumentoElectronico.FACTURA_VENTA:
+        raise ErrorEmision("Solo se hacen notas sobre facturas electrónicas de venta.")
+    aceptada = factura_doc.estado == DocumentoElectronico.Estado.ACEPTADO
+    if not aceptada and not (factura_doc.set_pruebas and factura_doc.estado == DocumentoElectronico.Estado.ENVIADO):
+        raise ErrorEmision("La factura debe estar aceptada por la DIAN antes de hacerle una nota.")
+    conceptos = U.CONCEPTOS_NC if clase == "NC" else U.CONCEPTOS_ND
+    if concepto not in conceptos:
+        raise ErrorEmision(f"Concepto no válido. Opciones: " + "; ".join(f"{k} {v}" for k, v in conceptos.items()) + ".")
+    xml_factura = factura_doc.xml_firmado.encode("utf-8")
+    if not lineas:
+        if not (clase == "NC" and concepto == "2"):
+            raise ErrorEmision("Indique las líneas de la nota (valor, cantidad e impuestos).")
+        lineas = U.leer_lineas(xml_factura)
+    empresa = factura_doc.empresa
+    config = empresa.config_fe
+    falta = faltantes(config)
+    if falta:
+        raise ErrorEmision("Para emitir la nota falta: " + ", ".join(falta) + ".")
+    cert, pin_sw = certificado(config), pin(config)
+    tipo, prefijo, archivo = NOTAS[clase]
+    ahora = timezone.localtime()
+    fecha_factura = timezone.localtime(factura_doc.fecha).strftime("%Y-%m-%d")
+    with transaction.atomic():
+        ConfiguracionEmisor.objects.select_for_update().get(pk=config.pk)  # numeración sin choques
+        if clase == "NC":
+            total_nota = U.Factura(emisor=None, adquirente=None, resolucion=None, numero=0, fecha="", hora="",
+                                   lineas=lineas).totales()["total"]
+            if acreditado(factura_doc) + total_nota > factura_doc.total:
+                raise ErrorEmision(f"Las notas crédito superarían el total de la factura ({factura_doc.total}).")
+        ultimo = (DocumentoElectronico.objects.filter(empresa=empresa, tipo=tipo, ambiente=factura_doc.ambiente)
+                  .order_by("-numero").values_list("numero", flat=True).first() or 0)
+        numero = ultimo + 1
+        n = U.Nota(emisor=parte_empresa(empresa), adquirente=U.leer_adquirente(xml_factura),
+                   resolucion=U.Resolucion("", 0, 0, "", ""), numero=numero, fecha=ahora.strftime("%Y-%m-%d"),
+                   hora=ahora.strftime("%H:%M:%S-05:00"), lineas=lineas, clase=clase, concepto=concepto,
+                   descripcion=descripcion, prefijo_nota=prefijo,
+                   referencia=U.Referencia(f"{factura_doc.prefijo}{factura_doc.numero}", factura_doc.cufe, fecha_factura))
+        raiz, cude = U.nota(n, config.software_id, pin_sw, factura_doc.ambiente)
+        xml = F.bytes_xml(F.firmar(raiz, cert))
+        consecutivo = DocumentoElectronico.objects.filter(empresa=empresa, ambiente=factura_doc.ambiente,
+                                                          fecha__year=ahora.year).count() + 1
+        doc = DocumentoElectronico.objects.create(
+            empresa=empresa, tipo=tipo, ambiente=factura_doc.ambiente, prefijo=prefijo, numero=numero, fecha=ahora,
+            adquirente_documento=n.adquirente.documento, adquirente_nombre=n.adquirente.nombre, total=n.totales()["total"],
+            cufe=cude, nombre_archivo=f"{archivo}{U.nombre_archivo('', empresa.nit, ahora.year, consecutivo)}",
+            xml_firmado=xml.decode("utf-8"), set_pruebas=factura_doc.set_pruebas, origen=origen,
+            referencia=factura_doc, concepto=concepto)
+    if enviar:
+        transmitir(doc, cert)
+    return doc
+
+
 def transmitir(doc: DocumentoElectronico, cert=None):
     cert = cert or certificado(doc.empresa.config_fe)
     nombre_zip = f"z{doc.nombre_archivo[2:]}.zip"
@@ -218,8 +288,9 @@ def consultar(doc: DocumentoElectronico):
     return doc
 
 
-def set_de_pruebas(empresa, cantidad=8):
-    """Envía facturas ficticias al set de pruebas de la empresa (ambiente de habilitación)."""
+def set_de_pruebas(empresa, cantidad=8, notas=0):
+    """Envía facturas ficticias al set de pruebas de la empresa (ambiente de habilitación) y, si se pide,
+    notas crédito (anulación) y débito (intereses) sobre las primeras facturas enviadas."""
     config = empresa.config_fe
     r = resolucion_pruebas(config)
     adquirente = U.Parte(documento="222222222222", nombre="Consumidor final", tipo_documento="13", persona="2",
@@ -230,4 +301,9 @@ def set_de_pruebas(empresa, cantidad=8):
                           iva=Decimal("19") if i % 2 == 0 else Decimal("0")),
                   U.Linea("Servicio de prueba", Decimal(1), Decimal(5000), codigo="S001", iva=Decimal("19"))]
         docs.append(emitir_factura(empresa, r, adquirente, lineas, set_pruebas=True, origen="set-pruebas"))
+    enviadas = [d for d in docs if d.estado in (DocumentoElectronico.Estado.ENVIADO, DocumentoElectronico.Estado.ACEPTADO)]
+    for f in enviadas[:notas]:
+        docs.append(emitir_nota(f, "NC", "2", origen="set-pruebas"))
+        docs.append(emitir_nota(f, "ND", "1", [U.Linea("Intereses de mora", Decimal(1), Decimal(2000), codigo="INT", iva=Decimal("0"))],
+                                origen="set-pruebas"))
     return docs

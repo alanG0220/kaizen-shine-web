@@ -11,4 +11,6 @@ urlpatterns = [
     path("api/fe/documentos/<int:pk>/consultar/", api.consultar),
     path("api/fe/documentos/<int:pk>/reenviar/", api.reenviar),
     path("api/fe/documentos/<int:pk>/xml/", api.xml),
+    path("api/fe/documentos/<int:pk>/nota/", api.nota),
+    path("api/fe/conceptos/", api.conceptos),
 ]
