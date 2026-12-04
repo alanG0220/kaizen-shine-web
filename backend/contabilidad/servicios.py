@@ -111,6 +111,10 @@ def anular(comprobante, motivo, usuario=None, fecha=None):
     reverso = contabilizar(c.empresa, fecha, Clase.ANULACION, lineas, f"Anula {c.clase}-{c.numero}: {motivo}", usuario=usuario)
     reverso.anula = c
     reverso.save(update_fields=["anula"])
+    if c.origen.startswith("activos."):
+        from .activos import al_anular
+
+        al_anular(c)
     return reverso
 
 

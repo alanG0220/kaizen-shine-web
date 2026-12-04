@@ -1,7 +1,7 @@
 from django.contrib import admin
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import Comprobante, Movimiento, Pendiente, Periodo
+from .models import ActivoFijo, Comprobante, Movimiento, Pendiente, Periodo
 
 
 class MovimientoInline(admin.TabularInline):
@@ -32,3 +32,11 @@ class ComprobanteAdmin(SimpleHistoryAdmin):
 
 admin.site.register(Periodo, SimpleHistoryAdmin)
 admin.site.register(Pendiente)
+
+
+@admin.register(ActivoFijo)
+class ActivoFijoAdmin(SimpleHistoryAdmin):
+    list_display = ("codigo", "nombre", "empresa", "grupo", "costo", "vida_util_meses", "estado")
+    list_filter = ("grupo", "estado")
+    search_fields = ("codigo", "nombre", "empresa__razon_social")
+    raw_id_fields = ("cuenta_activo", "cuenta_depreciacion", "cuenta_gasto", "proveedor", "comprobante_baja")

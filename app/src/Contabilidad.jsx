@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, descargar } from "./api";
 import "./estilos/contabilidad.css";
 
 const pesos = (v) => Number(v || 0).toLocaleString("es-CO", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -37,7 +37,7 @@ export default function Contabilidad({ empresa }) {
       )}
       <div className="vistas">
         {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
-          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["plan", "Plan de cuentas"],
+          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
           ...(r.puede_aprobar ? [["cierre", "Cierre de meses"], ["arranque", "Arranque"]] : [])]
           .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null))}>{n}</button>)}
       </div>
@@ -48,6 +48,7 @@ export default function Contabilidad({ empresa }) {
       {vista === "balance" && <Balance setMensaje={setMensaje} irAuxiliar={(c) => (setVista("auxiliar"), setAux(c))} />}
       {vista === "auxiliar" && <Auxiliar setMensaje={setMensaje} />}
       {(vista === "cxc" || vista === "cxp") && <Cartera key={vista} tipo={vista.toUpperCase()} setMensaje={setMensaje} />}
+      {vista === "activos" && <ActivosFijos puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "plan" && <PlanCuentas puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "cierre" && <Cierre resumen={r} setMensaje={setMensaje} recargar={recargar} />}
       {vista === "arranque" && <Arranque resumen={r} setMensaje={setMensaje} recargar={recargar} />}
@@ -541,6 +542,265 @@ function Arranque({ resumen, setMensaje, recargar }) {
         <label>Fecha de corte <input type="date" value={corte} onChange={(e) => setCorte(e.target.value)} /></label>
         <input type="file" accept=".xlsx" onChange={(e) => setSaldos(e.target.files[0])} /> <button disabled={!saldos}>Registrar saldos</button>
       </form>
+    </div>
+  );
+}
+
+// ============================================================================ activos fijos
+const VACIO_ACTIVO = { codigo: "", nombre: "", grupo: "RES", area: "ADM", fecha_compra: hoyISO(), costo: "", valor_residual: "0",
+  vida_util_meses: "", ubicacion: "", serie: "", factura: "", depreciacion_inicial: "0", meses_depreciados_inicial: "0" };
+
+/** Registro de activos fijos, depreciación del mes, venta o retiro, carga desde Excel y cuadre con la contabilidad. */
+function ActivosFijos({ puede, setMensaje }) {
+  const [d, setD] = useState(null);
+  const [panel, setPanel] = useState(null); // "nuevo" | "depreciar" | "cargar" | "cuadre" | {id}
+  const [recarga, setRecarga] = useState(0);
+  const [filtro, setFiltro] = useState("ACT");
+  useEffect(() => {
+    api(`/api/contabilidad/activos/${filtro ? `?estado=${filtro}` : ""}`).then(setD).catch((e) => setMensaje({ error: e.message }));
+  }, [recarga, filtro]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d) return <p className="vacio">Cargando…</p>;
+  const listo = (msg) => (setMensaje({ ok: msg }), setPanel(null), setRecarga((n) => n + 1));
+  const total = (k) => d.activos.reduce((t, a) => t + Number(a[k]), 0);
+  return (
+    <div className="tarjeta activos">
+      <div className="barra-cartera">
+        <h4>Activos fijos · {d.resumen.en_uso} en uso</h4>
+        <select value={filtro} onChange={(e) => setFiltro(e.target.value)}>
+          <option value="ACT">En uso</option><option value="VEN">Vendidos</option><option value="RET">Dados de baja</option><option value="">Todos</option>
+        </select>
+        <div className="acciones-activos">
+          {puede && <button onClick={() => setPanel("nuevo")}>+ Activo</button>}
+          {puede && <button className="secundario" onClick={() => setPanel("depreciar")}>Depreciar mes</button>}
+          {puede && <button className="secundario" onClick={() => setPanel("cargar")}>Cargar desde Excel</button>}
+          <button className="secundario" onClick={() => setPanel("cuadre")}>Cuadre con contabilidad</button>
+        </div>
+      </div>
+      {panel === "nuevo" && <FormActivo grupos={d.grupos} areas={d.areas} cerrar={() => setPanel(null)} listo={listo} setMensaje={setMensaje} />}
+      {panel === "depreciar" && <Depreciar cerrar={() => setPanel(null)} listo={listo} setMensaje={setMensaje} />}
+      {panel === "cargar" && <CargarActivos cerrar={() => setPanel(null)} listo={listo} setMensaje={setMensaje} />}
+      {panel === "cuadre" && <CuadreActivos cerrar={() => setPanel(null)} setMensaje={setMensaje} />}
+      {panel?.id && <DetalleActivo id={panel.id} puede={puede} grupos={d.grupos} areas={d.areas} cerrar={() => setPanel(null)} listo={listo} setMensaje={setMensaje} />}
+      {d.activos.length === 0 ? <p className="sub">No hay activos {filtro === "ACT" ? "en uso" : "con ese estado"}. Créelos uno a uno o cárguelos desde Excel.</p> : (
+        <table className="tabla">
+          <thead><tr><th>Código</th><th>Activo</th><th>Grupo</th><th>Compra</th><th className="num">Costo</th><th className="num">Depreciado</th>
+            <th className="num">En libros</th><th className="num">Cuota mes</th><th className="num">Meses rest.</th></tr></thead>
+          <tbody>{d.activos.map((a) => (
+            <tr key={a.id} className="fila-tercero" onClick={() => setPanel({ id: a.id })}>
+              <td>{a.codigo}</td><td><b>{a.nombre}</b>{a.ubicacion && <><br /><small className="sub">{a.ubicacion}</small></>}</td>
+              <td><small>{a.grupo_nombre}</small></td><td>{fecha(a.fecha_compra)}</td>
+              <td className="num">{pesos(a.costo)}</td><td className="num">{pesos(a.depreciado)}</td><td className="num">{pesos(a.valor_en_libros)}</td>
+              <td className="num">{Number(a.cuota) ? pesos(a.cuota) : ""}</td><td className="num">{a.vida_util_meses ? a.meses_restantes : "—"}</td>
+            </tr>))}
+          </tbody>
+          <tfoot><tr><td colSpan={4}><b>Total</b></td><td className="num"><b>{pesos(total("costo"))}</b></td><td className="num"><b>{pesos(total("depreciado"))}</b></td>
+            <td className="num"><b>{pesos(total("valor_en_libros"))}</b></td><td className="num"><b>{pesos(total("cuota"))}</b></td><td /></tr></tfoot>
+        </table>
+      )}
+      <p className="ayuda">La compra del activo se registra por causación o con un comprobante (débito a la cuenta 15); aquí se lleva su hoja de vida,
+        la depreciación mensual en línea recta y la venta o el retiro. La vida útil sugerida sale de las tasas máximas del art. 137 del E.T.: ajústela si su política contable dice otra cosa.</p>
+    </div>
+  );
+}
+
+function FormActivo({ grupos, areas, inicial, cerrar, listo, setMensaje, soloDescriptivo }) {
+  const [f, setF] = useState(inicial || VACIO_ACTIVO);
+  const [sug, setSug] = useState(null);
+  const [errores, setErrores] = useState({});
+  const [cuentas, setCuentas] = useState({});
+  useEffect(() => {
+    if (soloDescriptivo) return;
+    api(`/api/contabilidad/activos/sugerencia/?grupo=${f.grupo}&area=${f.area}`).then(setSug).catch(() => setSug(null));
+  }, [f.grupo, f.area, soloDescriptivo]);
+  const c = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const guardar = (e) => {
+    e.preventDefault();
+    const datos = { ...f, ...Object.fromEntries(Object.entries(cuentas).map(([k, v]) => [k, v?.id ?? null])) };
+    for (const k of ["vida_util_meses", "inicio_depreciacion"]) if (datos[k] === "") delete datos[k];
+    const ruta = inicial ? `/api/contabilidad/activos/${inicial.id}/` : "/api/contabilidad/activos/";
+    json(ruta, inicial ? "PATCH" : "POST", datos)
+      .then((a) => listo(`${inicial ? "Actualizado" : "Creado"} ${a.codigo} ${a.nombre}.`))
+      .catch((x) => { setErrores(x.campos || {}); setMensaje({ error: x.message }); });
+  };
+  const err = (k) => errores[k] && <small className="error">{[].concat(errores[k]).join(" ")}</small>;
+  return (
+    <form className="panel-activo" onSubmit={guardar}>
+      <h5>{inicial ? `Editar ${inicial.codigo}` : "Nuevo activo"}</h5>
+      <div className="rejilla">
+        <label>Código o placa <input value={f.codigo} onChange={c("codigo")} required />{err("codigo")}</label>
+        <label className="ancho">Nombre <input value={f.nombre} onChange={c("nombre")} required /></label>
+        {!soloDescriptivo && <label>Grupo <select value={f.grupo} onChange={c("grupo")}>{grupos.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}</select></label>}
+        <label>Gasto de <select value={f.area} onChange={c("area")}>{areas.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}</select></label>
+        {!soloDescriptivo && <>
+          <label>Fecha de compra <input type="date" value={f.fecha_compra} onChange={c("fecha_compra")} required /></label>
+          <label>Costo <input type="number" min="0" step="0.01" value={f.costo} onChange={c("costo")} required />{err("costo")}</label>
+          <label>Valor residual <input type="number" min="0" step="0.01" value={f.valor_residual} onChange={c("valor_residual")} />{err("valor_residual")}</label>
+          <label>Vida útil (meses) <input type="number" min="0" value={f.vida_util_meses} onChange={c("vida_util_meses")}
+            placeholder={sug ? String(sug.vida_util_meses) : ""} />{err("vida_util_meses")}</label>
+        </>}
+        <label>Ubicación o responsable <input value={f.ubicacion} onChange={c("ubicacion")} /></label>
+        <label>Serie / marca / modelo <input value={f.serie} onChange={c("serie")} /></label>
+        <label>Factura de compra <input value={f.factura} onChange={c("factura")} /></label>
+      </div>
+      {!soloDescriptivo && <>
+        <div className="rejilla">
+          {[["cuenta_activo", "Cuenta del activo (15)"], ["cuenta_depreciacion", "Depreciación acumulada (1592)"], ["cuenta_gasto", "Gasto de depreciación"]].map(([k, n]) => (
+            <label key={k}>{n}<BuscaCuenta valor={cuentas[k]} alElegir={(v) => setCuentas({ ...cuentas, [k]: v })} />
+              <small className="sub">{cuentas[k] ? "" : sug?.nombres?.[k] ? `Sugerida: ${sug.nombres[k]}` : "Sin sugerencia: elíjala"}</small>{err(k)}</label>
+          ))}
+        </div>
+        <details><summary>Viene depreciado de otro programa</summary>
+          <div className="rejilla">
+            <label>Depreciación acumulada al cargarlo <input type="number" min="0" step="0.01" value={f.depreciacion_inicial} onChange={c("depreciacion_inicial")} />{err("depreciacion_inicial")}</label>
+            <label>Meses ya depreciados <input type="number" min="0" value={f.meses_depreciados_inicial} onChange={c("meses_depreciados_inicial")} />{err("meses_depreciados_inicial")}</label>
+          </div>
+        </details>
+      </>}
+      <div className="acciones"><button type="button" className="secundario" onClick={cerrar}>Cancelar</button><button>Guardar</button></div>
+    </form>
+  );
+}
+
+function Depreciar({ cerrar, listo, setMensaje }) {
+  const hoy = new Date();
+  const [anio, setAnio] = useState(hoy.getFullYear());
+  const [mes, setMes] = useState(hoy.getMonth() + 1);
+  const [prev, setPrev] = useState(null);
+  const correr = (registrar) => json("/api/contabilidad/activos/depreciar/", "POST", { anio, mes, registrar })
+    .then((r) => (registrar ? listo(`Depreciación de ${MESES[mes - 1]} ${anio} contabilizada en ${r.comprobante?.numero ?? "—"} por $${pesos(r.total)}.`) : setPrev(r)))
+    .catch((e) => setMensaje({ error: e.message }));
+  return (
+    <div className="panel-activo">
+      <h5>Depreciación del mes</h5>
+      <div className="rejilla">
+        <label>Año <input type="number" value={anio} onChange={(e) => (setAnio(Number(e.target.value)), setPrev(null))} /></label>
+        <label>Mes <select value={mes} onChange={(e) => (setMes(Number(e.target.value)), setPrev(null))}>{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
+      </div>
+      {prev && (prev.activos.length === 0 ? <p className="sub">No hay nada por depreciar en ese mes.</p> : (
+        <table className="tabla"><thead><tr><th>Activo</th><th>Gasto</th><th>Depreciación</th><th className="num">Valor</th></tr></thead>
+          <tbody>{prev.activos.map((a) => <tr key={a.id}><td>{a.codigo} {a.nombre}</td><td>{a.cuenta_gasto}</td><td>{a.cuenta_depreciacion}</td><td className="num">{pesos(a.valor)}</td></tr>)}</tbody>
+          <tfoot><tr><td colSpan={3}><b>Total</b></td><td className="num"><b>{pesos(prev.total)}</b></td></tr></tfoot></table>
+      ))}
+      <div className="acciones">
+        <button type="button" className="secundario" onClick={cerrar}>Cerrar</button>
+        <button type="button" className="secundario" onClick={() => correr(false)}>Ver cálculo</button>
+        <button type="button" disabled={!prev || prev.activos.length === 0} onClick={() => correr(true)}>Contabilizar</button>
+      </div>
+      <p className="ayuda">Se corre mes a mes y en orden. Para corregir un mes, anule su comprobante en «Comprobantes» y vuelva a correrlo.</p>
+    </div>
+  );
+}
+
+function DetalleActivo({ id, puede, grupos, areas, cerrar, listo, setMensaje }) {
+  const [a, setA] = useState(null);
+  const [modo, setModo] = useState(null); // "editar" | "baja"
+  useEffect(() => { api(`/api/contabilidad/activos/${id}/`).then(setA).catch((e) => setMensaje({ error: e.message })); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!a) return null;
+  if (modo === "editar") return <FormActivo grupos={grupos} areas={areas} inicial={a} soloDescriptivo={!a.editable_todo} cerrar={() => setModo(null)} listo={listo} setMensaje={setMensaje} />;
+  if (modo === "baja") return <BajaActivo activo={a} cerrar={() => setModo(null)} listo={listo} setMensaje={setMensaje} />;
+  return (
+    <div className="panel-activo">
+      <h5>{a.codigo} · {a.nombre} <small className="sub">{a.estado_nombre}</small></h5>
+      <div className="resumen-edades">
+        <div><span>Costo</span><b>{pesos(a.costo)}</b></div><div><span>Depreciado</span><b>{pesos(a.depreciado)}</b></div>
+        <div><span>En libros</span><b>{pesos(a.valor_en_libros)}</b></div><div><span>Vida útil</span><b>{a.vida_util_meses ? `${a.vida_util_meses} meses` : "No se deprecia"}</b></div>
+      </div>
+      <p className="sub">Activo: {a.cuentas.activo} · Depreciación: {a.cuentas.depreciacion || "—"} · Gasto: {a.cuentas.gasto || "—"}
+        {Number(a.depreciacion_inicial) > 0 && ` · Llegó con ${pesos(a.depreciacion_inicial)} depreciados (${a.meses_depreciados_inicial} meses)`}</p>
+      {a.depreciaciones.length > 0 && (
+        <table className="tabla"><thead><tr><th>Mes</th><th>Comprobante</th><th className="num">Valor</th></tr></thead>
+          <tbody>{a.depreciaciones.slice(0, 24).map((x) => <tr key={`${x.anio}-${x.mes}`}><td>{MESES[x.mes - 1]} {x.anio}</td><td>{x.comprobante}</td><td className="num">{pesos(x.valor)}</td></tr>)}</tbody></table>
+      )}
+      <div className="acciones">
+        <button type="button" className="secundario" onClick={cerrar}>Cerrar</button>
+        {puede && <button type="button" className="secundario" onClick={() => setModo("editar")}>Editar</button>}
+        {puede && a.estado === "ACT" && <button type="button" className="peligro" onClick={() => setModo("baja")}>Vender o dar de baja</button>}
+      </div>
+    </div>
+  );
+}
+
+function BajaActivo({ activo, cerrar, listo, setMensaje }) {
+  const [f, setF] = useState({ motivo: "VEN", fecha: hoyISO(), precio: "", nota: "" });
+  const [cuenta, setCuenta] = useState(null);
+  const [tercero, setTercero] = useState(null);
+  const enviar = (e) => {
+    e.preventDefault();
+    json(`/api/contabilidad/activos/${activo.id}/baja/`, "POST", { ...f, contrapartida: cuenta?.id, tercero: tercero?.id })
+      .then((r) => listo(`${activo.codigo} ${f.motivo === "VEN" ? "vendido" : "dado de baja"}: comprobante ${r.comprobante}.`))
+      .catch((x) => setMensaje({ error: x.message }));
+  };
+  const libros = Number(activo.valor_en_libros);
+  const dif = f.motivo === "VEN" && f.precio !== "" ? Number(f.precio) - libros : null;
+  return (
+    <form className="panel-activo" onSubmit={enviar}>
+      <h5>{activo.codigo} · {activo.nombre}: vender o dar de baja</h5>
+      <div className="rejilla">
+        <label>Qué pasó <select value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })}><option value="VEN">Se vendió</option><option value="RET">Se da de baja (daño, pérdida, obsolescencia)</option></select></label>
+        <label>Fecha <input type="date" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} required /></label>
+        {f.motivo === "VEN" && <>
+          <label>Precio de venta <input type="number" min="0" step="0.01" value={f.precio} onChange={(e) => setF({ ...f, precio: e.target.value })} required /></label>
+          <label>Dónde entra el dinero o la cuenta por cobrar<BuscaCuenta valor={cuenta} alElegir={setCuenta} /></label>
+          <label>Comprador<BuscaTercero alElegir={setTercero} /></label>
+        </>}
+        <label className="ancho">Nota <input value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} /></label>
+      </div>
+      <p className="sub">Valor en libros hoy: <b>{pesos(libros)}</b>.
+        {dif !== null && (dif >= 0 ? ` Utilidad en venta (4245): ${pesos(dif)}.` : ` Pérdida en venta (531015): ${pesos(-dif)}.`)}
+        {f.motivo === "RET" && libros > 0 && ` El valor en libros va a pérdida por retiro (531030).`}
+        {" "}Corra antes la depreciación hasta el mes anterior a la baja. El IVA de la venta, si aplica, se factura aparte.</p>
+      <div className="acciones"><button type="button" className="secundario" onClick={cerrar}>Cancelar</button><button className="peligro">Registrar</button></div>
+    </form>
+  );
+}
+
+function CargarActivos({ cerrar, listo, setMensaje }) {
+  const [archivo, setArchivo] = useState(null);
+  const [r, setR] = useState(null);
+  const enviar = (registrar) => {
+    const fd = new FormData();
+    fd.append("archivo", archivo);
+    if (registrar) fd.append("registrar", "1");
+    api("/api/contabilidad/activos/importar/", { method: "POST", body: fd })
+      .then((x) => (registrar && x.creados.length && !x.errores.length ? listo(`Se cargaron ${x.creados.length} activos.`) : setR(x)))
+      .catch((e) => setMensaje({ error: e.message }));
+  };
+  return (
+    <div className="panel-activo">
+      <h5>Cargar activos desde Excel</h5>
+      <p className="ayuda">Para el arranque (por ejemplo, el inventario de activos de World Office). Columnas: Código, Nombre, Grupo o Cuenta, Fecha compra, Costo y, si aplica,
+        Valor residual, Vida útil meses, Depreciación acumulada, Meses depreciados, Área, Ubicación y Serie. No contabiliza: los saldos de las cuentas 15 y 1592 ya
+        entran con los saldos iniciales; después revise el cuadre.{" "}
+        <a href="#" onClick={(e) => (e.preventDefault(), descargar("/api/contabilidad/activos/importar/", "plantilla-activos-kaizen.xlsx").catch((x) => setMensaje({ error: x.message })))}>Descargar plantilla</a></p>
+      <input type="file" accept=".xlsx,.xlsm" onChange={(e) => (setArchivo(e.target.files[0]), setR(null))} />
+      {r && <div className="resultado-carga">
+        <p>{r.creados.length} activos · costo {pesos(r.total_costo)} · depreciación acumulada {pesos(r.total_depreciacion)}</p>
+        {r.errores.length > 0 && <ul>{r.errores.map((x, i) => <li key={i} className="error">{x}</li>)}</ul>}
+      </div>}
+      <div className="acciones">
+        <button type="button" className="secundario" onClick={cerrar}>Cerrar</button>
+        <button type="button" className="secundario" disabled={!archivo} onClick={() => enviar(false)}>Revisar</button>
+        <button type="button" disabled={!r || !r.creados.length || r.errores.length > 0} onClick={() => enviar(true)}>Cargar</button>
+      </div>
+    </div>
+  );
+}
+
+function CuadreActivos({ cerrar, setMensaje }) {
+  const [corte, setCorte] = useState(hoyISO());
+  const [d, setD] = useState(null);
+  useEffect(() => { api(`/api/contabilidad/activos/cuadre/?corte=${corte}`).then(setD).catch((e) => setMensaje({ error: e.message })); }, [corte]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="panel-activo">
+      <h5>Cuadre del registro de activos con la contabilidad</h5>
+      <label>Corte <input type="date" value={corte} onChange={(e) => setCorte(e.target.value)} /></label>
+      {d && (d.filas.length === 0 ? <p className="sub">Sin saldos en las cuentas 15.</p> : <>
+        <p className={d.cuadra ? "aviso-ok" : "alerta"}>{d.cuadra ? "El registro de activos cuadra con la contabilidad." : "Hay diferencias: revise las cuentas marcadas."}</p>
+        <table className="tabla"><thead><tr><th>Cuenta</th><th className="num">Registro de activos</th><th className="num">Contabilidad</th><th className="num">Diferencia</th></tr></thead>
+          <tbody>{d.filas.map((f) => <tr key={f.cuenta} className={Number(f.diferencia) ? "descuadra" : ""}><td>{f.cuenta} {f.nombre}</td>
+            <td className="num">{pesos(f.registro)}</td><td className="num">{pesos(f.contabilidad)}</td><td className="num">{Number(f.diferencia) ? pesos(f.diferencia) : "✓"}</td></tr>)}</tbody></table>
+      </>)}
+      <div className="acciones"><button type="button" className="secundario" onClick={cerrar}>Cerrar</button></div>
     </div>
   );
 }

@@ -50,7 +50,7 @@
 .nomina label.campo-si { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--texto); }
 .configuracion-nomina { display: grid; gap: 12px; }
 .configuracion-nomina > button { justify-self: end; }
-button.enlace { background: none; border: 0; color: #246cb4; padding: 0; }
+button.enlace { background: none; border: 0; color: #2c6e91; padding: 0; }
 @media (max-width: 900px) {
   .periodos-nomina { grid-template-columns: 1fr; }
   .nueva-novedad { grid-template-columns: 1fr 1fr; }

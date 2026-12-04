@@ -21,4 +21,11 @@ urlpatterns = [
     path("api/contabilidad/plan/aplicar/", api.plan_aplicar),
     path("api/contabilidad/plan/auxiliar/", api.plan_auxiliar),
     path("api/contabilidad/plan/activar/", api.plan_activar),
+    path("api/contabilidad/activos/", api.activos),
+    path("api/contabilidad/activos/sugerencia/", api.activos_sugerencia),
+    path("api/contabilidad/activos/depreciar/", api.activos_depreciar),
+    path("api/contabilidad/activos/cuadre/", api.activos_cuadre),
+    path("api/contabilidad/activos/importar/", api.activos_importar),
+    path("api/contabilidad/activos/<int:pk>/", api.activo),
+    path("api/contabilidad/activos/<int:pk>/baja/", api.activo_baja),
 ]

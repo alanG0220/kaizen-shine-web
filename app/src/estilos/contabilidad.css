@@ -45,7 +45,7 @@ button.peligro { background: #e2445c; }
 .arranque { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
 .arranque form { display: grid; gap: 10px; align-content: start; }
 .contabilidad .ayuda { font-size: 12.5px; color: var(--suave); margin: 0; }
-.contabilidad button.enlace { background: none; border: 0; color: #246cb4; padding: 0; }
+.contabilidad button.enlace { background: none; border: 0; color: #2c6e91; padding: 0; }
 @media print {
   body * { visibility: hidden; }
   .detalle-comprobante, .detalle-comprobante * { visibility: visible; }
@@ -79,3 +79,12 @@ button.peligro { background: #e2445c; }
 .plan-cuentas tr.inactiva td { color: var(--suave, #94a3b8); }
 .plan-cuentas .nueva-auxiliar form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .plan-cuentas .nueva-auxiliar .sufijo { width: 48px; text-align: center; }
+
+/* Activos fijos */
+.activos .acciones-activos { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.panel-activo { border: 1px solid var(--borde); border-radius: 8px; padding: 14px; margin: 12px 0; background: #f4f7fa; display: grid; gap: 10px; }
+.panel-activo h5 { margin: 0; font-size: 15px; }
+.panel-activo .rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 12px; }
+.panel-activo .rejilla .ancho { grid-column: span 2; }
+.panel-activo .acciones { display: flex; gap: 8px; justify-content: flex-end; }
+.activos tr.descuadra td { color: #b42318; }
