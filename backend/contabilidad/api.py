@@ -102,6 +102,8 @@ class LineaEntrada(serializers.Serializer):
     descripcion = serializers.CharField(max_length=300, required=False, allow_blank=True)
     debito = serializers.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0"), min_value=0)
     credito = serializers.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0"), min_value=0)
+    documento = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    vence = serializers.DateField(required=False, allow_null=True)
 
 
 class ComprobanteEntrada(serializers.Serializer):
@@ -129,7 +131,8 @@ def comprobantes(request):
             lineas.append(S.Linea(cuenta=cuentas[l["cuenta"]], debito=l["debito"], credito=l["credito"],
                                   descripcion=l.get("descripcion", ""),
                                   tercero=Tercero.objects.filter(pk=l["tercero"]).first() if l.get("tercero") else None,
-                                  centro_costo=centros.get(l.get("centro_costo"))))
+                                  centro_costo=centros.get(l.get("centro_costo")),
+                                  documento=l.get("documento", ""), vence=l.get("vence")))
         try:
             c = S.contabilizar(e, d["fecha"], Clase.MANUAL, lineas, d["descripcion"], usuario=request.user)
         except S.ErrorContable as err:
@@ -153,7 +156,7 @@ def _detalle(c):
             "creado_por": c.creado_por.get_username() if c.creado_por else "Sistema",
             "movimientos": [{"cuenta": f"{m.cuenta.codigo} {m.cuenta.nombre}", "tercero": m.tercero and f"{m.tercero.nit} {m.tercero.nombre}",
                              "centro_costo": m.centro_costo and m.centro_costo.centro_costo, "descripcion": m.descripcion,
-                             "debito": m.debito, "credito": m.credito} for m in movs],
+                             "debito": m.debito, "credito": m.credito, "documento": m.documento, "vence": m.vence} for m in movs],
             "debitos": sum(m.debito for m in movs), "creditos": sum(m.credito for m in movs)}
 
 
@@ -302,3 +305,18 @@ def migrar_wo(request):
     except S.ErrorContable as err:
         return _error(err)
     return Response(r, status=201 if r["registrado"] else 200)
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def cartera(request):
+    """Cartera (CXC) o proveedores (CXP) por tercero y documento, con edades de vencimiento a la fecha de corte."""
+    e = _empresa(request)
+    corte = _fecha(request.query_params.get("corte"), date.today())
+    tercero = None
+    if request.query_params.get("tercero"):
+        tercero = Tercero.objects.filter(pk=request.query_params["tercero"]).first()
+    try:
+        return Response(S.cartera(e, request.query_params.get("tipo", "CXC").upper(), corte, tercero))
+    except S.ErrorContable as err:
+        return _error(err)

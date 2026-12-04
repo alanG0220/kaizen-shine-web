@@ -29,6 +29,8 @@ class Linea:
     descripcion: str = ""
     tercero: object = None
     centro_costo: object = None
+    documento: str = ""  # documento cruce para cartera y proveedores
+    vence: object = None
 
 
 def lleva_contabilidad(empresa):
@@ -80,7 +82,8 @@ def contabilizar(empresa, fecha, clase, lineas, descripcion, origen="", usuario=
         raise ErrorContable("Ese documento ya está contabilizado.")
     Movimiento.objects.bulk_create([
         Movimiento(comprobante=c, orden=i, cuenta=l.cuenta, tercero=l.tercero, centro_costo=l.centro_costo,
-                   descripcion=(l.descripcion or "")[:300], debito=l.debito, credito=l.credito)
+                   descripcion=(l.descripcion or "")[:300], debito=l.debito, credito=l.credito,
+                   documento=(l.documento or "")[:40], vence=l.vence)
         for i, l in enumerate(lineas)])
     if origen:
         Pendiente.objects.filter(empresa=empresa, origen=origen).delete()
@@ -99,7 +102,8 @@ def anular(comprobante, motivo, usuario=None, fecha=None):
         raise ErrorContable("Indique el motivo de la anulación.")
     fecha = fecha or c.fecha
     lineas = [Linea(cuenta=m.cuenta, debito=m.credito, credito=m.debito, descripcion=f"Reverso: {m.descripcion}"[:300],
-                    tercero=m.tercero, centro_costo=m.centro_costo) for m in c.movimientos.select_related("cuenta")]
+                    tercero=m.tercero, centro_costo=m.centro_costo, documento=m.documento, vence=m.vence)
+              for m in c.movimientos.select_related("cuenta")]
     c.estado, c.motivo_anulacion = Comprobante.Estado.ANULADO, motivo[:300]
     c.save(update_fields=["estado", "motivo_anulacion"])
     reverso = contabilizar(c.empresa, fecha, Clase.ANULACION, lineas, f"Anula {c.clase}-{c.numero}: {motivo}", usuario=usuario)
@@ -207,3 +211,75 @@ def inicio_de_mes(anio, mes):
 
 def q_texto(texto):
     return Q(descripcion__icontains=texto) | Q(movimientos__descripcion__icontains=texto)
+
+
+# ---------------------------------------------------------------------------------------------- cartera y proveedores
+CUENTAS_CARTERA = {
+    "CXC": ("1305", "1310", "1325", "1330", "1380"),  # clientes, vinculados, socios, anticipos, deudores varios
+    "CXP": ("2205", "2210", "2335", "2380"),  # proveedores, costos y gastos por pagar, acreedores varios
+}
+EDADES = [("Por vencer", None, 0), ("1 a 30", 1, 30), ("31 a 60", 31, 60), ("61 a 90", 61, 90),
+          ("91 a 180", 91, 180), ("Más de 180", 181, None)]
+A_FAVOR = "A favor"
+
+
+def _edad(dias):
+    for nombre, desde, hasta in EDADES:
+        if (desde is None or dias >= desde) and (hasta is None or dias <= hasta):
+            return nombre
+    return EDADES[-1][0]
+
+
+def cartera(empresa, tipo, corte, tercero=None, cuentas=None):
+    """Saldos por tercero y documento a la fecha de corte, con su edad de vencimiento.
+
+    CXC: lo que deben los clientes (débito − crédito). CXP: lo que se debe a proveedores (crédito − débito).
+    Un documento sin vencimiento vence el día de su fecha. Los movimientos sin documento se agrupan como
+    «Sin documento» para que no se pierdan del saldo.
+    """
+    if tipo not in CUENTAS_CARTERA:
+        raise ErrorContable("Tipo de cartera no válido (CXC o CXP).")
+    filtro = Q()
+    for prefijo in (cuentas or CUENTAS_CARTERA[tipo]):
+        filtro |= Q(cuenta__codigo__startswith=prefijo)
+    movs = (Movimiento.objects.filter(filtro, comprobante__empresa=empresa, comprobante__fecha__lte=corte)
+            .select_related("tercero", "comprobante", "cuenta"))
+    if tercero is not None:
+        movs = movs.filter(tercero=tercero)
+    grupos = defaultdict(lambda: {"saldo": CERO, "fecha": None, "vence": None, "cuentas": set(), "comprobantes": []})
+    signo = 1 if tipo == "CXC" else -1
+    for m in movs:
+        g = grupos[(m.tercero_id, m.documento or "")]
+        valor = (m.debito - m.credito) * signo
+        g["saldo"] += valor
+        g["tercero"] = m.tercero
+        g["cuentas"].add(m.cuenta.codigo)
+        if valor > 0:  # el movimiento que origina la deuda fija la fecha y el vencimiento
+            g["fecha"] = min(filter(None, [g["fecha"], m.comprobante.fecha]))
+            if m.vence:
+                g["vence"] = max(filter(None, [g["vence"], m.vence]))
+        g["comprobantes"].append(f"{m.comprobante.clase}-{m.comprobante.numero}")
+    terceros = {}
+    nombres = [n for n, _, _ in EDADES] + [A_FAVOR]
+    totales = {nombre: CERO for nombre in nombres}
+    for (tid, doc), g in grupos.items():
+        if not g["saldo"]:
+            continue
+        fecha = g["fecha"] or corte
+        vence = g["vence"] or fecha
+        dias = (corte - vence).days
+        edad = _edad(dias) if g["saldo"] > 0 else A_FAVOR  # anticipos o pagos de más: no es deuda vencida
+        t = g["tercero"]
+        fila = terceros.setdefault(tid, {"tercero_id": tid, "nit": t.nit if t else "", "nombre": t.nombre if t else "Sin tercero",
+                                         "total": CERO, "edades": {n: CERO for n in nombres}, "documentos": []})
+        fila["total"] += g["saldo"]
+        fila["edades"][edad] += g["saldo"]
+        totales[edad] += g["saldo"]
+        fila["documentos"].append({"documento": doc or "Sin documento", "fecha": fecha, "vence": vence,
+                                   "dias_vencido": max(dias, 0), "edad": edad, "saldo": g["saldo"],
+                                   "cuentas": sorted(g["cuentas"]), "comprobantes": g["comprobantes"][-5:]})
+    filas = sorted(terceros.values(), key=lambda f: -f["total"])
+    for f in filas:
+        f["documentos"].sort(key=lambda d: d["vence"])
+    return {"tipo": tipo, "corte": corte, "edades": nombres, "totales": totales,
+            "total": sum(totales.values(), CERO), "terceros": filas}

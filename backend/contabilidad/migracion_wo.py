@@ -271,7 +271,8 @@ def migrar(empresa, archivo_terceros, contenido_balance, fecha, *, registrar=Fal
                 c.save(update_fields=["movimiento"])
         nits = {t.nit: t for t in Tercero.objects.filter(nit__in={l[1] for l in lineas_saldo if l[1]})}
         lineas = [Linea(cuenta=cuentas[cod], debito=d, credito=c, tercero=nits.get(nit),
-                        descripcion=f"Saldo WO{(' · ' + nombre) if nombre else ''}"[:200])
+                        descripcion=f"Saldo WO{(' · ' + nombre) if nombre else ''}"[:200],
+                        documento="SALDO INICIAL" if nit else "", vence=fecha if nit else None)
                   for cod, nit, nombre, d, c in lineas_saldo]
         comp = contabilizar(empresa, fecha, Clase.SALDOS_INICIALES, lineas,
                             f"Saldos iniciales desde World Office al {fecha:%d/%m/%Y}", origen=f"migracion.wo:{fecha:%Y%m%d}",
