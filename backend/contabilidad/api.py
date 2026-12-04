@@ -3,6 +3,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.db.models import Q, Sum
+from django.http import HttpResponse
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import NotFound, PermissionDenied
@@ -13,10 +14,11 @@ from empresas.modulos import CONTABILIDAD, ConModulo
 from empresas.tenancy import ConEmpresaActiva, empresa_activa, rol_en
 from terceros.models import Tercero
 
+from . import activos as AF
 from . import importar as I
 from . import origenes
 from . import servicios as S
-from .models import Clase, Comprobante, Pendiente, Periodo
+from .models import ActivoFijo, Clase, Comprobante, GrupoActivo, Pendiente, Periodo
 
 PERMISOS = [ConEmpresaActiva, ConModulo(CONTABILIDAD)]
 LEE = ("ADM", "CON", "AUX")
@@ -392,3 +394,182 @@ def plan_activar(request):
     except ErrorPUC as err:
         return _error(err)
     return Response({"cambiadas": n})
+
+
+# --------------------------------------------------------------------------- activos fijos
+CAMPOS_ACTIVO = ["codigo", "nombre", "grupo", "area", "cuenta_activo", "cuenta_depreciacion", "cuenta_gasto",
+                 "centro_costo", "proveedor", "factura", "serie", "ubicacion", "fecha_compra", "inicio_depreciacion",
+                 "costo", "valor_residual", "vida_util_meses", "depreciacion_inicial", "meses_depreciados_inicial"]
+FINANCIEROS = {"grupo", "cuenta_activo", "cuenta_depreciacion", "cuenta_gasto", "fecha_compra", "inicio_depreciacion",
+               "costo", "valor_residual", "vida_util_meses", "depreciacion_inicial", "meses_depreciados_inicial"}
+
+
+class ActivoSerializer(serializers.ModelSerializer):
+    inicio_depreciacion = serializers.DateField(required=False, allow_null=True)
+
+    class Meta:
+        model = ActivoFijo
+        fields = CAMPOS_ACTIVO
+        extra_kwargs = {"cuenta_activo": {"required": False, "allow_null": True}, "codigo": {"validators": []}}
+
+
+def _activo_json(a, detalle=False):
+    e = AF.estado_de(a)
+    d = {"id": a.id, "codigo": a.codigo, "nombre": a.nombre, "grupo": a.grupo, "grupo_nombre": a.get_grupo_display(),
+         "area": a.area, "estado": a.estado, "estado_nombre": a.get_estado_display(), "fecha_compra": a.fecha_compra,
+         "inicio_depreciacion": a.inicio_depreciacion, "costo": a.costo, "valor_residual": a.valor_residual,
+         "vida_util_meses": a.vida_util_meses, "depreciado": e["depreciado"], "valor_en_libros": e["valor_en_libros"],
+         "meses_restantes": e["meses_restantes"], "cuota": AF.cuota(a), "ubicacion": a.ubicacion, "serie": a.serie,
+         "factura": a.factura, "fecha_baja": a.fecha_baja,
+         "cuenta_activo": a.cuenta_activo_id, "cuenta_depreciacion": a.cuenta_depreciacion_id,
+         "cuenta_gasto": a.cuenta_gasto_id, "centro_costo": a.centro_costo_id, "proveedor": a.proveedor_id,
+         "depreciacion_inicial": a.depreciacion_inicial, "meses_depreciados_inicial": a.meses_depreciados_inicial,
+         "cuentas": {k: (f"{c.codigo} {c.nombre}" if c else "") for k, c in
+                     (("activo", a.cuenta_activo), ("depreciacion", a.cuenta_depreciacion), ("gasto", a.cuenta_gasto))}}
+    if detalle:
+        d["depreciaciones"] = [{"anio": x.anio, "mes": x.mes, "valor": x.valor,
+                                "comprobante": f"{x.comprobante.clase}-{x.comprobante.numero}"}
+                               for x in a.depreciaciones.select_related("comprobante").order_by("-anio", "-mes")]
+        d["editable_todo"] = not a.depreciaciones.exists() and a.estado == ActivoFijo.Estado.ACTIVO
+    return d
+
+
+def _guardar_activo(e, datos, activo=None):
+    s = ActivoSerializer(activo, data=datos, partial=activo is not None)
+    s.is_valid(raise_exception=True)
+    v = s.validated_data
+    if activo is not None and (activo.depreciaciones.exists() or activo.estado != ActivoFijo.Estado.ACTIVO):
+        cambia = [k for k in v if k in FINANCIEROS and v[k] != getattr(activo, k)]
+        if cambia:
+            raise serializers.ValidationError({"error": "El activo ya tiene depreciación registrada en Kaizen: solo se "
+                                               "cambian los datos descriptivos (nombre, ubicación, serie, área de gasto…)."})
+    a = activo or ActivoFijo(empresa=e)
+    for k, val in v.items():
+        setattr(a, k, val)
+    a.empresa = e
+    if ActivoFijo.objects.filter(empresa=e, codigo=a.codigo).exclude(pk=a.pk).exists():
+        raise serializers.ValidationError({"codigo": "Ya existe un activo con ese código."})
+    for campo, modelo in (("centro_costo", Sede), ("proveedor", None)):
+        obj = getattr(a, campo)
+        if obj is not None and modelo is Sede and obj.empresa_id != e.id:
+            raise serializers.ValidationError({campo: "No es de esta empresa."})
+    AF.completar(a)
+    if a.cuenta_activo_id is None:
+        raise serializers.ValidationError({"cuenta_activo": "Elija la cuenta del activo (no encontré una cuenta de "
+                                                            "movimiento activa para el grupo)."})
+    errores = AF.validar(a)
+    if errores:
+        raise serializers.ValidationError(errores)
+    a.save()
+    return a
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+def activos(request):
+    if request.method == "GET":
+        e = _empresa(request)
+        qs = ActivoFijo.objects.filter(empresa=e).select_related("cuenta_activo", "cuenta_depreciacion", "cuenta_gasto")
+        if request.query_params.get("estado"):
+            qs = qs.filter(estado=request.query_params["estado"])
+        lista = [_activo_json(a) for a in qs]
+        return Response({"activos": lista, "resumen": AF.resumen(e),
+                         "grupos": [{"id": g.value, "nombre": g.label} for g in GrupoActivo],
+                         "areas": [{"id": x.value, "nombre": x.label} for x in ActivoFijo.Area]})
+    e = _empresa(request, APRUEBA)
+    a = _guardar_activo(e, request.data)
+    return Response(_activo_json(a, detalle=True), status=201)
+
+
+@api_view(["GET", "PATCH"])
+@permission_classes(PERMISOS)
+def activo(request, pk):
+    e = _empresa(request, LEE if request.method == "GET" else APRUEBA)
+    a = ActivoFijo.objects.filter(empresa=e, pk=pk).first()
+    if a is None:
+        raise NotFound("Activo no encontrado.")
+    if request.method == "PATCH":
+        a = _guardar_activo(e, request.data, a)
+    return Response(_activo_json(a, detalle=True))
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def activos_sugerencia(request):
+    e = _empresa(request)
+    grupo = request.query_params.get("grupo", "")
+    if grupo not in GrupoActivo.values:
+        return _error("Grupo no válido.")
+    s = AF.cuentas_sugeridas(e, grupo, request.query_params.get("area", ActivoFijo.Area.ADMINISTRACION))
+    return Response({k: (v.id if hasattr(v, "id") else v) for k, v in s.items()} |
+                    {"nombres": {k: f"{v.codigo} {v.nombre}" for k, v in s.items() if hasattr(v, "codigo")}})
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def activos_depreciar(request):
+    """Vista previa o registro de la depreciación de un mes."""
+    e = _empresa(request, APRUEBA)
+    try:
+        anio, mes = int(request.data.get("anio")), int(request.data.get("mes"))
+        if not 1 <= mes <= 12:
+            raise ValueError
+    except (TypeError, ValueError):
+        return _error("Indique el año y el mes.")
+    try:
+        r = AF.depreciar_mes(e, anio, mes, usuario=request.user,
+                             registrar=str(request.data.get("registrar", "")).lower() in ("1", "true", "si"))
+    except S.ErrorContable as err:
+        return _error(err)
+    return Response(r, status=201 if r["registrado"] else 200)
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def activo_baja(request, pk):
+    e = _empresa(request, APRUEBA)
+    a = ActivoFijo.objects.filter(empresa=e, pk=pk).first()
+    if a is None:
+        raise NotFound("Activo no encontrado.")
+    motivo = request.data.get("motivo")
+    if motivo not in (ActivoFijo.Estado.VENDIDO, ActivoFijo.Estado.RETIRADO):
+        return _error("Indique si el activo se vendió o se da de baja.")
+    contrapartida = tercero = None
+    if request.data.get("contrapartida"):
+        contrapartida = CuentaPUC.objects.filter(empresa=e, pk=request.data["contrapartida"]).first()
+    if request.data.get("tercero"):
+        tercero = Tercero.objects.filter(pk=request.data["tercero"]).first()
+    try:
+        precio = Decimal(str(request.data.get("precio") or 0))
+        c = AF.dar_de_baja(a, _fecha(request.data.get("fecha"), date.today()), motivo, precio, contrapartida, tercero,
+                           request.user, str(request.data.get("nota", ""))[:200])
+    except S.ErrorContable as err:
+        return _error(err)
+    except ArithmeticError:
+        return _error("Precio no válido.")
+    a.refresh_from_db()
+    return Response({**_activo_json(a, detalle=True), "comprobante": f"{c.clase}-{c.numero}"}, status=201)
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def activos_cuadre(request):
+    e = _empresa(request)
+    return Response(AF.cuadre(e, _fecha(request.query_params.get("corte"), date.today())))
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+def activos_importar(request):
+    if request.method == "GET":
+        _empresa(request)
+        r = HttpResponse(AF.plantilla(),
+                         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        r["Content-Disposition"] = 'attachment; filename="plantilla-activos-kaizen.xlsx"'
+        return r
+    e = _empresa(request, APRUEBA)
+    archivo = request.FILES.get("archivo")
+    if archivo is None or not archivo.name.lower().endswith((".xlsx", ".xlsm")):
+        return _error("Adjunte el Excel de activos (.xlsx).")
+    r = AF.importar(archivo, e, registrar=str(request.data.get("registrar", "")).lower() in ("1", "true", "si"))
+    return Response(r.dict())

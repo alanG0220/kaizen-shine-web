@@ -19,6 +19,7 @@ class Clase(models.TextChoices):
     SALDOS_INICIALES = "INI", "Saldos iniciales"
     ANULACION = "ANU", "Anulación (reverso)"
     CIERRE = "CIE", "Cierre del ejercicio"
+    ACTIVOS = "ACF", "Activos fijos (depreciación y bajas)"
 
 
 class Periodo(models.Model):
@@ -111,3 +112,103 @@ class Pendiente(models.Model):
     class Meta:
         unique_together = [("empresa", "origen")]
         ordering = ["empresa", "creado"]
+
+
+# ============================================================================ activos fijos
+class GrupoActivo(models.TextChoices):
+    """Grupos del PUC (Decreto 2650) con su depreciación acumulada (1592), su gasto (5160/5260) y la vida útil
+    que resulta de las tasas máximas fiscales del art. 137 del E.T. El contador puede cambiar la vida útil."""
+
+    TERRENOS = "TER", "Terrenos (no se deprecian)"
+    CONSTRUCCIONES = "CON", "Construcciones y edificaciones"
+    MAQUINARIA = "MAQ", "Maquinaria y equipo"
+    OFICINA = "OFI", "Equipo de oficina (muebles y enseres)"
+    COMPUTO = "COM", "Equipo de computación y comunicación"
+    MEDICO = "MED", "Equipo médico-científico"
+    RESTAURANTE = "RES", "Equipo de hoteles y restaurantes"
+    TRANSPORTE = "TRA", "Flota y equipo de transporte"
+    ACUEDUCTOS = "ACU", "Acueductos, plantas y redes"
+    ENVASES = "ENV", "Envases y empaques"
+    OTRO = "OTR", "Otro (cuentas a mano)"
+
+
+# grupo: (cuenta del activo, depreciación acumulada, sufijo del gasto en 5160/5260, utilidad en venta, vida útil en años)
+CUENTAS_GRUPO = {
+    "TER": ("1504", "", "", "424504", 0),
+    "CON": ("1516", "159205", "05", "424516", 45),
+    "MAQ": ("1520", "159210", "10", "424520", 10),
+    "OFI": ("1524", "159215", "15", "424524", 10),
+    "COM": ("1528", "159220", "20", "424528", 5),
+    "MED": ("1532", "159225", "25", "424532", 8),
+    "RES": ("1536", "159230", "30", "424536", 10),
+    "TRA": ("1540", "159235", "35", "424540", 10),
+    "ACU": ("1556", "159255", "55", "424556", 40),
+    "ENV": ("1562", "159265", "65", "424562", 5),
+    "OTR": ("15", "1592", "", "4245", 0),
+}
+
+
+class ActivoFijo(models.Model):
+    """Propiedad, planta y equipo de la empresa, con su depreciación en línea recta mes a mes."""
+
+    class Area(models.TextChoices):
+        ADMINISTRACION = "ADM", "Administración (5160)"
+        VENTAS = "VEN", "Ventas (5260)"
+
+    class Estado(models.TextChoices):
+        ACTIVO = "ACT", "En uso"
+        VENDIDO = "VEN", "Vendido"
+        RETIRADO = "RET", "Dado de baja"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="activos_fijos")
+    codigo = models.CharField("Código o placa", max_length=30)
+    nombre = models.CharField(max_length=150)
+    grupo = models.CharField(max_length=3, choices=GrupoActivo.choices)
+    area = models.CharField("Gasto de", max_length=3, choices=Area.choices, default=Area.ADMINISTRACION)
+    cuenta_activo = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, related_name="+")
+    cuenta_depreciacion = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True,
+                                            related_name="+", help_text="1592. Vacío en terrenos.")
+    cuenta_gasto = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True,
+                                     related_name="+", help_text="5160 (administración) o 5260 (ventas).")
+    centro_costo = models.ForeignKey("empresas.Sede", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    proveedor = models.ForeignKey("terceros.Tercero", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    factura = models.CharField(max_length=40, blank=True)
+    serie = models.CharField("Serie / marca / modelo", max_length=120, blank=True)
+    ubicacion = models.CharField("Ubicación o responsable", max_length=120, blank=True)
+    fecha_compra = models.DateField()
+    inicio_depreciacion = models.DateField(help_text="Mes desde el que se deprecia (normalmente el de compra o el de uso).")
+    costo = models.DecimalField(max_digits=18, decimal_places=2)
+    valor_residual = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    vida_util_meses = models.PositiveIntegerField(default=0, help_text="0 = no se deprecia (terrenos).")
+    # Para activos que llegan de otro programa: lo ya depreciado antes de Kaizen
+    depreciacion_inicial = models.DecimalField("Depreciación acumulada al cargarlo", max_digits=18, decimal_places=2,
+                                               default=0)
+    meses_depreciados_inicial = models.PositiveIntegerField("Meses ya depreciados al cargarlo", default=0)
+    estado = models.CharField(max_length=3, choices=Estado.choices, default=Estado.ACTIVO)
+    fecha_baja = models.DateField(null=True, blank=True)
+    comprobante_baja = models.ForeignKey("Comprobante", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    creado = models.DateTimeField(auto_now_add=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["empresa", "codigo"]
+        constraints = [models.UniqueConstraint(fields=["empresa", "codigo"], name="activo_codigo_unico")]
+        verbose_name = "activo fijo"
+        verbose_name_plural = "activos fijos"
+
+    def __str__(self):
+        return f"{self.codigo} {self.nombre}"
+
+
+class DepreciacionActivo(models.Model):
+    """Lo depreciado de un activo en un mes. Se borra si se anula el comprobante del mes, para volver a correrlo."""
+
+    activo = models.ForeignKey(ActivoFijo, on_delete=models.CASCADE, related_name="depreciaciones")
+    anio = models.PositiveSmallIntegerField()
+    mes = models.PositiveSmallIntegerField()
+    valor = models.DecimalField(max_digits=18, decimal_places=2)
+    comprobante = models.ForeignKey("Comprobante", on_delete=models.PROTECT, related_name="depreciaciones")
+
+    class Meta:
+        ordering = ["activo", "anio", "mes"]
+        constraints = [models.UniqueConstraint(fields=["activo", "anio", "mes"], name="depreciacion_mes_unica")]
