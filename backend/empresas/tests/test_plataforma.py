@@ -13,7 +13,7 @@ class PlataformaTest(TestCase):
         self.op = P.cliente("root")
 
     def test_digito_de_verificacion(self):
-        self.assertEqual(digito_verificacion("901382749"), "4")  # Kaizen GB: 901.382.749-4
+        self.assertEqual(digito_verificacion("901382749"), "4")  # Kaizen BG: 901.382.749-4
         self.assertEqual(digito_verificacion("860034313"), "7")
 
     def test_operador_crea_organizacion_empresa_y_usuario(self):

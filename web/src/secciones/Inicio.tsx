@@ -24,11 +24,11 @@ export function Portada() {
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_left,rgba(36,108,180,0.35),transparent_60%)]" aria-hidden="true" />
       <div className="contenedor relative py-24 md:py-36">
         <div className="max-w-3xl">
-          <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-carmesi/40 bg-carmesi/10 px-4 py-1.5 text-xs font-medium uppercase tracking-wider text-hueso/90">
-            <span className="h-1.5 w-1.5 rounded-full bg-carmesi" /> Consultoría contable y financiera · Bogotá
+          <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-acento/40 bg-acento/10 px-4 py-1.5 text-xs font-medium uppercase tracking-wider text-hueso/90">
+            <span className="h-1.5 w-1.5 rounded-full bg-acento" /> Consultoría contable y financiera · Bogotá
           </p>
           <h1 className="text-4xl leading-[1.08] font-bold sm:text-5xl md:text-6xl lg:text-7xl">
-            Más de <span className="text-carmesi">20 años</span> impulsando la eficiencia financiera de las empresas.
+            Más de <span className="metal-texto">20 años</span> impulsando la eficiencia financiera de las empresas.
           </h1>
           <p className="mt-6 max-w-2xl text-lg text-hueso/75 md:text-xl">
             Contabilidad, auditoría y control de costos, ahora con plataforma propia: sus facturas de la DIAN causadas y sus costos al día.
@@ -79,14 +79,14 @@ export function Nosotros() {
       <div className="contenedor grid items-center gap-12 lg:grid-cols-2">
         <div>
           <p className="etiqueta">Quiénes somos</p>
-          <h2 className="mt-3 text-3xl font-bold md:text-5xl">Filosofía <span className="text-carmesi">Kaizen</span>: mejora continua aplicada a cada cifra.</h2>
+          <h2 className="mt-3 text-3xl font-bold md:text-5xl">Filosofía <span className="text-acento">Kaizen</span>: mejora continua aplicada a cada cifra.</h2>
           <p className="mt-6 text-gris md:text-lg">
-            En <strong className="text-tinta">Kaizen GB S.A.S.</strong> creemos que la excelencia financiera nace de pequeños cambios sostenidos.
+            En <strong className="text-tinta">Kaizen BG S.A.S.</strong> creemos que la excelencia financiera nace de pequeños cambios sostenidos.
             Inspirados en la filosofía japonesa <em>kaizen</em>, aplicamos mejora continua a cada proceso contable, cada auditoría y cada decisión que acompañamos.
           </p>
           <ul className="mt-8 grid gap-3 sm:grid-cols-2">
             {["Profesionalismo certificado", "Confianza y transparencia", "Eficiencia operativa", "Calidad garantizada"].map((v) => (
-              <li key={v} className="flex items-center gap-3"><CheckCircle2 className="h-5 w-5 text-carmesi" /><span className="font-medium">{v}</span></li>
+              <li key={v} className="flex items-center gap-3"><CheckCircle2 className="h-5 w-5 text-acento" /><span className="font-medium">{v}</span></li>
             ))}
           </ul>
         </div>
@@ -203,7 +203,7 @@ export function PorQue() {
   return (
     <section id="porque" className="bg-hueso-2 py-20 md:py-28">
       <div className="contenedor">
-        <Titulo etiqueta="¿Por qué elegirnos?" titulo="La diferencia Kaizen GB" />
+        <Titulo etiqueta="¿Por qué elegirnos?" titulo="La diferencia Kaizen BG" />
         <div className="mt-14 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           {r.map((x) => (
             <div key={x.t} className="flex gap-4 rounded-xl border border-linea bg-white p-6">

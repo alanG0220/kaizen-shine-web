@@ -47,7 +47,7 @@ export default function Plataforma({ alCambiar }) {
         !formulario && (
           <div className="tarjeta bienvenida">
             <h3>Empecemos</h3>
-            <p>Cree la organización de la firma (por ejemplo, Kaizen GB S.A.S.). Usted quedará como su administrador y luego podrá crear las empresas clientes y los usuarios.</p>
+            <p>Cree la organización de la firma (por ejemplo, Kaizen BG S.A.S.). Usted quedará como su administrador y luego podrá crear las empresas clientes y los usuarios.</p>
             {datos.plataforma && <button onClick={() => setFormulario("org")}>Crear la primera organización</button>}
           </div>
         )

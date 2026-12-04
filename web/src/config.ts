@@ -5,7 +5,7 @@
  * PENDIENTE: cifras y redes sociales.
  */
 export const EMPRESA = {
-  nombre: "Kaizen GB S.A.S.",
+  nombre: "Kaizen BG S.A.S.",
   nit: "901.382.749-4",
   telefono: "+57 318 274 4629",
   telefonoLink: "+573182744629",
@@ -27,5 +27,5 @@ export const EMPRESA = {
 export const API_URL = import.meta.env.VITE_API_URL ?? "https://api.kaizengbsas.com";
 export const APP_URL = import.meta.env.VITE_APP_URL ?? "https://app.kaizengbsas.com";
 
-export const whatsappLink = (texto = "Hola Kaizen GB, quisiera solicitar asesoría.") =>
+export const whatsappLink = (texto = "Hola Kaizen BG, quisiera solicitar asesoría.") =>
   `https://wa.me/${EMPRESA.whatsapp}?text=${encodeURIComponent(texto)}`;

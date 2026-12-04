@@ -29,7 +29,7 @@ function Politica() {
       <S t="1. Responsable del tratamiento">
         <p>
           {EMPRESA.nombre}{EMPRESA.nit && `, NIT ${EMPRESA.nit}`}, con domicilio en {EMPRESA.direccion}, correo{" "}
-          <a className="text-carmesi underline" href={`mailto:${EMPRESA.correo}`}>{EMPRESA.correo}</a> y teléfono {EMPRESA.telefono}.
+          <a className="text-acento underline" href={`mailto:${EMPRESA.correo}`}>{EMPRESA.correo}</a> y teléfono {EMPRESA.telefono}.
         </p>
       </S>
       <S t="2. Datos que tratamos">
@@ -57,7 +57,7 @@ function Politica() {
         </ul>
       </S>
       <S t="5. Consultas y reclamos">
-        <p>Escriba a <a className="text-carmesi underline" href={`mailto:${EMPRESA.correo}`}>{EMPRESA.correo}</a> indicando su nombre,
+        <p>Escriba a <a className="text-acento underline" href={`mailto:${EMPRESA.correo}`}>{EMPRESA.correo}</a> indicando su nombre,
           identificación, la petición y un medio de respuesta.</p>
         <p>Las consultas se atienden en un máximo de diez (10) días hábiles y los reclamos en un máximo de quince (15) días hábiles,
           prorrogables en los términos de la Ley 1581 de 2012.</p>

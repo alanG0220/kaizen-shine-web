@@ -7,7 +7,7 @@ export function Logo({ claro = true, className = "h-14 md:h-[68px]" }: { claro?:
   return (
     <img
       src={claro ? "/logo-kaizen-claro.png" : "/logo-kaizen-oscuro.png"}
-      alt="Kaizen GB S.A.S."
+      alt="Kaizen BG S.A.S."
       className={`w-auto ${className}`}
       width={480}
       height={343}
@@ -83,8 +83,8 @@ export function Redes({ className = "" }: { className?: string }) {
   return (
     <div className={`flex gap-3 ${className}`}>
       {activas.map(([red, url]) => (
-        <a key={red} href={url} aria-label={`Kaizen GB en ${ICONOS[red].label}`} target="_blank" rel="noopener noreferrer"
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-tinta-3 text-hueso/80 transition hover:border-carmesi hover:bg-carmesi hover:text-white">
+        <a key={red} href={url} aria-label={`Kaizen BG en ${ICONOS[red].label}`} target="_blank" rel="noopener noreferrer"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-tinta-3 text-hueso/80 transition hover:border-acento hover:bg-acento hover:text-white">
           <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true"><path d={ICONOS[red].d} /></svg>
         </a>
       ))}

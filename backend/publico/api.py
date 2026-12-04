@@ -14,7 +14,7 @@ from config.correo import enviar_correo
 from .models import SolicitudContacto
 
 TEXTO_AUTORIZACION = (
-    "Autorizo a Kaizen GB S.A.S. a tratar mis datos para responder esta solicitud, "
+    "Autorizo a Kaizen BG S.A.S. a tratar mis datos para responder esta solicitud, "
     "según su política de tratamiento de datos."
 )
 MAX_POR_HORA = 5
@@ -77,12 +77,12 @@ def contacto(request):
     )
     enviar_correo(
         d["correo"],
-        "Recibimos su solicitud — Kaizen GB S.A.S.",
+        "Recibimos su solicitud — Kaizen BG S.A.S.",
         f"""<p>Hola {x['nombre'].split(' ')[0]},</p>
-        <p>Gracias por escribirnos. Recibimos su solicitud y un asesor de Kaizen GB se comunicará con usted
+        <p>Gracias por escribirnos. Recibimos su solicitud y un asesor de Kaizen BG se comunicará con usted
         en menos de 24 horas hábiles.</p>
         <p><b>Su mensaje:</b><br>{x['mensaje']}</p>
-        <p>Kaizen GB S.A.S.<br>Av. 68 #75a – 50, Bogotá</p>""",
+        <p>Kaizen BG S.A.S.<br>Av. 68 #75a – 50, Bogotá</p>""",
         responder_a=destino, idempotencia=f"contacto-copia-{s.id}",
     )
     s.correo_enviado = interno
