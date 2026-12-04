@@ -104,6 +104,7 @@ class Empresa(models.Model):
     class Programa(models.TextChoices):
         SIIGO = "SIIGO", "SIIGO Nube"
         WORLD_OFFICE = "WO", "World Office"
+        KAIZEN = "KAI", "Kaizen (contabilidad propia)"
 
     organizacion = models.ForeignKey(Organizacion, on_delete=models.PROTECT, related_name="empresas")
     nit = models.CharField(max_length=15)

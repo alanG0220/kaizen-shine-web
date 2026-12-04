@@ -1,0 +1,189 @@
+"""Pruebas del libro contable con datos ficticios."""
+import io
+from datetime import date
+from decimal import Decimal
+
+import openpyxl
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+
+from config import pruebas as P
+from contabilidad import origenes
+from contabilidad import servicios as S
+from contabilidad.models import Clase, Comprobante, Pendiente
+from empresas.models import CuentaPUC
+from terceros.models import Tercero
+
+D = Decimal
+
+
+def xlsx(filas, nombre="datos.xlsx"):
+    wb = openpyxl.Workbook()
+    for f in filas:
+        wb.active.append(f)
+    b = io.BytesIO()
+    wb.save(b)
+    return SimpleUploadedFile(nombre, b.getvalue())
+
+
+class LibroTest(TestCase):
+    def setUp(self):
+        self.org = P.org()
+        self.e = P.empresa(self.org, "900111222", programa="KAI")
+        c = lambda codigo, nombre, mov=True: CuentaPUC.objects.create(empresa=self.e, codigo=codigo, nombre=nombre, movimiento=mov)
+        c("11", "Disponible", False)
+        c("1105", "Caja", False)
+        self.caja = c("110505", "Caja general")
+        self.bancos = c("111005", "Bancos nacionales")
+        self.capital = c("310505", "Capital autorizado")
+        self.gasto = c("513505", "Aseo y vigilancia")
+        self.prov = Tercero.objects.create(nit="800000001", nombre="Proveedor Prueba")
+
+    def L(self, cuenta, d=0, c=0, **kw):
+        return S.Linea(cuenta=cuenta, debito=D(d), credito=D(c), **kw)
+
+    def test_contabiliza_con_consecutivo_y_valida(self):
+        c1 = S.contabilizar(self.e, date(2027, 1, 5), Clase.MANUAL, [self.L(self.caja, 100), self.L(self.capital, c=100)], "Aporte")
+        c2 = S.contabilizar(self.e, date(2027, 1, 6), Clase.MANUAL, [self.L(self.gasto, 30), self.L(self.caja, c=30)], "Aseo")
+        self.assertEqual((c1.numero, c2.numero), (1, 2))
+        with self.assertRaisesMessage(S.ErrorContable, "no cuadra"):
+            S.contabilizar(self.e, date(2027, 1, 6), Clase.MANUAL, [self.L(self.gasto, 30), self.L(self.caja, c=20)], "x")
+        padre = CuentaPUC.objects.get(empresa=self.e, codigo="1105")
+        with self.assertRaisesMessage(S.ErrorContable, "no acepta movimiento"):
+            S.contabilizar(self.e, date(2027, 1, 6), Clase.MANUAL, [self.L(padre, 30), self.L(self.caja, c=30)], "x")
+        otra = P.empresa(self.org, "900333444", programa="KAI")
+        ajena = CuentaPUC.objects.create(empresa=otra, codigo="110505", nombre="Caja")
+        with self.assertRaisesMessage(S.ErrorContable, "no es de esta empresa"):
+            S.contabilizar(self.e, date(2027, 1, 6), Clase.MANUAL, [self.L(ajena, 30), self.L(self.caja, c=30)], "x")
+
+    def test_balance_de_prueba_y_auxiliar(self):
+        S.contabilizar(self.e, date(2026, 12, 31), Clase.SALDOS_INICIALES, [self.L(self.caja, 1000), self.L(self.capital, c=1000)], "Inicial")
+        S.contabilizar(self.e, date(2027, 1, 10), Clase.MANUAL,
+                       [self.L(self.gasto, 200, tercero=self.prov), self.L(self.caja, c=200)], "Aseo enero")
+        S.contabilizar(self.e, date(2027, 1, 20), Clase.MANUAL, [self.L(self.bancos, 500), self.L(self.caja, c=500)], "Consignación")
+        filas, tot = S.balance_prueba(self.e, date(2027, 1, 1), date(2027, 1, 31), nivel=6)
+        caja = next(f for f in filas if f["codigo"] == "110505")
+        self.assertEqual((caja["saldo_anterior"], caja["debitos"], caja["creditos"], caja["saldo_final"]), (1000, 0, 700, 300))
+        capital = next(f for f in filas if f["codigo"] == "310505")
+        self.assertEqual((capital["naturaleza"], capital["saldo_final"]), ("C", 1000))
+        self.assertEqual(tot["debitos"], tot["creditos"])
+        grupos, _ = S.balance_prueba(self.e, date(2027, 1, 1), date(2027, 1, 31), nivel=2)
+        disponible = next(f for f in grupos if f["codigo"] == "11")
+        self.assertEqual((disponible["nombre"], disponible["saldo_final"]), ("Disponible", 800))
+        inicial, movs, final = S.auxiliar(self.e, "1105", date(2027, 1, 1), date(2027, 1, 31))
+        self.assertEqual((inicial, [m["saldo"] for m in movs], final), (1000, [800, 300], 300))
+        _, movs, _ = S.auxiliar(self.e, "51", date(2027, 1, 1), date(2027, 1, 31), tercero=self.prov)
+        self.assertEqual(movs[0]["nit"], "800000001")
+
+    def test_anular_con_reverso_y_mes_cerrado(self):
+        c = S.contabilizar(self.e, date(2027, 1, 10), Clase.MANUAL, [self.L(self.gasto, 200), self.L(self.caja, c=200)], "Aseo")
+        reverso = S.anular(c, "Valor equivocado")
+        c.refresh_from_db()
+        self.assertEqual((c.estado, reverso.clase, reverso.anula_id), ("ANU", "ANU", c.id))
+        filas, _ = S.balance_prueba(self.e, date(2027, 1, 1), date(2027, 1, 31), nivel=0)
+        self.assertEqual([f for f in filas if f["saldo_final"]], [])
+        with self.assertRaisesMessage(S.ErrorContable, "ya está anulado"):
+            S.anular(c, "otra vez")
+        S.cerrar_mes(self.e, 2027, 1, None)
+        with self.assertRaisesMessage(S.ErrorContable, "está cerrado"):
+            S.contabilizar(self.e, date(2027, 1, 15), Clase.MANUAL, [self.L(self.gasto, 1), self.L(self.caja, c=1)], "x")
+        c3 = S.contabilizar(self.e, date(2027, 2, 1), Clase.MANUAL, [self.L(self.gasto, 1), self.L(self.caja, c=1)], "Febrero")
+        with self.assertRaisesMessage(S.ErrorContable, "está cerrado"):
+            S.anular(c3, "error", fecha=date(2027, 1, 31))
+
+    def test_importar_plan_y_saldos(self):
+        r = __import__("contabilidad.importar", fromlist=["x"])
+        res = r.plan_de_cuentas(self.e, xlsx([["Código", "Nombre"], ["13", "Deudores"], ["1305", "Clientes"],
+                                              ["130505", "Clientes nacionales"], ["220505", "Proveedores nacionales"]]))
+        self.assertEqual(res["creadas"], 4)
+        self.assertFalse(CuentaPUC.objects.get(empresa=self.e, codigo="1305").movimiento)
+        self.assertTrue(CuentaPUC.objects.get(empresa=self.e, codigo="130505").movimiento)
+        with self.assertRaisesMessage(S.ErrorContable, "no existe"):
+            r.saldos_iniciales(self.e, xlsx([["130505", "999999999", 100, 0]]), date(2026, 12, 31))
+        c = r.saldos_iniciales(self.e, xlsx([["Cuenta", "NIT", "Débito", "Crédito"], ["130505", "800000001", 700, None],
+                                             ["110505", None, 300, 0], ["310505", "", 0, 1000]]), date(2026, 12, 31))
+        self.assertEqual((c.clase, c.movimientos.count()), ("INI", 3))
+
+    def test_pendiente_y_reintento(self):
+        # Un módulo que no puede contabilizar deja pendiente sin frenar nada; al corregir, se reintenta.
+        from nomina.models import MovimientoNomina, Periodo as PN
+
+        pn = PN.objects.create(empresa=self.e, desde=date(2027, 1, 1), hasta=date(2027, 1, 31), estado="APR")
+        sueldos = MovimientoNomina.objects.create(periodo=pn, concepto="SAL", descripcion="Sueldos", debito=1000)
+        MovimientoNomina.objects.create(periodo=pn, concepto="SPP", cuenta=self.caja, descripcion="Neto", credito=1000)
+        self.assertIsNone(origenes.publicar(f"nomina.periodo:{pn.pk}"))
+        self.assertIn("Falta la cuenta", Pendiente.objects.get().error)
+        sueldos.cuenta = self.gasto
+        sueldos.save()
+        self.assertEqual(origenes.reintentar(self.e), (1, 0))
+        self.assertEqual(Comprobante.objects.get(origen=f"nomina.periodo:{pn.pk}").clase, "NOM")
+        self.assertIsNone(origenes.publicar(f"nomina.periodo:{pn.pk}"))  # no se duplica
+        self.assertEqual(Comprobante.objects.filter(origen=f"nomina.periodo:{pn.pk}").count(), 1)
+
+    def test_empresa_que_exporta_no_contabiliza(self):
+        siigo = P.empresa(self.org, "900555666", programa="SIIGO")
+        from nomina.models import Periodo as PN
+
+        pn = PN.objects.create(empresa=siigo, desde=date(2027, 1, 1), hasta=date(2027, 1, 31))
+        self.assertIsNone(origenes.publicar(f"nomina.periodo:{pn.pk}"))
+        self.assertFalse(Pendiente.objects.exists())
+
+
+class ApiContabilidadTest(TestCase):
+    def setUp(self):
+        self.org = P.org()
+        self.e = P.empresa(self.org, "900111222", programa="KAI")
+        self.caja = CuentaPUC.objects.create(empresa=self.e, codigo="110505", nombre="Caja")
+        self.gasto = CuentaPUC.objects.create(empresa=self.e, codigo="513505", nombre="Aseo")
+        P.usuario("conta", self.org, accesos=[(self.e, "CON")])
+        P.usuario("aux", self.org, accesos=[(self.e, "AUX")])
+        self.conta, self.aux = P.cliente("conta", self.e), P.cliente("aux", self.e)
+
+    def test_flujo(self):
+        lineas = [{"cuenta": self.gasto.id, "debito": "50000"}, {"cuenta": self.caja.id, "credito": "50000"}]
+        r = self.aux.post("/api/contabilidad/comprobantes/", {"fecha": "2027-01-10", "descripcion": "Aseo", "lineas": lineas}, format="json")
+        self.assertEqual((r.status_code, r.data["numero"], r.data["debitos"]), (201, 1, D("50000")))
+        self.assertEqual(self.aux.post(f"/api/contabilidad/comprobantes/{r.data['id']}/anular/", {"motivo": "x"}).status_code, 403)
+        b = self.aux.get("/api/contabilidad/balance/?desde=2027-01-01&hasta=2027-01-31&nivel=0").data
+        self.assertTrue(b["cuadra"])
+        a = self.aux.get("/api/contabilidad/auxiliar/?cuenta=1105&desde=2027-01-01&hasta=2027-01-31").data
+        self.assertEqual(a["saldo_final"], D("-50000"))
+        self.assertEqual(self.conta.post("/api/contabilidad/periodos/", {"anio": 2027, "mes": 1}, format="json").data["cerrado"], True)
+        r = self.aux.post("/api/contabilidad/comprobantes/", {"fecha": "2027-01-11", "descripcion": "x", "lineas": lineas}, format="json")
+        self.assertIn("cerrado", r.data["error"])
+        self.assertEqual(self.conta.post("/api/contabilidad/periodos/", {"anio": 2027, "mes": 1, "cerrar": False},
+                                         format="json").status_code, 403)  # reabrir: solo el administrador
+
+    def test_aislamiento(self):
+        otra = P.empresa(self.org, "900333444", programa="KAI")
+        ajena = CuentaPUC.objects.create(empresa=otra, codigo="110505", nombre="Caja")
+        r = self.conta.post("/api/contabilidad/comprobantes/", {"fecha": "2027-01-10", "descripcion": "x", "lineas": [
+            {"cuenta": ajena.id, "debito": "1"}, {"cuenta": self.caja.id, "credito": "1"}]}, format="json")
+        self.assertIn("no es de esta empresa", r.data["error"])
+        c = S.contabilizar(otra, date(2027, 1, 1), Clase.MANUAL, [S.Linea(cuenta=ajena, debito=D(1)),
+                                                                   S.Linea(cuenta=CuentaPUC.objects.create(empresa=otra, codigo="310505", nombre="K"), credito=D(1))], "x")
+        self.assertEqual(self.conta.get(f"/api/contabilidad/comprobantes/{c.id}/").status_code, 404)
+        P.usuario("cli", cliente_de=self.e)
+        self.assertEqual(P.cliente("cli", self.e).get("/api/contabilidad/balance/").status_code, 403)
+
+
+class IntegracionNominaTest(TestCase):
+    def test_nomina_aprobada_queda_en_el_libro(self):
+        from nomina import liquidar as NL
+        from nomina.models import CUENTA_SUGERIDA, Empleado, Periodo as PN
+
+        org = P.org()
+        e = P.empresa(org, "900111222", programa="KAI")
+        for codigo in set(CUENTA_SUGERIDA.values()):
+            CuentaPUC.objects.create(empresa=e, codigo=codigo, nombre=f"Cuenta {codigo}")
+        NL.sugerir_cuentas(e)
+        Empleado.objects.create(empresa=e, documento="1", nombres="Ana", apellidos="Prueba", fecha_ingreso=date(2026, 1, 1),
+                                salario=2000000)
+        pn = PN.objects.create(empresa=e, desde=date(2026, 12, 1), hasta=date(2026, 12, 31))
+        NL.liquidar(pn)
+        NL.aprobar(pn, None)
+        c = Comprobante.objects.get(origen=f"nomina.periodo:{pn.pk}")
+        self.assertEqual((c.clase, c.fecha), ("NOM", date(2026, 12, 31)))
+        _, tot = S.balance_prueba(e, date(2026, 12, 1), date(2026, 12, 31), nivel=0)
+        self.assertEqual(tot["debitos"], tot["creditos"])
+        self.assertGreater(tot["debitos"], 2000000)
