@@ -253,3 +253,41 @@ class NotasEmisionTest(TestCase):
                                                 total=100, cufe="c", nombre_archivo="fv", xml_firmado="<x/>", estado="ENV")
         r = self.conta.post(f"/api/fe/documentos/{d.id}/nota/", {"clase": "NC", "concepto": "2"}, format="json")
         self.assertIn("aceptada", r.data["error"])
+
+
+class LlaveYCertificadoTest(TestCase):
+    """La entidad entrega el certificado (.cer) para la llave que se generó con la CSR: Kaizen arma el .p12."""
+
+    def setUp(self):
+        self.org = P.org()
+        self.e = P.empresa(self.org, "900111222", "Empresa Prueba SAS")
+        P.usuario("conta", self.org, accesos=[(self.e, "CON")])
+        self.conta = P.cliente("conta", self.e)
+        self.llave_pem = CLAVE.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                             serialization.NoEncryption())
+
+    def test_arma_p12_con_cer_der_o_pem(self):
+        p12, clave = F.armar_p12(self.llave_pem, CERT.public_bytes(serialization.Encoding.DER))
+        self.assertEqual(F.cargar(p12, clave).titular.split(",")[0].replace("CN=", ""), "Empresa Prueba SAS")
+        p12, clave = F.armar_p12(self.llave_pem, CERT_PEM.encode())
+        self.assertTrue(F.cargar(p12, clave))
+
+    def test_llave_que_no_corresponde(self):
+        otra = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+        with self.assertRaisesMessage(F.ErrorCertificado, "no corresponde"):
+            F.armar_p12(otra, CERT_PEM.encode())
+        with self.assertRaises(F.ErrorCertificado):
+            F.armar_p12(b"no es una llave", CERT_PEM.encode())
+
+    def test_api(self):
+        r = self.conta.post("/api/fe/credenciales/", {"llave": SimpleUploadedFile("Private-key.key.txt", self.llave_pem),
+                                                      "certificado": SimpleUploadedFile("cert.cer", CERT.public_bytes(serialization.Encoding.DER)),
+                                                      "software_id": "sw", "pin": "12345"})
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertIn("Empresa Prueba SAS", r.data["certificado"]["titular"])
+        self.assertNotIn("PRIVATE", str(r.data))
+        c = ConfiguracionEmisor.objects.get(empresa=self.e)
+        self.assertTrue(E.certificado(c))  # se puede abrir con la clave cifrada que guardó Kaizen
+        r = self.conta.post("/api/fe/credenciales/", {"llave": SimpleUploadedFile("k.key", self.llave_pem)})
+        self.assertIn("juntos", r.data["error"])

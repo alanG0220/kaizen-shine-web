@@ -65,14 +65,22 @@ def resumen(request):
 @api_view(["POST"])
 @permission_classes(PERMISOS)
 def credenciales(request):
-    """Multipart: software_id, pin, test_set_id, archivo (.p12) y clave. Lo secreto nunca se devuelve."""
+    """Multipart: software_id, pin, test_set_id y el certificado, de una de dos formas: archivo (.p12) y clave,
+    o llave (.key generada con la CSR) + certificado (.cer/.crt/.p7b que entrega la entidad) [+ clave_llave].
+    Lo secreto nunca se devuelve."""
+    from .motor.firma import armar_p12
+
     e, c = _config(request, ("ADM", "CON"))
     d = request.data
-    archivo = request.FILES.get("archivo")
+    archivo, llave, cert = (request.FILES.get(k) for k in ("archivo", "llave", "certificado"))
     try:
+        p12, clave = (archivo.read(), d.get("clave", "")) if archivo else (None, "")
+        if not archivo and (llave or cert):
+            if not (llave and cert):
+                return Response({"error": "Adjunte la llave privada (.key) y el certificado (.cer) juntos."}, status=400)
+            p12, clave = armar_p12(llave.read(), cert.read(), d.get("clave_llave", ""))
         E.guardar_credenciales(c, software_id=d.get("software_id") or None, pin=d.get("pin") or None,
-                               p12=archivo.read() if archivo else None, clave_p12=d.get("clave", ""),
-                               test_set_id=d.get("test_set_id") or None)
+                               p12=p12, clave_p12=clave, test_set_id=d.get("test_set_id") or None)
     except ErrorCertificado as err:
         return Response({"error": str(err)}, status=400)
     return Response(_resumen(e, c))

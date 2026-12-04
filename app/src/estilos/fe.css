@@ -35,3 +35,5 @@
 .nota-fe .campos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin: 10px 0; }
 .nota-fe .campos .ancho { grid-column: 1 / -1; }
 .nota-fe table input, .nota-fe table select { width: 100%; }
+
+.form-fe .modo-certificado { border: 1px solid var(--borde, #e5e7eb); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
