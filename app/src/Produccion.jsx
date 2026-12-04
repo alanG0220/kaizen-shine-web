@@ -30,7 +30,7 @@ export default function Produccion({ empresa }) {
       <div className="barra">
         <h2>Producción</h2>
         <nav className="subtabs">
-          {[["ordenes", "Órdenes"], ["nueva", "Nueva orden"], ["ensamble", "Ensamble"], ["existencias", "Existencias"]].map(([id, n]) => (
+          {[["ordenes", "Órdenes"], ["nueva", "Nueva orden"], ["ensamble", "Ensamble"], ["recetas", "Recetas y costos"], ["existencias", "Existencias"]].map(([id, n]) => (
             <button key={id} className={vista === id ? "tab activa" : "tab"} onClick={() => (setVista(id), setMensaje(null))}>{n}</button>
           ))}
         </nav>
@@ -42,8 +42,82 @@ export default function Produccion({ empresa }) {
         alCrear={(o) => (listo(`Orden ${o.numero} creada con la receta estándar.`), setVista("ordenes"))} />}
       {vista === "ensamble" && <Ensamble empresa={empresa} setMensaje={setMensaje}
         alCrear={(o) => (listo(`Ensamble ${o.numero}: ${num(o.cantidad_real)} ${o.unidad} de ${o.producto}.`), setVista("ordenes"))} />}
+      {vista === "recetas" && <Recetas key={recarga} empresa={empresa} setMensaje={setMensaje} listo={listo} />}
       {vista === "existencias" && <Existencias key={recarga} />}
     </section>
+  );
+}
+
+/** Recetas con su costo y % de costo sobre el precio de carta; importación del Excel de recetas. */
+function Recetas({ empresa, setMensaje, listo }) {
+  const [lista, setLista] = useState(null);
+  const [resultado, setResultado] = useState(null);
+  const [subiendo, setSubiendo] = useState(false);
+  const [filtro, setFiltro] = useState("PLA");
+  useEffect(() => { api("/api/inventario/recetas/").then(setLista).catch((e) => setMensaje({ error: e.message })); }, []);
+  const puede = ["Administrador", "Contador"].includes(empresa.rol);
+
+  async function importar(archivo) {
+    if (!archivo) return;
+    setSubiendo(true);
+    setResultado(null);
+    try {
+      const fd = new FormData();
+      fd.append("archivo", archivo);
+      const r = await api("/api/inventario/importar-recetas/", { method: "POST", body: fd });
+      setResultado(r);
+      listo(`Recetas: ${r.recetas_creadas.length} nuevas y ${r.recetas_actualizadas.length} actualizadas. Ingredientes: ${r.productos_creados.length} nuevos.`);
+    } catch (e) {
+      setMensaje({ error: e.message });
+    } finally {
+      setSubiendo(false);
+    }
+  }
+
+  if (!lista) return <p className="vacio">Cargando recetas…</p>;
+  const visibles = lista.filter((r) => !filtro || r.tipo_codigo === filtro);
+  const alerta = (pct) => pct != null && Number(pct) > 35;
+  return (
+    <div className="tarjeta recetas-costos">
+      <div className="barra-recetas">
+        <nav className="subtabs">
+          {[["PLA", "Platos"], ["PRE", "Subrecetas"], ["", "Todas"]].map(([id, n]) => (
+            <button key={id} className={filtro === id ? "tab activa" : "tab"} onClick={() => setFiltro(id)}>{n}</button>
+          ))}
+        </nav>
+        {puede && (
+          <label className="boton-archivo">{subiendo ? "Importando…" : "Importar Excel de recetas"}
+            <input type="file" accept=".xlsx,.xlsm" hidden disabled={subiendo} onChange={(e) => importar(e.target.files[0])} />
+          </label>
+        )}
+      </div>
+      <p className="ayuda">Formato con la hoja BASE INGREDIENTES y una hoja por plato o subreceta («SUB-…»). Se puede volver a importar: actualiza sin duplicar.</p>
+      {resultado && (resultado.errores.length > 0 || resultado.avisos.length > 0) && (
+        <details open className="resultado-importacion">
+          <summary>{resultado.errores.length} por corregir · {resultado.avisos.length} avisos</summary>
+          <ul>{resultado.errores.map((x, i) => <li key={`e${i}`} className="error">{x}</li>)}
+            {resultado.avisos.map((x, i) => <li key={`a${i}`}>{x}</li>)}</ul>
+        </details>
+      )}
+      {visibles.length === 0 ? <p className="sub">No hay recetas.</p> : (
+        <table className="tabla">
+          <thead><tr><th>Código</th><th>Receta</th><th className="num">Costo porción</th><th className="num">Precio carta</th><th className="num">% costo</th></tr></thead>
+          <tbody>
+            {visibles.map((r) => (
+              <tr key={r.id}>
+                <td>{r.codigo}</td>
+                <td>{r.nombre}{r.error && <><br /><small className="error">{r.error}</small></>}
+                  {r.avisos?.length > 0 && <><br /><small className="sub">{r.avisos.join(" · ")}</small></>}</td>
+                <td className="num">{r.error ? "—" : pesos(r.costo_porcion)}</td>
+                <td className="num">{r.precio_carta ? pesos(r.precio_carta) : "—"}</td>
+                <td className={alerta(r.costo_pct_carta) ? "num alto" : "num"}>{r.costo_pct_carta != null ? `${Number(r.costo_pct_carta).toFixed(1)} %` : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p className="ayuda">El % de costo es materia prima sobre el precio de carta sin impoconsumo. En rojo, los platos por encima del 35 %.</p>
+    </div>
   );
 }
 

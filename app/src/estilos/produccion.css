@@ -28,3 +28,11 @@ input.cantidad { width: 100px; text-align: right; }
 button.cerrar-detalle { background: transparent; color: var(--suave); border: 0; font-size: 18px; padding: 2px 6px; height: fit-content; }
 .existencias .fila input, .existencias .fila select { width: auto; }
 .existencias .fila .sub { margin-left: auto; }
+
+/* Recetas y costos */
+.recetas-costos .barra-recetas { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.recetas-costos .boton-archivo { padding: 7px 14px; border-radius: 8px; background: var(--acento, #0f766e); color: #fff; font-size: 13px; cursor: pointer; }
+.recetas-costos .num { text-align: right; white-space: nowrap; }
+.recetas-costos .num.alto { color: var(--rojo, #b91c1c); font-weight: 600; }
+.recetas-costos .resultado-importacion { margin: 10px 0; font-size: 13px; }
+.recetas-costos .resultado-importacion li { margin: 2px 0; }
