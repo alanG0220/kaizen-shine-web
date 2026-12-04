@@ -110,26 +110,44 @@ export default function FacturacionElectronica({ empresa }) {
 }
 
 function Credenciales({ r, ocupado, accion }) {
-  const [f, setF] = useState({ software_id: r.software_id, pin: "", test_set_id: r.test_set_id, clave: "" });
-  const [archivo, setArchivo] = useState(null);
+  const [f, setF] = useState({ software_id: r.software_id, pin: "", test_set_id: r.test_set_id, clave: "", clave_llave: "" });
+  const [modo, setModo] = useState("llave"); // "llave": .key + .cer de la entidad · "p12": archivo .p12/.pfx
+  const [archivos, setArchivos] = useState({});
   const guardar = (e) => {
     e.preventDefault();
     const fd = new FormData();
     Object.entries(f).forEach(([k, v]) => v && fd.append(k, v));
-    if (archivo) fd.append("archivo", archivo);
-    accion(() => api("/api/fe/credenciales/", { method: "POST", body: fd }), "Datos guardados de forma cifrada.").then(() => setF({ ...f, pin: "", clave: "" }));
+    Object.entries(archivos).forEach(([k, v]) => v && fd.append(k, v));
+    accion(() => api("/api/fe/credenciales/", { method: "POST", body: fd }), "Datos guardados de forma cifrada.")
+      .then(() => (setF({ ...f, pin: "", clave: "", clave_llave: "" }), setArchivos({})));
   };
+  const archivo = (k, acepta) => <input type="file" accept={acepta} onChange={(e) => setArchivos({ ...archivos, [k]: e.target.files[0] })} />;
   return (
     <form className="tarjeta form-fe" onSubmit={guardar} autoComplete="off">
       <h4>Datos del portal DIAN y certificado</h4>
       <label>ID del software<input value={f.software_id} onChange={(e) => setF({ ...f, software_id: e.target.value })} /></label>
       <label>PIN del software<input type="password" autoComplete="new-password" placeholder={r.tiene_pin ? "Guardado (escriba para cambiarlo)" : ""} value={f.pin} onChange={(e) => setF({ ...f, pin: e.target.value })} /></label>
       <label>TestSetId<input value={f.test_set_id} onChange={(e) => setF({ ...f, test_set_id: e.target.value })} /></label>
-      <label>Certificado de firma (.p12)
-        <input type="file" accept=".p12,.pfx" onChange={(e) => setArchivo(e.target.files[0])} />
-        {r.certificado && <small className="sub">Actual: {r.certificado.titular} · vence {r.certificado.vence}</small>}
-      </label>
-      {archivo && <label>Clave del certificado<input type="password" autoComplete="new-password" value={f.clave} onChange={(e) => setF({ ...f, clave: e.target.value })} /></label>}
+      <fieldset className="modo-certificado">
+        <legend>Certificado de firma {r.certificado && <small className="sub">· actual: {r.certificado.titular}, vence {r.certificado.vence}</small>}</legend>
+        <label className="campo-si"><input type="radio" checked={modo === "llave"} onChange={() => (setModo("llave"), setArchivos({}))} />
+          Llave privada (.key) + certificado de la entidad (.cer/.crt/.p7b)</label>
+        <label className="campo-si"><input type="radio" checked={modo === "p12"} onChange={() => (setModo("p12"), setArchivos({}))} />
+          Archivo .p12 / .pfx con su clave</label>
+        {modo === "llave" ? (
+          <>
+            <label>Llave privada generada con la CSR (.key){archivo("llave", ".key,.pem,.txt")}</label>
+            <label>Certificado que envió la entidad{archivo("certificado", ".cer,.crt,.pem,.p7b")}</label>
+            <label>Clave de la llave (solo si la llave tiene clave)<input type="password" autoComplete="new-password" value={f.clave_llave} onChange={(e) => setF({ ...f, clave_llave: e.target.value })} /></label>
+            <p className="ayuda">Kaizen revisa que la llave corresponda al certificado y arma el .p12 cifrado. La llave no se vuelve a mostrar.</p>
+          </>
+        ) : (
+          <>
+            <label>Archivo .p12 / .pfx{archivo("archivo", ".p12,.pfx")}</label>
+            <label>Clave del certificado<input type="password" autoComplete="new-password" value={f.clave} onChange={(e) => setF({ ...f, clave: e.target.value })} /></label>
+          </>
+        )}
+      </fieldset>
       <p className="ayuda">El PIN, el certificado y su clave se guardan cifrados y nunca se vuelven a mostrar.</p>
       <button disabled={ocupado}>Guardar</button>
     </form>
