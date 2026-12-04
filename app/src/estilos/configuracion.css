@@ -23,3 +23,13 @@ button.enlace { background: none; border: 0; color: #246cb4; padding: 0; justify
 .desliza { overflow-x: auto; }
 @media (max-width: 900px) { .config-cuerpo { grid-template-columns: 1fr; } .config-menu { position: static; } }
 .config-contenido > *, .editor { min-width: 0; }
+
+/* Carga masiva de la carta */
+.carga-carta { border: 1px solid var(--borde, #e5e7eb); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; }
+.carga-carta summary { cursor: pointer; font-weight: 600; }
+.carga-carta .opciones-carga { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; margin-top: 10px; }
+.carga-carta .opciones-carga .inc { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.carga-carta .opciones-carga .inc input { width: 80px; }
+.carga-carta h5 { margin: 0 0 4px; }
+.carga-carta .resultado-carga { margin-top: 10px; font-size: 13px; }
+@media (max-width: 720px) { .carga-carta .opciones-carga { grid-template-columns: 1fr; } }

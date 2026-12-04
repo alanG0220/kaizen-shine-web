@@ -185,3 +185,58 @@ def catalogos(request):
         "plataforma": _choices(Plataforma),
         "tipo_documento": [x for x in _choices(TipoDocumentoElectronico) if x["id"] in ("20", "01")],
     })
+
+
+# --------------------------------------------------------------------------- carga masiva de la carta
+def _puede(request):
+    e = empresa_activa(request)
+    if rol_en(request, e) not in CONFIGURA:
+        return e, Response({"error": "Solo el administrador o el contador configuran el POS."}, status=403)
+    return e, None
+
+
+def _inc(request):
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        return Decimal(str(request.data.get("impoconsumo", "8")))
+    except InvalidOperation:
+        return Decimal("8")
+
+
+@api_view(["POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(POS)])
+def carta_importar(request):
+    from .importar_carta import importar_excel
+
+    e, negado = _puede(request)
+    if negado:
+        return negado
+    archivo = request.FILES.get("archivo")
+    if archivo is None or not archivo.name.lower().endswith((".xlsx", ".xlsm")):
+        return Response({"error": "Adjunte la carta en Excel (.xlsx). Puede descargar la plantilla."}, status=400)
+    return Response(importar_excel(archivo, e, _inc(request)).dict())
+
+
+@api_view(["POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(POS)])
+def carta_desde_recetas(request):
+    from .importar_carta import desde_recetas
+
+    e, negado = _puede(request)
+    if negado:
+        return negado
+    categoria = str(request.data.get("categoria") or "Platos")[:80]
+    return Response(desde_recetas(e, categoria, _inc(request)).dict())
+
+
+@api_view(["GET"])
+@permission_classes([ConEmpresaActiva, ConModulo(POS)])
+def carta_plantilla(request):
+    from django.http import HttpResponse
+
+    from .importar_carta import plantilla
+
+    r = HttpResponse(plantilla(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    r["Content-Disposition"] = 'attachment; filename="plantilla-carta-kaizen.xlsx"'
+    return r

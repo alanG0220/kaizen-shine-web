@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, descargar } from "./api";
 import "./estilos/configuracion.css";
 
 const pesos = (v) => Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
@@ -164,6 +164,7 @@ export default function ConfiguracionPOS({ empresa, volver }) {
   const [seccion, setSeccion] = useState("puntos");
   const [punto, setPunto] = useState("");
   const [error, setError] = useState("");
+  const [recarga, setRecarga] = useState(0);
 
   async function cargarListas() {
     const [puntos, resoluciones, categorias, carta, grupos] = await Promise.all(
@@ -223,12 +224,76 @@ export default function ConfiguracionPOS({ empresa, volver }) {
           {actual.porPunto && !punto ? (
             <p className="alerta">Primero cree un punto de venta.</p>
           ) : (
-            <Editor key={`${seccion}-${actual.porPunto ? punto : ""}`} seccion={actual} opciones={opciones}
+            <>
+            {seccion === "carta" && <CargaCarta alCambiar={() => cargarListas().then(() => setRecarga((n) => n + 1)).catch(() => {})} />}
+            <Editor key={`${seccion}-${actual.porPunto ? punto : ""}-${recarga}`} seccion={actual} opciones={opciones}
               punto={actual.porPunto ? punto : null} alCambiar={() => cargarListas().catch(() => {})} />
+            </>
           )}
         </div>
       </div>
     </section>
+  );
+}
+
+/** Carga de la carta de una vez: desde Excel o desde las recetas con precio de carta. */
+function CargaCarta({ alCambiar }) {
+  const [archivo, setArchivo] = useState(null);
+  const [inc, setInc] = useState("8");
+  const [categoria, setCategoria] = useState("Platos");
+  const [r, setR] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState("");
+  async function enviar(ruta, cuerpo) {
+    setOcupado(true);
+    setError("");
+    try {
+      const x = await api(ruta, { method: "POST", body: cuerpo });
+      setR(x);
+      if (x.creados.length || x.actualizados.length) alCambiar();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setOcupado(false);
+    }
+  }
+  const excel = () => {
+    const fd = new FormData();
+    fd.append("archivo", archivo);
+    fd.append("impoconsumo", inc);
+    enviar("/api/pos/config/carta/importar/", fd);
+  };
+  return (
+    <details className="carga-carta" open>
+      <summary>Cargar la carta sin digitarla</summary>
+      <div className="opciones-carga">
+        <div>
+          <h5>Desde Excel</h5>
+          <p className="ayuda">Columnas: Categoría, Nombre, Precio (con impuestos) y, si aplica, Código, Impoconsumo %, IVA % y Tipo (plato o producto).
+            <a href="#" onClick={(e) => (e.preventDefault(), descargar("/api/pos/config/carta/plantilla/", "plantilla-carta-kaizen.xlsx").catch((x) => setError(x.message)))}> Descargar plantilla</a></p>
+          <input type="file" accept=".xlsx,.xlsm" onChange={(e) => setArchivo(e.target.files[0])} />
+          <button disabled={!archivo || ocupado} onClick={excel}>{ocupado ? "Cargando…" : "Importar carta"}</button>
+        </div>
+        <div>
+          <h5>Desde las recetas</h5>
+          <p className="ayuda">Pasa a la carta los platos que tienen precio de carta y aún no están en ella.</p>
+          <label>Categoría <input value={categoria} onChange={(e) => setCategoria(e.target.value)} /></label>
+          <button className="secundario" disabled={ocupado} onClick={() => enviar("/api/pos/config/carta/desde-recetas/",
+            JSON.stringify({ categoria, impoconsumo: inc }))}>Pasar recetas a la carta</button>
+        </div>
+        <label className="inc">Impoconsumo por defecto (%) <input type="number" min="0" max="100" step="0.01" value={inc} onChange={(e) => setInc(e.target.value)} />
+          <small className="sub">Si el negocio no cobra impoconsumo, ponga 0.</small></label>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {r && (
+        <div className="resultado-carga">
+          <p>{r.creados.length} nuevos · {r.actualizados.length} actualizados
+            {r.recetas_borrador.length > 0 && ` · ${r.recetas_borrador.length} platos sin receta (quedaron en borrador para completarla)`}
+            {r.productos_nuevos.length > 0 && ` · ${r.productos_nuevos.length} productos de reventa nuevos`}</p>
+          {r.errores.length > 0 && <ul>{r.errores.map((x, i) => <li key={i} className="error">{x}</li>)}</ul>}
+        </div>
+      )}
+    </details>
   );
 }
 

@@ -1,0 +1,76 @@
+"""Carga de la carta del POS desde Excel y desde las recetas (datos ficticios)."""
+import io
+from decimal import Decimal
+
+import openpyxl
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+
+from config import pruebas as P
+from inventario.models import ProductoEmpresa, ProductoMaestro, Receta
+from pos.models import CategoriaCarta, ItemCarta
+
+
+def excel(filas, encabezado=("Categoría", "Nombre", "Precio", "Código", "Impoconsumo %", "IVA %", "Tipo")):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["CARTA RESTAURANTE FICTICIO"])
+    ws.append(list(encabezado))
+    for f in filas:
+        ws.append(list(f))
+    b = io.BytesIO()
+    wb.save(b)
+    return SimpleUploadedFile("carta.xlsx", b.getvalue())
+
+
+class CargaCartaTest(TestCase):
+    def setUp(self):
+        self.org = P.org()
+        self.e = P.empresa(self.org, "900222333")
+        P.usuario("con", self.org, accesos=[(self.e, "CON")])
+        self.c = P.cliente("con", self.e)
+        self.ceviche = Receta.objects.create(empresa=self.e, nombre="Ceviche de la casa", precio_carta=32000)
+        maestro = ProductoMaestro.objects.get(nombre="Cerveza")
+        self.cerveza = ProductoEmpresa.objects.create(empresa=self.e, producto=maestro, clase="RV", codigo_programa="CV01")
+
+    def test_excel_cruza_recetas_productos_y_crea_lo_que_falta(self):
+        archivo = excel([
+            ("Entradas", "CEVICHE DE LA CASA", 33000, "", 8, None, "plato"),
+            ("Bebidas", "Cerveza nacional", "7.500", "CV01", None, None, "producto"),
+            ("Vinos", "Vino tinto ficticio botella", 95000, "VT9", 0, 19, "producto"),
+            ("Fuertes", "Plato sin receta", 41000, None, None, None, None),
+        ])
+        r = self.c.post("/api/pos/config/carta/importar/", {"archivo": archivo, "impoconsumo": "0"}, format="multipart").data
+        self.assertEqual((len(r["creados"]), r["recetas_borrador"], r["productos_nuevos"], r["errores"]),
+                         (4, ["Plato sin receta"], ["Vino tinto ficticio botella"], []))
+        ceviche = ItemCarta.objects.get(empresa=self.e, receta=self.ceviche)
+        self.assertEqual((ceviche.precio, ceviche.tarifa_inc, ceviche.categoria.nombre), (Decimal("33000"), Decimal("8"), "Entradas"))
+        cerveza = ItemCarta.objects.get(empresa=self.e, producto=self.cerveza)
+        self.assertEqual((cerveza.precio, cerveza.tarifa_inc), (Decimal("7500"), Decimal("0")))  # sin columna: el valor por defecto
+        vino = ItemCarta.objects.get(empresa=self.e, nombre="Vino tinto ficticio botella")
+        self.assertEqual((vino.tarifa_iva, vino.tarifa_inc, vino.producto.clase), (Decimal("19"), Decimal("0"), "RV"))
+        # Reimportar actualiza sin duplicar
+        r = self.c.post("/api/pos/config/carta/importar/", {"archivo": excel([("Entradas", "Ceviche de la casa", 34000)])},
+                        format="multipart").data
+        self.assertEqual((r["creados"], r["actualizados"]), ([], ["Ceviche de la casa"]))
+        self.assertEqual(ItemCarta.objects.filter(empresa=self.e).count(), 4)
+        self.assertEqual(CategoriaCarta.objects.filter(empresa=self.e).count(), 4)
+
+    def test_error_no_guarda_nada(self):
+        r = self.c.post("/api/pos/config/carta/importar/", {"archivo": excel([("A", "Bueno", 1000), ("A", "Malo", "gratis")])},
+                        format="multipart").data
+        self.assertTrue(r["errores"])
+        self.assertFalse(ItemCarta.objects.filter(empresa=self.e).exists())
+        r = self.c.post("/api/pos/config/carta/importar/", {"archivo": excel([], encabezado=("Hola", "Mundo"))}, format="multipart").data
+        self.assertIn("encabezados", r["errores"][0])
+
+    def test_desde_recetas_y_plantilla(self):
+        Receta.objects.create(empresa=self.e, nombre="Sin precio")
+        r = self.c.post("/api/pos/config/carta/desde-recetas/", {"categoria": "Platos", "impoconsumo": "0"}, format="json").data
+        self.assertEqual((r["creados"], len(r["errores"])), (["Ceviche de la casa"], 1))
+        self.assertEqual(self.c.post("/api/pos/config/carta/desde-recetas/", {}, format="json").data["creados"], [])
+        r = self.c.get("/api/pos/config/carta/plantilla/")
+        self.assertEqual(r.status_code, 200)
+        P.usuario("aux", self.org, accesos=[(self.e, "AUX")])
+        aux = P.cliente("aux", self.e)
+        self.assertEqual(aux.post("/api/pos/config/carta/desde-recetas/", {}, format="json").status_code, 403)
