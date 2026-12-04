@@ -311,6 +311,71 @@ function Cierre({ resumen, setMensaje, recargar }) {
   );
 }
 
+const pesosWO = (v) => Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+
+/** Migración desde World Office: listado de terceros (Excel) + balance de prueba por tercero (PDF). */
+function MigrarWO({ setMensaje, recargar }) {
+  const [terceros, setTerceros] = useState(null);
+  const [balance, setBalance] = useState(null);
+  const [corte, setCorte] = useState("");
+  const [resultados, setResultados] = useState(true);
+  const [vista, setVista] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const enviar = async (registrar) => {
+    setOcupado(true);
+    try {
+      const fd = new FormData();
+      fd.append("balance", balance);
+      if (terceros) fd.append("terceros", terceros);
+      fd.append("fecha", corte);
+      fd.append("incluir_resultados", resultados ? "1" : "0");
+      if (registrar) fd.append("registrar", "1");
+      const r = await api("/api/contabilidad/migrar-wo/", { method: "POST", body: fd });
+      setVista(r);
+      if (r.registrado) {
+        setMensaje({ ok: `Migración registrada: comprobante INI-${r.registrado.numero} con ${r.lineas_saldo} saldos.` });
+        recargar();
+      }
+    } catch (x) {
+      setMensaje({ error: x.message });
+    } finally {
+      setOcupado(false);
+    }
+  };
+  return (
+    <form className="tarjeta migrar-wo" onSubmit={(e) => (e.preventDefault(), enviar(false))}>
+      <h4>Migrar desde World Office</h4>
+      <p className="ayuda">En World Office exporte el <b>listado de terceros con direcciones</b> (Excel) e imprima a PDF el <b>balance de prueba por tercero</b>
+        hasta la fecha de corte. Kaizen crea los terceros (catálogo común a todos los clientes), el plan de cuentas y los saldos iniciales.
+        Primero se revisa la vista previa; nada se registra hasta confirmar.</p>
+      <div className="campos-wo">
+        <label>Terceros (Excel) <input type="file" accept=".xlsx" onChange={(e) => (setTerceros(e.target.files[0]), setVista(null))} /></label>
+        <label>Balance por tercero (PDF) <input type="file" accept=".pdf" onChange={(e) => (setBalance(e.target.files[0]), setVista(null))} /></label>
+        <label>Fecha de corte <input type="date" required value={corte} onChange={(e) => (setCorte(e.target.value), setVista(null))} /></label>
+        <label className="campo-si"><input type="checkbox" checked={resultados} onChange={(e) => (setResultados(e.target.checked), setVista(null))} />
+          Incluir ingresos, gastos y costos del año (desmarque si el corte es después del cierre)</label>
+      </div>
+      <button disabled={!balance || !corte || ocupado}>{ocupado && !vista ? "Leyendo…" : "Vista previa"}</button>
+      {vista && (
+        <div className="vista-wo">
+          <p><b>{vista.empresa}</b> · NIT {vista.nit} · {vista.periodo}</p>
+          <ul>
+            <li>{vista.cuentas} cuentas ({vista.cuentas_movimiento} de movimiento)</li>
+            <li>{vista.terceros_listado} terceros en el listado, {vista.terceros_nuevos} nuevos en el catálogo</li>
+            <li>{vista.lineas_saldo} saldos · débitos {pesosWO(vista.total_debitos)} · créditos {pesosWO(vista.total_creditos)}</li>
+          </ul>
+          {vista.errores.map((x, i) => <p key={i} className="error">{x}</p>)}
+          {vista.avisos.map((x, i) => <p key={i} className="sub">{x}</p>)}
+          {!vista.registrado && vista.errores.length === 0 && (
+            <button type="button" disabled={ocupado} onClick={() => confirm(`¿Registrar la migración al ${corte}? Crea terceros, plan de cuentas y el comprobante de saldos iniciales.`) && enviar(true)}>
+              {ocupado ? "Registrando…" : "Registrar migración"}</button>
+          )}
+        </div>
+      )}
+    </form>
+  );
+}
+
 function Arranque({ resumen, setMensaje, recargar }) {
   const [plan, setPlan] = useState(null);
   const [saldos, setSaldos] = useState(null);
@@ -323,6 +388,7 @@ function Arranque({ resumen, setMensaje, recargar }) {
   };
   return (
     <div className="arranque">
+      <MigrarWO setMensaje={setMensaje} recargar={recargar} />
       <form className="tarjeta" onSubmit={(e) => (e.preventDefault(), subir("/api/contabilidad/importar/plan/", plan)
         .then((r) => (setMensaje({ ok: `Plan de cuentas: ${r.creadas} cuentas nuevas y ${r.actualizadas} actualizadas.` }), recargar()))
         .catch((x) => setMensaje({ error: x.message })))}>

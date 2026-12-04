@@ -14,6 +14,9 @@ class Tercero(models.Model):
     responsabilidades = models.CharField(max_length=100, blank=True)
     ciiu = models.CharField("CIIU", max_length=10, blank=True)
     municipio = models.CharField("Municipio (código DANE)", max_length=10, blank=True)
+    direccion = models.CharField(max_length=200, blank=True)
+    telefono = models.CharField(max_length=50, blank=True)
+    correo = models.EmailField(blank=True)
     class TipoPersona(models.TextChoices):
         JURIDICA = "1", "Persona jurídica"
         NATURAL = "2", "Persona natural"
