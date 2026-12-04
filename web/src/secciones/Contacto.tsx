@@ -28,7 +28,7 @@ export function Contacto() {
     }
   }
 
-  const textoWhatsApp = `Hola Kaizen GB, soy ${f.nombre || "…"}${f.empresa ? ` de ${f.empresa}` : ""}. ${f.mensaje}`;
+  const textoWhatsApp = `Hola Kaizen BG, soy ${f.nombre || "…"}${f.empresa ? ` de ${f.empresa}` : ""}. ${f.mensaje}`;
   const campo = "mt-1 w-full rounded-md border border-linea bg-white px-3 py-2.5 text-sm focus:border-azul focus:outline-none";
 
   return (
@@ -58,7 +58,7 @@ export function Contacto() {
           <div className="rounded-2xl border border-linea bg-white p-7 shadow-xl shadow-black/5 md:p-8 lg:col-span-3">
             {estado === "enviado" ? (
               <div className="flex h-full flex-col items-center justify-center py-12 text-center">
-                <CheckCircle2 className="h-14 w-14 text-carmesi" />
+                <CheckCircle2 className="h-14 w-14 text-acento" />
                 <h3 className="mt-4 text-2xl font-bold">¡Gracias, {f.nombre.split(" ")[0]}!</h3>
                 <p className="mt-2 max-w-sm text-gris">Recibimos su solicitud y le escribiremos pronto. Le enviamos una copia a {f.correo}.</p>
               </div>
@@ -87,17 +87,17 @@ export function Contacto() {
                 <input type="text" name="web" tabIndex={-1} autoComplete="off" value={f.web} onChange={(e) => setF({ ...f, web: e.target.value })}
                   className="absolute -left-[9999px] h-0 w-0 opacity-0" aria-hidden="true" />
                 <label className="mt-5 flex items-start gap-3 text-sm text-gris">
-                  <input type="checkbox" required checked={f.autoriza} onChange={(e) => setF({ ...f, autoriza: e.target.checked })} className="mt-1 h-4 w-4 accent-carmesi" />
+                  <input type="checkbox" required checked={f.autoriza} onChange={(e) => setF({ ...f, autoriza: e.target.checked })} className="mt-1 h-4 w-4 accent-acento" />
                   <span>
-                    Autorizo a Kaizen GB S.A.S. a tratar mis datos para responder esta solicitud, según su{" "}
-                    <a href="/privacidad" target="_blank" className="font-medium text-carmesi underline">política de tratamiento de datos</a>.
+                    Autorizo a Kaizen BG S.A.S. a tratar mis datos para responder esta solicitud, según su{" "}
+                    <a href="/privacidad" target="_blank" className="font-medium text-acento underline">política de tratamiento de datos</a>.
                   </span>
                 </label>
                 <button type="submit" disabled={estado === "enviando"} className="boton-primario mt-6 w-full py-3.5 disabled:opacity-60">
                   {estado === "enviando" ? "Enviando…" : <>Enviar solicitud <ArrowRight className="h-4 w-4" /></>}
                 </button>
                 {estado === "error" && (
-                  <p className="mt-4 text-sm text-carmesi">
+                  <p className="mt-4 text-sm text-acento">
                     {error}. Puede escribirnos directamente por{" "}
                     <a className="font-semibold underline" href={whatsappLink(textoWhatsApp)} target="_blank" rel="noopener noreferrer">WhatsApp</a>.
                   </p>

@@ -6,45 +6,48 @@
 @import "@fontsource/playfair-display/600.css";
 @import "@fontsource/playfair-display/700.css";
 
-/* Identidad: azules metalizados (5S Service), rojo y negro (Kaizen), sobre blanco */
+/* Identidad (manual de marca KAIZEN GB 2026): azul metalizado y gris/plata metálico sobre blanco, carbón profundo
+   para fondos oscuros. Sin rojo. */
 @theme {
   --font-display: "Playfair Display", Georgia, serif;
   --font-sans: "Inter", system-ui, sans-serif;
-  /* Negros fríos para que combinen con el azul */
-  --color-tinta: #0e1017;
-  --color-tinta-2: #161a26;
-  --color-tinta-3: #262c3d;
+  /* Carbón profundo y fondos oscuros */
+  --color-tinta: #0f1216;
+  --color-tinta-2: #0d1b2a;
+  --color-tinta-3: #1e293b;
   /* Blancos */
-  --color-hueso: #f6f8fc;
-  --color-hueso-2: #eaf0f8;
-  /* Rojo Kaizen */
-  --color-carmesi: #d62030;
-  --color-carmesi-oscuro: #b01a28;
-  /* Azules 5S */
-  --color-azul-profundo: #242454;
-  --color-azul: #246cb4;
-  --color-azul-medio: #3c84cc;
-  --color-azul-claro: #6cb4e4;
-  --color-azul-brillo: #b4e4fc;
-  --color-gris: #535a6b;
-  --color-linea: #dde4ee;
+  --color-hueso: #f4f7fa;
+  --color-hueso-2: #ebf3f8;
+  /* Acento: azul acero (botones, etiquetas, foco) */
+  --color-acento: #2c6e91;
+  --color-acento-oscuro: #1b4965;
+  /* Azules metalizados */
+  --color-azul-profundo: #1b4965;
+  --color-azul: #2c6e91;
+  --color-azul-medio: #3b82ae;
+  --color-azul-claro: #7fb2d1;
+  --color-azul-brillo: #dce4ec;
+  /* Grises y plata */
+  --color-plata: #a7b0b7;
+  --color-gris: #6c757d;
+  --color-linea: #dce4ec;
 }
 
 @layer base {
   html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
   body { @apply bg-hueso text-tinta font-sans antialiased; }
   h1, h2, h3 { @apply font-display; letter-spacing: -0.02em; }
-  :focus-visible { outline: 2px solid var(--color-carmesi); outline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--color-acento); outline-offset: 3px; }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } }
 }
 
 @utility contenedor { @apply mx-auto w-full max-w-7xl px-5 md:px-8; }
-@utility etiqueta { @apply text-xs font-semibold uppercase tracking-[0.2em] text-carmesi; }
+@utility etiqueta { @apply text-xs font-semibold uppercase tracking-[0.2em] text-acento; }
 @utility boton { @apply inline-flex items-center justify-center gap-2 rounded-md px-6 py-3 font-semibold transition; }
-@utility boton-primario { @apply boton bg-carmesi text-white hover:bg-carmesi-oscuro; }
+@utility boton-primario { @apply boton bg-acento text-white hover:bg-acento-oscuro; }
 @utility boton-borde { @apply boton border border-hueso/30 text-hueso hover:bg-hueso hover:text-tinta; }
 
-/* Azul metalizado: degradado del logo de 5S */
-@utility metal { background-image: linear-gradient(135deg, #242454 0%, #246cb4 45%, #6cb4e4 80%, #b4e4fc 100%); }
-@utility metal-texto { background-image: linear-gradient(135deg, #246cb4 0%, #3c84cc 40%, #6cb4e4 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-@utility metal-linea { background-image: linear-gradient(90deg, transparent, #3c84cc 20%, #b4e4fc 50%, #3c84cc 80%, transparent); }
+/* Azul metalizado y plata: degradados del logo (barra inferior azul / plata) */
+@utility metal { background-image: linear-gradient(135deg, #0d1b2a 0%, #1b4965 35%, #2c6e91 65%, #a7b0b7 100%); }
+@utility metal-texto { background-image: linear-gradient(135deg, #2c6e91 0%, #3b82ae 45%, #a7b0b7 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@utility metal-linea { background-image: linear-gradient(90deg, transparent, #2c6e91 20%, #3b82ae 45%, #a7b0b7 60%, #dce4ec 75%, transparent); }

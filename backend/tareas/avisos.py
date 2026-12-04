@@ -52,12 +52,12 @@ def _correo(empresa, tareas):
 {filas}</table>
 <p>Para presentarlas a tiempo, por favor envíenos la información y los soportes pendientes a más tardar el
 <b>{_fecha(primera)}</b>. Si ya los envió, puede ignorar este mensaje.</p>
-<p>Cordialmente,<br>Kaizen GB S.A.S.</p>
+<p>Cordialmente,<br>Kaizen BG S.A.S.</p>
 <p style="color:#667085;font-size:12px">Mensaje automático del control de obligaciones de Kaizen. Responda este
 correo si tiene alguna duda.</p></div>"""
     texto = (f"Estimado cliente {empresa.razon_social}:\nLe recordamos las obligaciones que vencen en los próximos días:\n"
              + "\n".join(f"- {t.obligacion.nombre} ({t.periodo}): {_fecha(t.fecha_limite)}" for t in tareas)
-             + f"\nPor favor envíenos la información pendiente a más tardar el {_fecha(primera)}.\nKaizen GB S.A.S.")
+             + f"\nPor favor envíenos la información pendiente a más tardar el {_fecha(primera)}.\nKaizen BG S.A.S.")
     return html, texto
 
 

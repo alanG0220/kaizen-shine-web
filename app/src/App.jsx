@@ -44,7 +44,7 @@ function Login({ alEntrar }) {
     return (
       <main className="login">
         <div className="tarjeta">
-          <div className="login-logo"><img src="/logo-kaizen-claro.png" alt="Kaizen GB" width="480" height="343" /></div>
+          <div className="login-logo"><img src="/logo-kaizen-claro.png" alt="Kaizen BG" width="480" height="343" /></div>
           {paso.segundo_factor === "verificar" ? (
             <VerificarSegundoFactor desafio={paso.desafio} alEntrar={() => alEntrar()} volver={() => (setPaso(null), setClave(""))} />
           ) : (
@@ -60,7 +60,7 @@ function Login({ alEntrar }) {
   return (
     <main className="login">
       <form onSubmit={enviar} className="tarjeta">
-        <div className="login-logo"><img src="/logo-kaizen-claro.png" alt="Kaizen GB" width="480" height="343" /></div>
+        <div className="login-logo"><img src="/logo-kaizen-claro.png" alt="Kaizen BG" width="480" height="343" /></div>
         <h1>Plataforma Kaizen</h1>
         <p className="sub">Ingresa con tu usuario de Kaizen</p>
         <label>

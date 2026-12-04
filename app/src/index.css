@@ -1,10 +1,10 @@
 :root {
-  --fondo: #f7f4ee;
+  --fondo: #f4f7fa;
   --tarjeta: #ffffff;
-  --texto: #1d2430;
-  --suave: #667085;
-  --borde: #e3e6eb;
-  --primario: #c8102e;
+  --texto: #0f1216;
+  --suave: #6c757d;
+  --borde: #dce4ec;
+  --primario: #2c6e91;
   --error: #b42318;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--texto);
@@ -14,13 +14,13 @@
 body { margin: 0; }
 header {
   display: flex; gap: 16px; align-items: center; padding: 12px 24px;
-  background: #1a1414; color: #f7f4ee; border-bottom: 1px solid #2b2222;
+  background: #0f1216; color: #f4f7fa; border-bottom: 2px solid #1b4965;
 }
-header select { background: #241c1c; color: #f7f4ee; border-color: #3a2e2e; }
-header .tab { color: #cfc6bb; } header .tab.activa { background: #2b2222; color: #fff; }
-header .usuario, header small { color: #b3a89c; }
-header button.secundario { color: #f7f4ee; border-color: #3a2e2e; }
-header .empresa-fija { background: #2b2222; }
+header select { background: #0d1b2a; color: #f4f7fa; border-color: #1e293b; }
+header .tab { color: #a7b0b7; } header .tab.activa { background: #1b4965; color: #fff; }
+header .usuario, header small { color: #a7b0b7; }
+header button.secundario { color: #f4f7fa; border-color: #1e293b; }
+header .empresa-fija { background: #1b4965; }
 header .usuario { margin-left: auto; color: var(--suave); font-size: 14px; }
 main { max-width: 1200px; margin: 24px auto; padding: 0 16px; display: grid; gap: 16px; }
 .tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 10px; padding: 20px; }
@@ -70,7 +70,7 @@ header small { color: var(--suave); }
 .sinc { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 12px; align-items: end; margin-bottom: 12px; } .sinc label { margin: 0; }
 
 header .logo { height: 40px; width: auto; }
-.login-logo { background: #1a1414; border-radius: 8px; padding: 16px; margin: -4px -4px 18px; text-align: center; }
+.login-logo { background: #0f1216; border-radius: 8px; padding: 16px; margin: -4px -4px 18px; text-align: center; }
 .login-logo img { height: 72px; width: auto; }
 /* Venta por módulos */
 .modulos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 12px; }
