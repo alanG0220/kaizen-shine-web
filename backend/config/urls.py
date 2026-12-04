@@ -123,3 +123,8 @@ urlpatterns += rutas_nomina
 from facturacion_electronica.urls_fe import urlpatterns as rutas_fe  # noqa: E402
 
 urlpatterns += rutas_fe
+
+# Contabilidad (en su propio archivo de rutas)
+from contabilidad.urls import urlpatterns as rutas_contabilidad  # noqa: E402
+
+urlpatterns += rutas_contabilidad

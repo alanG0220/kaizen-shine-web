@@ -1,0 +1,109 @@
+"""
+Puente entre los módulos y el libro: cada módulo sigue armando su asiento como antes y, si la empresa
+lleva la contabilidad en Kaizen, se registra aquí. Si no se puede (falta una cuenta, mes cerrado…),
+queda como pendiente sin frenar la venta, la nómina o la producción; se reintenta cuando se corrija.
+"""
+from dataclasses import dataclass
+from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
+
+from .models import Clase, Pendiente
+from .servicios import ErrorContable, Linea, contabilizar, lleva_contabilidad
+
+
+@dataclass
+class Asiento:
+    empresa: object
+    fecha: object
+    clase: str
+    descripcion: str
+    lineas: list
+
+
+def _venta(pk):
+    from pos.models import Venta
+
+    v = Venta.objects.select_related("punto_venta__empresa").get(pk=pk)
+    lineas = [Linea(cuenta=m.cuenta, debito=m.debito, credito=m.credito, descripcion=m.descripcion, tercero=m.tercero,
+                    centro_costo=getattr(v.punto_venta, "sede", None)) for m in v.asiento.select_related("cuenta", "tercero")]
+    fecha = timezone.localdate(v.cerrada) if v.cerrada else timezone.localdate()
+    return Asiento(v.punto_venta.empresa, fecha, Clase.POS, f"Venta {v.numero or v.pk} · {v.punto_venta.nombre}", lineas)
+
+
+def _periodo_nomina(pk):
+    from nomina.models import Periodo as PeriodoNomina
+
+    p = PeriodoNomina.objects.select_related("empresa").get(pk=pk)
+    lineas = [Linea(cuenta=m.cuenta, debito=m.debito, credito=m.credito, descripcion=m.descripcion)
+              for m in p.movimientos.select_related("cuenta")]
+    return Asiento(p.empresa, p.hasta, Clase.NOMINA, str(p), lineas)
+
+
+def _produccion(clave):
+    from inventario.models import OrdenProduccion
+
+    pk, etapa = clave.split("|", 1)
+    o = OrdenProduccion.objects.select_related("empresa").get(pk=pk)
+    lineas = [Linea(cuenta=m.cuenta, debito=m.debito, credito=m.credito, descripcion=m.descripcion)
+              for m in o.asiento.filter(etapa=etapa).select_related("cuenta")]
+    return Asiento(o.empresa, timezone.localdate(), Clase.PRODUCCION, f"Orden {o.numero} · {etapa}", lineas)
+
+
+def _causacion(pk):
+    from documentos.models import Causacion
+
+    c = Causacion.objects.select_related("documento__empresa", "documento__tercero", "documento__sede").get(pk=pk)
+    d = c.documento
+    lineas = [Linea(cuenta=m.cuenta, debito=m.debito, credito=m.credito, descripcion=m.descripcion,
+                    tercero=m.tercero or d.tercero, centro_costo=d.sede) for m in c.movimientos.select_related("cuenta", "tercero")]
+    nombre = d.tercero.nombre if d.tercero else ""
+    return Asiento(d.empresa, d.fecha or timezone.localdate(), Clase.CAUSACION,
+                   f"{d.get_tipo_display()} {d.prefijo}{d.numero} {nombre}".strip(), lineas)
+
+
+CARGADORES = {"pos.venta": _venta, "nomina.periodo": _periodo_nomina, "inventario.orden": _produccion,
+              "documentos.causacion": _causacion}
+
+
+def cargar(origen):
+    tipo, clave = origen.split(":", 1)
+    return CARGADORES[tipo](clave)
+
+
+def publicar(origen, usuario=None):
+    """
+    Registra en el libro lo que produjo un módulo. No lanza errores: si falla, queda pendiente.
+    Devuelve el comprobante o None.
+    """
+    try:
+        a = cargar(origen)
+    except Exception:  # noqa: BLE001 — el documento de origen no existe o no se pudo leer
+        return None
+    if not lleva_contabilidad(a.empresa):
+        return None
+    try:
+        with transaction.atomic():
+            return contabilizar(a.empresa, a.fecha, a.clase, a.lineas, a.descripcion, origen=origen, usuario=usuario)
+    except ErrorContable as e:
+        if "ya está contabilizado" in str(e):
+            return None
+        p, creado = Pendiente.objects.get_or_create(empresa=a.empresa, origen=origen,
+                                                    defaults={"descripcion": a.descripcion[:300], "error": str(e)})
+        if not creado:
+            p.error, p.intentos = str(e), p.intentos + 1
+            p.save(update_fields=["error", "intentos"])
+        return None
+
+
+def reintentar(empresa, usuario=None):
+    hechos = 0
+    for p in list(Pendiente.objects.filter(empresa=empresa)):
+        if publicar(p.origen, usuario) is not None:
+            hechos += 1
+    return hechos, Pendiente.objects.filter(empresa=empresa).count()
+
+
+def cero_si_none(v):
+    return v or Decimal("0")

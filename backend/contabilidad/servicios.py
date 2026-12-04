@@ -1,0 +1,209 @@
+"""Registrar, anular, cerrar meses y consultar el libro (balance de prueba, auxiliar)."""
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from django.db import IntegrityError, transaction
+from django.db.models import Q, Sum
+from django.utils import timezone
+
+from empresas.models import CuentaPUC
+
+from .models import Clase, Comprobante, Consecutivo, Movimiento, Pendiente, Periodo
+
+CERO = Decimal("0")
+DEUDORAS = ("1", "5", "6", "7", "8")  # 2, 3, 4 y 9 son de naturaleza crédito
+NIVELES = {1: "Clase", 2: "Grupo", 4: "Cuenta", 6: "Subcuenta"}
+
+
+class ErrorContable(Exception):
+    pass
+
+
+@dataclass
+class Linea:
+    cuenta: CuentaPUC
+    debito: Decimal = CERO
+    credito: Decimal = CERO
+    descripcion: str = ""
+    tercero: object = None
+    centro_costo: object = None
+
+
+def lleva_contabilidad(empresa):
+    from empresas.models import Empresa
+
+    return empresa.programa_contable == Empresa.Programa.KAIZEN
+
+
+def mes_cerrado(empresa, fecha):
+    return Periodo.objects.filter(empresa=empresa, anio=fecha.year, mes=fecha.month, cerrado=True).exists()
+
+
+def _validar(empresa, fecha, lineas):
+    if mes_cerrado(empresa, fecha):
+        raise ErrorContable(f"El mes {fecha:%m/%Y} está cerrado: no admite movimientos.")
+    if not lineas:
+        raise ErrorContable("El comprobante no tiene movimientos.")
+    for i, l in enumerate(lineas, 1):
+        if l.cuenta is None:
+            raise ErrorContable(f"Falta la cuenta en la línea {i}{f' ({l.descripcion})' if l.descripcion else ''}.")
+        if l.cuenta.empresa_id != empresa.id:
+            raise ErrorContable(f"La cuenta {l.cuenta.codigo} no es de esta empresa.")
+        if not l.cuenta.movimiento:
+            raise ErrorContable(f"La cuenta {l.cuenta.codigo} no acepta movimiento (es de un nivel superior).")
+        if l.debito < 0 or l.credito < 0 or (l.debito and l.credito) or not (l.debito or l.credito):
+            raise ErrorContable(f"La línea {i} debe tener valor en débito o en crédito, no en ambos.")
+        if l.centro_costo is not None and l.centro_costo.empresa_id != empresa.id:
+            raise ErrorContable("El centro de costo no es de esta empresa.")
+    d, c = sum(l.debito for l in lineas), sum(l.credito for l in lineas)
+    if d != c:
+        raise ErrorContable(f"El comprobante no cuadra: débitos {d:,.2f} y créditos {c:,.2f}.")
+
+
+@transaction.atomic
+def contabilizar(empresa, fecha, clase, lineas, descripcion, origen="", usuario=None):
+    """Registra un comprobante cuadrado con su consecutivo. Lo de un mismo origen se registra una sola vez."""
+    lineas = [l for l in lineas if l.debito or l.credito or l.cuenta is None]
+    _validar(empresa, fecha, lineas)
+    if origen and Comprobante.objects.filter(empresa=empresa, origen=origen, estado=Comprobante.Estado.CONTABILIZADO).exists():
+        raise ErrorContable("Ese documento ya está contabilizado.")
+    consecutivo, _ = Consecutivo.objects.select_for_update().get_or_create(empresa=empresa, clase=clase)
+    consecutivo.ultimo += 1
+    consecutivo.save(update_fields=["ultimo"])
+    try:
+        with transaction.atomic():
+            c = Comprobante.objects.create(empresa=empresa, clase=clase, numero=consecutivo.ultimo, fecha=fecha,
+                                           descripcion=descripcion[:300], origen=origen, creado_por=usuario)
+    except IntegrityError:
+        raise ErrorContable("Ese documento ya está contabilizado.")
+    Movimiento.objects.bulk_create([
+        Movimiento(comprobante=c, orden=i, cuenta=l.cuenta, tercero=l.tercero, centro_costo=l.centro_costo,
+                   descripcion=(l.descripcion or "")[:300], debito=l.debito, credito=l.credito)
+        for i, l in enumerate(lineas)])
+    if origen:
+        Pendiente.objects.filter(empresa=empresa, origen=origen).delete()
+    return c
+
+
+@transaction.atomic
+def anular(comprobante, motivo, usuario=None, fecha=None):
+    """Anula con un comprobante de reverso (débitos ↔ créditos). El original queda visible, marcado."""
+    c = Comprobante.objects.select_for_update().get(pk=comprobante.pk)
+    if c.estado == Comprobante.Estado.ANULADO:
+        raise ErrorContable("El comprobante ya está anulado.")
+    if c.clase == Clase.ANULACION:
+        raise ErrorContable("Un reverso no se anula; registre un comprobante nuevo.")
+    if not motivo.strip():
+        raise ErrorContable("Indique el motivo de la anulación.")
+    fecha = fecha or c.fecha
+    lineas = [Linea(cuenta=m.cuenta, debito=m.credito, credito=m.debito, descripcion=f"Reverso: {m.descripcion}"[:300],
+                    tercero=m.tercero, centro_costo=m.centro_costo) for m in c.movimientos.select_related("cuenta")]
+    c.estado, c.motivo_anulacion = Comprobante.Estado.ANULADO, motivo[:300]
+    c.save(update_fields=["estado", "motivo_anulacion"])
+    reverso = contabilizar(c.empresa, fecha, Clase.ANULACION, lineas, f"Anula {c.clase}-{c.numero}: {motivo}", usuario=usuario)
+    reverso.anula = c
+    reverso.save(update_fields=["anula"])
+    return reverso
+
+
+def cerrar_mes(empresa, anio, mes, usuario, cerrar=True):
+    p, _ = Periodo.objects.get_or_create(empresa=empresa, anio=anio, mes=mes)
+    if cerrar and Pendiente.objects.filter(empresa=empresa).exists():
+        fechas = [x for x in _fechas_pendientes(empresa) if (x.year, x.month) == (anio, mes)]
+        if fechas:
+            raise ErrorContable("Hay documentos pendientes de contabilizar en ese mes. Resuélvalos antes de cerrar.")
+    p.cerrado = cerrar
+    p.cerrado_por, p.fecha_cierre = (usuario, timezone.now()) if cerrar else (None, None)
+    p.save()
+    return p
+
+
+def _fechas_pendientes(empresa):
+    from . import origenes
+
+    fechas = []
+    for p in Pendiente.objects.filter(empresa=empresa):
+        try:
+            fechas.append(origenes.cargar(p.origen).fecha)
+        except Exception:  # noqa: BLE001 — si no se puede leer, cuenta como pendiente de hoy
+            fechas.append(timezone.localdate())
+    return fechas
+
+
+# --------------------------------------------------------------------------- consultas
+def naturaleza_debito(codigo):
+    return codigo[:1] in DEUDORAS
+
+
+def _vigentes(empresa):
+    return Movimiento.objects.filter(comprobante__empresa=empresa)  # anulados y reversos se compensan entre sí
+
+
+def balance_prueba(empresa, desde, hasta, nivel=6, tercero=None):
+    """
+    Saldo anterior, débitos, créditos y saldo final por cuenta, sumando hacia arriba hasta el nivel pedido
+    (1 clase, 2 grupo, 4 cuenta, 6 subcuenta, 0 = cuentas de movimiento).
+    """
+    base = _vigentes(empresa)
+    if tercero:
+        base = base.filter(tercero=tercero)
+    anteriores = base.filter(comprobante__fecha__lt=desde).values("cuenta__codigo").annotate(d=Sum("debito"), c=Sum("credito"))
+    periodo = base.filter(comprobante__fecha__gte=desde, comprobante__fecha__lte=hasta).values("cuenta__codigo").annotate(
+        d=Sum("debito"), c=Sum("credito"))
+    filas = defaultdict(lambda: {"anterior_d": CERO, "anterior_c": CERO, "debitos": CERO, "creditos": CERO})
+    for r in anteriores:
+        filas[r["cuenta__codigo"]]["anterior_d"] += r["d"] or CERO
+        filas[r["cuenta__codigo"]]["anterior_c"] += r["c"] or CERO
+    for r in periodo:
+        filas[r["cuenta__codigo"]]["debitos"] += r["d"] or CERO
+        filas[r["cuenta__codigo"]]["creditos"] += r["c"] or CERO
+
+    agrupadas = defaultdict(lambda: {"anterior_d": CERO, "anterior_c": CERO, "debitos": CERO, "creditos": CERO})
+    for codigo, v in filas.items():
+        clave = codigo if not nivel or len(codigo) <= nivel else codigo[:nivel]
+        for k in v:
+            agrupadas[clave][k] += v[k]
+    nombres = dict(CuentaPUC.objects.filter(empresa=empresa, codigo__in=list(agrupadas)).values_list("codigo", "nombre"))
+    resultado = []
+    for codigo in sorted(agrupadas):
+        v = agrupadas[codigo]
+        signo = 1 if naturaleza_debito(codigo) else -1
+        anterior = (v["anterior_d"] - v["anterior_c"]) * signo
+        final = anterior + (v["debitos"] - v["creditos"]) * signo
+        if not (anterior or v["debitos"] or v["creditos"] or final):
+            continue
+        resultado.append({"codigo": codigo, "nombre": nombres.get(codigo, ""), "naturaleza": "D" if signo == 1 else "C",
+                          "saldo_anterior": anterior, "debitos": v["debitos"], "creditos": v["creditos"], "saldo_final": final})
+    totales = {"debitos": sum(f["debitos"] for f in resultado), "creditos": sum(f["creditos"] for f in resultado)}
+    return resultado, totales
+
+
+def auxiliar(empresa, codigo, desde, hasta, tercero=None):
+    """Movimientos de una cuenta (o de todas las que empiezan por el código) con saldo acumulado."""
+    base = _vigentes(empresa).filter(cuenta__codigo__startswith=codigo)
+    if tercero:
+        base = base.filter(tercero=tercero)
+    previo = base.filter(comprobante__fecha__lt=desde).aggregate(d=Sum("debito"), c=Sum("credito"))
+    signo = 1 if naturaleza_debito(codigo) else -1
+    saldo = ((previo["d"] or CERO) - (previo["c"] or CERO)) * signo
+    inicial = saldo
+    filas = []
+    for m in (base.filter(comprobante__fecha__gte=desde, comprobante__fecha__lte=hasta)
+              .select_related("comprobante", "cuenta", "tercero", "centro_costo").order_by("comprobante__fecha", "comprobante_id", "orden")):
+        saldo += (m.debito - m.credito) * signo
+        filas.append({"fecha": m.comprobante.fecha, "comprobante": f"{m.comprobante.clase}-{m.comprobante.numero}",
+                      "comprobante_id": m.comprobante_id, "cuenta": m.cuenta.codigo, "tercero": m.tercero.nombre if m.tercero else "",
+                      "nit": m.tercero.nit if m.tercero else "", "centro_costo": m.centro_costo.centro_costo if m.centro_costo else "",
+                      "descripcion": m.descripcion, "debito": m.debito, "credito": m.credito, "saldo": saldo,
+                      "anulado": m.comprobante.estado == Comprobante.Estado.ANULADO})
+    return inicial, filas, saldo
+
+
+def inicio_de_mes(anio, mes):
+    return date(anio, mes, 1)
+
+
+def q_texto(texto):
+    return Q(descripcion__icontains=texto) | Q(movimientos__descripcion__icontains=texto)

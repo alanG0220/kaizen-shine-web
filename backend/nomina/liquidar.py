@@ -304,6 +304,9 @@ def aprobar(periodo, usuario):
     if debito != credito:  # no debería pasar: cada línea tiene su contrapartida
         raise ErrorNomina(f"El asiento no cuadra (débitos {miles(debito)}, créditos {miles(credito)}).")
     MovimientoNomina.objects.bulk_create(movs)
+    from contabilidad.origenes import publicar
+
+    publicar(f"nomina.periodo:{periodo.pk}", usuario)
     periodo.estado, periodo.aprobado, periodo.aprobado_por = Periodo.Estado.APROBADO, timezone.now(), usuario
     periodo.save()
     return movs

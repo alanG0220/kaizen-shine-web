@@ -147,6 +147,9 @@ def _asiento(orden, etapa, debitos, creditos, avisos):
         if cuenta is None:
             avisos.append(f"Falta la cuenta para: {desc}.")
         AsientoInventario.objects.create(orden=orden, etapa=etapa, cuenta=cuenta, descripcion=desc, credito=_r(valor))
+    from contabilidad.origenes import publicar
+
+    publicar(f"inventario.orden:{orden.pk}|{etapa}")
 
 
 def _numero(empresa, prefijo):
