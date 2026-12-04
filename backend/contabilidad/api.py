@@ -70,7 +70,7 @@ def cuentas(request):
     q = request.query_params.get("q", "").strip()
     qs = CuentaPUC.objects.filter(empresa=e)
     if request.query_params.get("movimiento") == "1":
-        qs = qs.filter(movimiento=True)
+        qs = qs.filter(movimiento=True, activa=True)
     if q:
         qs = qs.filter(Q(codigo__startswith=q) | Q(nombre__icontains=q))
     return Response({"cuentas": [{"id": c.id, "codigo": c.codigo, "nombre": c.nombre, "movimiento": c.movimiento} for c in qs[:300]],
@@ -320,3 +320,75 @@ def cartera(request):
         return Response(S.cartera(e, request.query_params.get("tipo", "CXC").upper(), corte, tercero))
     except S.ErrorContable as err:
         return _error(err)
+
+
+# --------------------------------------------------------------------------- plan de cuentas
+def _cuenta_json(c, con_hijas):
+    return {"id": c.id, "codigo": c.codigo, "nombre": c.nombre, "nivel": c.nivel, "movimiento": c.movimiento,
+            "activa": c.activa, "estandar": c.codigo in con_hijas["estandar"], "hijas": c.codigo in con_hijas["padres"]}
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def plan(request):
+    """Plan de cuentas completo de la empresa (PUC comercial + auxiliares), con filtros."""
+    from empresas.models import CuentaPUCBase
+
+    e = _empresa(request)
+    qs = CuentaPUC.objects.filter(empresa=e).order_by("codigo")
+    q = request.query_params.get("q", "").strip()
+    if q:
+        qs = qs.filter(Q(codigo__startswith=q) | Q(nombre__icontains=q))
+    if request.query_params.get("estado") == "activas":
+        qs = qs.filter(activa=True)
+    elif request.query_params.get("estado") == "inactivas":
+        qs = qs.filter(activa=False)
+    clase = request.query_params.get("clase", "")
+    if clase:
+        qs = qs.filter(codigo__startswith=clase)
+    todos = list(CuentaPUC.objects.filter(empresa=e).values_list("codigo", flat=True))
+    padres = {c[:1] if len(c) == 2 else c[:-2] for c in todos if len(c) > 1} | {c[:6] for c in todos if len(c) > 6}
+    info = {"estandar": set(CuentaPUCBase.objects.values_list("codigo", flat=True)), "padres": padres}
+    filas = list(qs[:3000])
+    return Response({"total": len(todos), "tiene_puc": bool(info["estandar"]) and info["estandar"] <= set(todos),
+                     "cuentas": [_cuenta_json(c, info) for c in filas], "truncado": len(filas) == 3000})
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def plan_aplicar(request):
+    from empresas.puc import ErrorPUC, aplicar
+
+    e = _empresa(request, APRUEBA)
+    try:
+        return Response(aplicar(e))
+    except ErrorPUC as err:
+        return _error(err)
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def plan_auxiliar(request):
+    """Crea una auxiliar de 8 dígitos: {padre: "110505", nombre: "Caja menor sede norte", sufijo?: "02"}."""
+    from empresas.puc import ErrorPUC, crear_auxiliar
+
+    e = _empresa(request, APRUEBA)
+    try:
+        c = crear_auxiliar(e, str(request.data.get("padre", "")), request.data.get("nombre", ""), request.data.get("sufijo") or None)
+    except ErrorPUC as err:
+        return _error(err)
+    return Response({"id": c.id, "codigo": c.codigo, "nombre": c.nombre}, status=201)
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def plan_activar(request):
+    """Activa o desactiva una cuenta (y su rama): {codigo, activa: true|false}."""
+    from empresas.puc import ErrorPUC, activar
+
+    e = _empresa(request, APRUEBA)
+    try:
+        n = activar(e, str(request.data.get("codigo", "")), bool(request.data.get("activa")))
+    except ErrorPUC as err:
+        return _error(err)
+    return Response({"cambiadas": n})

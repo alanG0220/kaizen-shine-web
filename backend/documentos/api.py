@@ -309,7 +309,7 @@ def cuentas(request):
     """Cuentas del plan de la empresa activa que aceptan movimiento (para elegir en la bandeja)."""
     from empresas.models import CuentaPUC
 
-    qs = CuentaPUC.objects.filter(empresa=empresa_activa(request), movimiento=True)
+    qs = CuentaPUC.objects.filter(empresa=empresa_activa(request), movimiento=True, activa=True)
     if request.query_params.get("buscar"):
         b = request.query_params["buscar"]
         qs = qs.filter(Q(codigo__startswith=b) | Q(nombre__icontains=b))

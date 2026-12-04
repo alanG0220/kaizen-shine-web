@@ -97,7 +97,9 @@ def _cuenta_auxiliar(empresa, prefijo, nombre):
     usados = {c[len(raiz):] for c in CuentaPUC.objects.filter(empresa=empresa, codigo__startswith=raiz)
               .values_list("codigo", flat=True) if len(c) == len(raiz) + 2}
     siguiente = next(f"{n:02d}" for n in range(1, 100) if f"{n:02d}" not in usados)
-    return CuentaPUC.objects.create(empresa=empresa, codigo=raiz + siguiente, nombre=nombre, movimiento=True)
+    aux = CuentaPUC.objects.create(empresa=empresa, codigo=raiz + siguiente, nombre=nombre, movimiento=True)
+    CuentaPUC.objects.filter(empresa=empresa, codigo=raiz).update(movimiento=False, activa=True)  # el movimiento va en la auxiliar
+    return aux
 
 
 @transaction.atomic

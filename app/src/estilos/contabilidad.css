@@ -70,3 +70,12 @@ button.peligro { background: #e2445c; }
 .cartera .num { text-align: right; white-space: nowrap; }
 .cartera .fila-tercero { cursor: pointer; }
 .cartera .detalle-docs table { width: 100%; font-size: 12px; background: var(--fondo-suave, #f8fafc); }
+
+/* Plan de cuentas */
+.plan-cuentas .alerta { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.plan-cuentas table.plan td.codigo { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plan-cuentas tr.nivel-1 td, .plan-cuentas tr.nivel-2 td { font-weight: 700; }
+.plan-cuentas tr.nivel-4 td { font-weight: 600; }
+.plan-cuentas tr.inactiva td { color: var(--suave, #94a3b8); }
+.plan-cuentas .nueva-auxiliar form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.plan-cuentas .nueva-auxiliar .sufijo { width: 48px; text-align: center; }

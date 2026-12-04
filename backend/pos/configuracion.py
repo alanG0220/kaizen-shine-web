@@ -171,7 +171,7 @@ def catalogos(request):
     return Response({
         "sedes": nombre(Sede.objects.filter(empresa=e)),
         "bodegas": nombre(Bodega.objects.filter(sede__empresa=e)),
-        "cuentas": nombre(CuentaPUC.objects.filter(empresa=e, movimiento=True).order_by("codigo"),
+        "cuentas": nombre(CuentaPUC.objects.filter(empresa=e, movimiento=True, activa=True).order_by("codigo"),
                           lambda c: f"{c.codigo} {c.nombre}"),
         "tipos_comprobante": nombre(TipoComprobante.objects.filter(empresa=e, clase__in=["POS", "FV"]),
                                     lambda t: f"{t.clase} · {t.nombre}"),

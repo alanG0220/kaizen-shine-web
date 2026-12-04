@@ -48,9 +48,15 @@ def plan_de_cuentas(empresa, archivo):
     errores = [f"Fila con código no numérico: «{c}»." for c, _, _ in filas if not c.isdigit()]
     if errores:
         raise ErrorContable(" ".join(errores[:5]))
+    from empresas.models import CuentaPUCBase
+    from empresas.puc import ajustar_movimiento
+
+    estandar = set(CuentaPUCBase.objects.values_list("codigo", flat=True))
     codigos = {c for c, _, _ in filas}
     creadas = actualizadas = 0
     for codigo, nombre, mov in filas:
+        if codigo in estandar and CuentaPUC.objects.filter(empresa=empresa, codigo=codigo).exists():
+            continue  # los niveles 1 a 6 del PUC comercial conservan el nombre común a todas las empresas
         tiene_hijas = any(o != codigo and o.startswith(codigo) for o in codigos)
         movimiento = mov in ("si", "sí", "s", "1", "x", "true") if mov else not tiene_hijas
         cuenta, creada = CuentaPUC.objects.get_or_create(empresa=empresa, codigo=codigo,
@@ -61,6 +67,8 @@ def plan_de_cuentas(empresa, archivo):
             cuenta.nombre, cuenta.movimiento = nombre, movimiento
             cuenta.save(update_fields=["nombre", "movimiento"])
             actualizadas += 1
+    if creadas:
+        ajustar_movimiento(empresa)
     return {"creadas": creadas, "actualizadas": actualizadas, "total": len(filas)}
 
 

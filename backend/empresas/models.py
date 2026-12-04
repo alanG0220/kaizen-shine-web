@@ -222,12 +222,37 @@ class Bodega(models.Model):
         return f"{self.nombre} [{self.codigo_programa}]"
 
 
+class CuentaPUCBase(models.Model):
+    """PUC comercial (Decreto 2650 de 1993) hasta subcuenta (6 dígitos): el catálogo común a todas las empresas.
+    Cada empresa recibe una copia que puede activar o desactivar; las auxiliares (8 dígitos) las crea ella."""
+
+    codigo = models.CharField(max_length=6, unique=True)
+    nombre = models.CharField(max_length=200)
+    activa_por_defecto = models.BooleanField(
+        default=True, help_text="Las cuentas derogadas (ajustes por inflación, corrección monetaria) llegan inactivas.")
+
+    class Meta:
+        ordering = ["codigo"]
+        verbose_name = "cuenta del PUC comercial"
+        verbose_name_plural = "PUC comercial (catálogo base)"
+
+    def __str__(self):
+        return f"{self.codigo} {self.nombre}"
+
+
 class CuentaPUC(models.Model):
     empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, related_name="cuentas")
     codigo = models.CharField(max_length=12)
     nombre = models.CharField(max_length=200)
     movimiento = models.BooleanField("Acepta movimiento", default=True)
+    activa = models.BooleanField(default=True, help_text="Una cuenta inactiva no se puede usar en comprobantes nuevos.")
     history = HistoricalRecords()
+
+    NIVELES = {1: "Clase", 2: "Grupo", 4: "Cuenta", 6: "Subcuenta"}
+
+    @property
+    def nivel(self):
+        return self.NIVELES.get(len(self.codigo), "Auxiliar")
 
     class Meta:
         unique_together = [("empresa", "codigo")]

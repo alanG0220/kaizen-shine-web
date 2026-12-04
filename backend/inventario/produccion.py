@@ -116,11 +116,11 @@ def cuenta_de(producto: ProductoEmpresa):
         return producto.cuenta_inventario
     prefijo = ProductoEmpresa.CUENTA_POR_CLASE[producto.clase]
     return CuentaPUC.objects.filter(empresa_id=producto.empresa_id, codigo__startswith=prefijo,
-                                    movimiento=True).order_by("codigo").first()
+                                    movimiento=True, activa=True).order_by("codigo").first()
 
 
 def cuenta_proceso(empresa):
-    return CuentaPUC.objects.filter(empresa=empresa, codigo__startswith="1410", movimiento=True).order_by("codigo").first()
+    return CuentaPUC.objects.filter(empresa=empresa, codigo__startswith="1410", movimiento=True, activa=True).order_by("codigo").first()
 
 
 @dataclass

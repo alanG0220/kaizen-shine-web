@@ -175,6 +175,10 @@ def crear_empresa(request):
     with transaction.atomic():
         e = _guardar(Empresa(organizacion=o, **d))
         ModuloEmpresa.objects.bulk_create([ModuloEmpresa(empresa=e, modulo=m) for m in sorted(set(modulos))])
+        if e.programa_contable == Empresa.Programa.KAIZEN:
+            from .puc import aplicar
+
+            aplicar(e)  # PUC comercial hasta subcuenta; las auxiliares las crea la empresa
         if predeterminados:
             from .impuestos import crear_predeterminados
             from .tipos_documento import crear_tipos
@@ -245,9 +249,14 @@ def editar_empresa(request, pk):
         d["responsabilidades"] = ",".join(sorted({c.zfill(2) for c in d["responsabilidades"]}))
     if "datos_rut" in d:
         d["datos_rut"] = _datos_rut(d["datos_rut"])
+    paso_a_kaizen = d.get("programa_contable") == Empresa.Programa.KAIZEN and e.programa_contable != Empresa.Programa.KAIZEN
     for k, v in d.items():
         setattr(e, k, v)
     _guardar(e)
+    if paso_a_kaizen:
+        from .puc import aplicar
+
+        aplicar(e)
     return Response(_empresa_json(e))
 
 
