@@ -187,3 +187,56 @@ class IntegracionNominaTest(TestCase):
         _, tot = S.balance_prueba(e, date(2026, 12, 1), date(2026, 12, 31), nivel=0)
         self.assertEqual(tot["debitos"], tot["creditos"])
         self.assertGreater(tot["debitos"], 2000000)
+
+
+class CarteraTest(TestCase):
+    def setUp(self):
+        self.org = P.org()
+        self.e = P.empresa(self.org, "900111222", programa="KAI")
+        c = lambda codigo, nombre: CuentaPUC.objects.create(empresa=self.e, codigo=codigo, nombre=nombre)
+        self.clientes, self.caja = c("130505", "Clientes nacionales"), c("110505", "Caja")
+        self.ingreso, self.prov, self.gasto = c("414005", "Restaurante"), c("220501", "Proveedores"), c("513505", "Aseo")
+        self.cli = Tercero.objects.create(nit="800000010", nombre="Cliente Ficticio")
+        self.pro = Tercero.objects.create(nit="800000020", nombre="Proveedor Ficticio")
+        P.usuario("conta", self.org, accesos=[(self.e, "CON")])
+
+    def L(self, cuenta, d=0, c=0, **kw):
+        return S.Linea(cuenta=cuenta, debito=D(d), credito=D(c), **kw)
+
+    def test_edades_y_abonos(self):
+        S.contabilizar(self.e, date(2027, 1, 5), Clase.MANUAL, [
+            self.L(self.clientes, 1000, tercero=self.cli, documento="FE-1", vence=date(2027, 2, 4)),
+            self.L(self.ingreso, c=1000)], "Factura FE-1")
+        S.contabilizar(self.e, date(2027, 1, 10), Clase.MANUAL, [
+            self.L(self.clientes, 500, tercero=self.cli, documento="FE-2", vence=date(2027, 1, 20)),
+            self.L(self.ingreso, c=500)], "Factura FE-2")
+        S.contabilizar(self.e, date(2027, 2, 1), Clase.MANUAL, [  # abono parcial a FE-2
+            self.L(self.caja, 200), self.L(self.clientes, c=200, tercero=self.cli, documento="FE-2")], "Recibo de caja")
+        r = S.cartera(self.e, "CXC", date(2027, 3, 1))
+        fila = r["terceros"][0]
+        self.assertEqual((fila["nit"], fila["total"]), ("800000010", D("1300")))
+        docs = {d["documento"]: d for d in fila["documentos"]}
+        self.assertEqual((docs["FE-2"]["saldo"], docs["FE-2"]["dias_vencido"], docs["FE-2"]["edad"]), (D("300"), 40, "31 a 60"))
+        self.assertEqual((docs["FE-1"]["dias_vencido"], docs["FE-1"]["edad"]), (25, "1 a 30"))
+        self.assertEqual(r["totales"]["Por vencer"], D("0"))
+        # Pagada del todo, sale de la cartera; al corte anterior a la factura no existe
+        S.contabilizar(self.e, date(2027, 3, 2), Clase.MANUAL, [
+            self.L(self.caja, 300), self.L(self.clientes, c=300, tercero=self.cli, documento="FE-2")], "Recibo")
+        self.assertEqual([d["documento"] for d in S.cartera(self.e, "CXC", date(2027, 3, 31))["terceros"][0]["documentos"]], ["FE-1"])
+        self.assertEqual(S.cartera(self.e, "CXC", date(2027, 1, 1))["terceros"], [])
+
+    def test_proveedores_y_api(self):
+        S.contabilizar(self.e, date(2027, 1, 5), Clase.MANUAL, [
+            self.L(self.gasto, 800), self.L(self.prov, c=800, tercero=self.pro, documento="FC-77", vence=date(2027, 3, 5))], "Compra")
+        conta = P.cliente("conta", self.e)
+        r = conta.get("/api/contabilidad/cartera/?tipo=CXP&corte=2027-02-01").data
+        self.assertEqual((r["total"], r["totales"]["Por vencer"], r["terceros"][0]["documentos"][0]["documento"]),
+                         (D("800"), D("800"), "FC-77"))
+        r = conta.post("/api/contabilidad/comprobantes/", {"fecha": "2027-02-10", "descripcion": "Egreso", "lineas": [
+            {"cuenta": self.prov.id, "debito": "800", "tercero": self.pro.id, "documento": "FC-77"},
+            {"cuenta": self.caja.id, "credito": "800"}]}, format="json")
+        self.assertEqual(r.data["movimientos"][0]["documento"], "FC-77")
+        self.assertEqual(conta.get("/api/contabilidad/cartera/?tipo=CXP&corte=2027-02-28").data["total"], D("0"))
+        # La anulación conserva el documento: la deuda vuelve
+        S.anular(Comprobante.objects.get(pk=r.data["id"]), "error")
+        self.assertEqual(S.cartera(self.e, "CXP", date(2027, 2, 28))["total"], D("800"))

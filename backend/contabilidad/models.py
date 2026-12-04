@@ -89,10 +89,13 @@ class Movimiento(models.Model):
     descripcion = models.CharField(max_length=300, blank=True)
     debito = models.DecimalField(max_digits=18, decimal_places=2, default=0)
     credito = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    # Cartera y proveedores: el documento que se cruza (factura, cuenta de cobro) y su vencimiento
+    documento = models.CharField("Documento cruce", max_length=40, blank=True)
+    vence = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ["comprobante", "orden"]
-        indexes = [models.Index(fields=["cuenta", "comprobante"])]
+        indexes = [models.Index(fields=["cuenta", "comprobante"]), models.Index(fields=["tercero", "documento"])]
 
 
 class Pendiente(models.Model):

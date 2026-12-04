@@ -27,7 +27,8 @@ def _venta(pk):
 
     v = Venta.objects.select_related("punto_venta__empresa").get(pk=pk)
     lineas = [Linea(cuenta=m.cuenta, debito=m.debito, credito=m.credito, descripcion=m.descripcion, tercero=m.tercero,
-                    centro_costo=getattr(v.punto_venta, "sede", None)) for m in v.asiento.select_related("cuenta", "tercero")]
+                    centro_costo=getattr(v.punto_venta, "sede", None), documento=str(v.numero or v.pk))
+              for m in v.asiento.select_related("cuenta", "tercero")]
     fecha = timezone.localdate(v.cerrada) if v.cerrada else timezone.localdate()
     return Asiento(v.punto_venta.empresa, fecha, Clase.POS, f"Venta {v.numero or v.pk} · {v.punto_venta.nombre}", lineas)
 
@@ -56,8 +57,10 @@ def _causacion(pk):
 
     c = Causacion.objects.select_related("documento__empresa", "documento__tercero", "documento__sede").get(pk=pk)
     d = c.documento
+    documento = f"{d.prefijo}{d.numero}"[:40]
     lineas = [Linea(cuenta=m.cuenta, debito=m.debito, credito=m.credito, descripcion=m.descripcion,
-                    tercero=m.tercero or d.tercero, centro_costo=d.sede) for m in c.movimientos.select_related("cuenta", "tercero")]
+                    tercero=m.tercero or d.tercero, centro_costo=d.sede, documento=documento, vence=d.vencimiento)
+              for m in c.movimientos.select_related("cuenta", "tercero")]
     nombre = d.tercero.nombre if d.tercero else ""
     return Asiento(d.empresa, d.fecha or timezone.localdate(), Clase.CAUSACION,
                    f"{d.get_tipo_display()} {d.prefijo}{d.numero} {nombre}".strip(), lineas)
