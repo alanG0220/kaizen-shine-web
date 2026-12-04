@@ -76,6 +76,26 @@ def importar_materias_primas(request):
     return Response(importar(archivo, e).__dict__)
 
 
+@api_view(["POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
+@parser_classes([MultiPartParser])
+def importar_recetas(request):
+    """Importa el formato «una hoja por receta» (BASE INGREDIENTES + hojas de platos y subrecetas)."""
+    from dataclasses import asdict
+
+    from .recetas_por_hoja import importar
+
+    e = empresa_activa(request)
+    if rol_en(request, e) not in ("ADM", "CON"):
+        return Response({"error": "Solo el contador o un administrador puede importar"}, status=403)
+    archivo = request.FILES.get("archivo")
+    if archivo is None or not archivo.name.lower().endswith((".xlsx", ".xlsm")):
+        return Response({"error": "Adjunte el Excel de recetas (.xlsx o .xlsm)"}, status=400)
+    if archivo.size > 15 * 1024 * 1024:
+        return Response({"error": "El archivo supera 15 MB."}, status=400)
+    return Response(asdict(importar(archivo, e)))
+
+
 @api_view(["GET"])
 @permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
 def recetas(request):
@@ -93,7 +113,7 @@ def recetas(request):
         except ErrorCosteo as err:
             datos = {"error": str(err)}
         pr = r.producto_resultado
-        salida.append({"id": r.id, "codigo": r.codigo, "nombre": r.nombre, "tipo": r.get_tipo_display(),
+        salida.append({"id": r.id, "codigo": r.codigo, "nombre": r.nombre, "tipo": r.get_tipo_display(), "tipo_codigo": r.tipo,
                        "estado": r.get_estado_display(), **datos,
                        "produce": {"id": pr.id, "nombre": pr.producto.nombre, "unidad": pr.producto.unidad.nombre,
                                    "clase": pr.get_clase_display()} if pr else None})
