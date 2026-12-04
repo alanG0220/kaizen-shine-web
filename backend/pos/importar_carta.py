@@ -5,12 +5,14 @@ Excel (primera hoja, una fila por producto; los encabezados se reconocen sin imp
     Categoría | Nombre | Precio | Código (opcional) | Impoconsumo % (opcional) | IVA % (opcional) | Tipo (opcional)
     | Receta (opcional)
 Tipo: «plato» (por defecto) o «producto» (reventa: vinos, bebidas, productos de vitrina).
-Receta: nombre de la receta en Kaizen cuando el nombre en la carta es distinto (p. ej. «Tablita para picar x 2»
-en la carta y «TABLITA X 2» en el libro de recetas).
+Receta: nombre de la receta (o del producto) en Kaizen cuando el nombre en la carta es distinto (p. ej.
+«Tablita para picar x 2» en la carta y «TABLITA X 2» en el libro de recetas). Sirve también para que dos líneas
+de la carta vendan el mismo producto, como un vino en mesa y el mismo vino para llevar con otro precio.
 
 Cada fila se cruza con una receta (por la columna Receta o por nombre) o con un producto de la empresa (por código de WO o nombre).
 Si no existe, un plato queda como receta en borrador para completar después y un producto se crea en el
 catálogo como mercancía para la venta. Reimportar actualiza precio y categoría sin duplicar.
+El precio de la carta pasa también a la receta, para que el margen se calcule con lo que cobra el POS.
 """
 import io
 from dataclasses import asdict, dataclass, field
@@ -32,7 +34,7 @@ COLUMNAS = {
     "inc": ("IMPOCONSUMO", "IMPOCONSUMO %", "INC", "INC %", "ICO", "ICO %"),
     "iva": ("IVA", "IVA %"),
     "tipo": ("TIPO",),
-    "receta": ("RECETA", "RECETA KAIZEN", "NOMBRE RECETA"),
+    "receta": ("RECETA", "RECETA KAIZEN", "NOMBRE RECETA", "VINCULAR CON", "PRODUCTO KAIZEN"),
 }
 
 
@@ -137,15 +139,20 @@ def importar_excel(archivo, empresa, inc_por_defecto=Decimal("8")):
             inc = inc_por_defecto
         codigo = str(val("codigo") or "").strip()[:30]
         es_producto = normalizar(val("tipo")).startswith(("PRODUCTO", "REVENTA", "MERCANCIA"))
-        receta = None
+        receta, producto = None, None
+        pedida = " ".join(str(val("receta") or "").split())
         if not es_producto:
-            pedida = " ".join(str(val("receta") or "").split())
             receta = recetas.get(normalizar(pedida or nombre))
             if pedida and receta is None:
                 r.errores.append(f"Fila {n} ({nombre}): no existe la receta «{pedida}».")
                 continue
-        producto = None
-        if receta is None:
+        elif pedida:
+            producto = productos.get(normalizar(pedida))
+            if producto is None:
+                r.errores.append(f"Fila {n} ({nombre}): no existe el producto «{pedida}» (debe estar en una fila anterior "
+                                 "o en el inventario).")
+                continue
+        if receta is None and producto is None:
             producto = productos.get(normalizar(codigo)) if codigo else None
             producto = producto or productos.get(normalizar(nombre))
         if receta is None and producto is None:
@@ -156,12 +163,19 @@ def importar_excel(archivo, empresa, inc_por_defecto=Decimal("8")):
                 producto, _ = ProductoEmpresa.objects.get_or_create(empresa=empresa, producto=maestro,
                                                                     defaults={"clase": "RV", "codigo_programa": codigo})
                 productos[normalizar(nombre)] = producto
+                if codigo:
+                    productos[normalizar(codigo)] = producto
                 r.productos_nuevos.append(nombre)
             else:
                 receta = Receta.objects.create(empresa=empresa, nombre=nombre[:150], tipo=Receta.Tipo.PLATO,
                                                precio_carta=precio, tarifa_impoconsumo=inc)
                 recetas[normalizar(nombre)] = receta
                 r.recetas_borrador.append(nombre)
+        if producto is not None:
+            productos.setdefault(normalizar(nombre), producto)  # otra línea puede vincularse por el nombre en la carta
+        if receta is not None and receta.precio_carta != precio:
+            receta.precio_carta = precio  # la carta manda: el costeo de la receta usa el precio que cobra el POS
+            receta.save(update_fields=["precio_carta"])
         datos = {"categoria": _categoria(empresa, val("categoria"), cats), "receta": receta, "producto": producto,
                  "nombre": nombre[:150], "codigo": codigo, "precio": precio, "tarifa_inc": inc, "tarifa_iva": iva or 0}
         item = items.get(normalizar(nombre))

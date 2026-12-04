@@ -63,10 +63,26 @@ class CargaCartaTest(TestCase):
             format="multipart").data
         self.assertEqual((r["creados"], r["recetas_borrador"]), (["Ceviche especial del chef"], []))
         self.assertEqual(ItemCarta.objects.get(empresa=self.e).receta, self.ceviche)
+        self.ceviche.refresh_from_db()
+        self.assertEqual(self.ceviche.precio_carta, Decimal("35000"))  # la carta corrige el precio de la receta
         r = self.c.post("/api/pos/config/carta/importar/", {"archivo": excel(
             [("Entradas", "Otro plato", 1000, None, 0, None, "plato", "NO EXISTE")], enc)}, format="multipart").data
         self.assertIn("no existe la receta", r["errores"][0])
         self.assertEqual(Receta.objects.filter(empresa=self.e).count(), 1)
+
+    def test_mismo_producto_en_mesa_y_para_llevar(self):
+        enc = ("Categoría", "Nombre", "Precio", "Código", "Impoconsumo %", "IVA %", "Tipo", "Vincular con")
+        r = self.c.post("/api/pos/config/carta/importar/", {"archivo": excel([
+            ("Tintos", "Tinto ficticio Malbec", 120000, "", 0, None, "producto", ""),
+            ("Para llevar", "Tinto ficticio Malbec (para llevar)", 90000, "", 0, None, "producto", "Tinto ficticio Malbec"),
+            ("Bebidas", "Cerveza de la casa", 8000, "CV01", 0, None, "producto", ""),
+            ("Para llevar", "Cerveza (para llevar)", 6000, "", 0, None, "producto", "Cerveza de la casa"),
+        ], enc)}, format="multipart").data
+        self.assertEqual((len(r["creados"]), r["productos_nuevos"], r["errores"]), (4, ["Tinto ficticio Malbec"], []))
+        mesa, llevar = (ItemCarta.objects.get(empresa=self.e, nombre=n) for n in
+                        ("Tinto ficticio Malbec", "Tinto ficticio Malbec (para llevar)"))
+        self.assertEqual((mesa.producto_id, llevar.precio), (llevar.producto_id, Decimal("90000")))
+        self.assertEqual(ItemCarta.objects.get(empresa=self.e, nombre="Cerveza (para llevar)").producto, self.cerveza)
 
     def test_error_no_guarda_nada(self):
         r = self.c.post("/api/pos/config/carta/importar/", {"archivo": excel([("A", "Bueno", 1000), ("A", "Malo", "gratis")])},
