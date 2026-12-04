@@ -3,11 +3,17 @@ Carga de la carta del POS sin digitarla: desde un Excel o desde las recetas ya i
 
 Excel (primera hoja, una fila por producto; los encabezados se reconocen sin importar mayúsculas ni tildes):
     Categoría | Nombre | Precio | Código (opcional) | Impoconsumo % (opcional) | IVA % (opcional) | Tipo (opcional)
-    | Receta (opcional)
+    | Receta (opcional) | Impuesto mesa / Impuesto para llevar / Impuesto domicilio (opcionales)
+    | Precio <lista> (opcionales, una columna por lista de precios)
 Tipo: «plato» (por defecto) o «producto» (reventa: vinos, bebidas, productos de vitrina).
 Receta: nombre de la receta (o del producto) en Kaizen cuando el nombre en la carta es distinto (p. ej.
 «Tablita para picar x 2» en la carta y «TABLITA X 2» en el libro de recetas). Sirve también para que dos líneas
 de la carta vendan el mismo producto, como un vino en mesa y el mismo vino para llevar con otro precio.
+
+Impuesto por canal: «Impoconsumo», «IVA» o «Ninguno». Así el mismo producto puede llevar impoconsumo en la mesa
+e IVA para llevar. Sin esas columnas, cada ítem cobra la tarifa que tenga (impoconsumo o IVA) en todos los canales.
+Listas de precios: cada columna «Precio <nombre>» (p. ej. «Precio para llevar») crea o actualiza esa lista; el punto de
+venta elige qué lista usa en cada canal.
 
 Cada fila se cruza con una receta (por la columna Receta o por nombre) o con un producto de la empresa (por código de WO o nombre).
 Si no existe, un plato queda como receta en borrador para completar después y un producto se crea en el
@@ -18,13 +24,14 @@ import io
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal, InvalidOperation
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from inventario.models import GrupoInventario, ProductoEmpresa, ProductoMaestro, Receta, UnidadMedida, catalogo_visible
 from inventario.recetas import normalizar
 from inventario.recetas_por_hoja import grupo_sugerido
 
-from .models import CategoriaCarta, ItemCarta
+from .models import CategoriaCarta, ItemCarta, ListaPrecios, PrecioLista
 
 COLUMNAS = {
     "categoria": ("CATEGORIA", "CATEGORIA DE LA CARTA", "SECCION", "GRUPO"),
@@ -35,7 +42,13 @@ COLUMNAS = {
     "iva": ("IVA", "IVA %"),
     "tipo": ("TIPO",),
     "receta": ("RECETA", "RECETA KAIZEN", "NOMBRE RECETA", "VINCULAR CON", "PRODUCTO KAIZEN"),
+    "imp_mesa": ("IMPUESTO MESA", "IMPUESTO EN MESA"),
+    "imp_llevar": ("IMPUESTO PARA LLEVAR", "IMPUESTO LLEVAR"),
+    "imp_domicilio": ("IMPUESTO DOMICILIO", "IMPUESTO A DOMICILIO"),
 }
+REGLAS = {"IMPOCONSUMO": "INC", "INC": "INC", "ICO": "INC", "IVA": "IVA", "NINGUNO": "NIN", "SIN IMPUESTO": "NIN",
+          "NO": "NIN", "EXCLUIDO": "NIN", "EXENTO": "NIN"}
+PRECIOS_BASE = {n.rstrip(" %") for n in COLUMNAS["precio"]}
 
 
 @dataclass
@@ -44,6 +57,7 @@ class Resultado:
     actualizados: list = field(default_factory=list)
     recetas_borrador: list = field(default_factory=list)
     productos_nuevos: list = field(default_factory=list)
+    listas: list = field(default_factory=list)
     errores: list = field(default_factory=list)
 
     def dict(self):
@@ -65,10 +79,12 @@ def plantilla():
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Carta"
-    ws.append(["Categoría", "Nombre", "Precio", "Código", "Impoconsumo %", "IVA %", "Tipo", "Receta"])
-    ws.append(["Entradas", "Ceviche de la casa", 32000, "", 8, 0, "plato", "CEVICHE"])
-    ws.append(["Vinos", "Vino tinto de la casa botella", 95000, "VT01", 0, 19, "producto", ""])
-    for col, ancho in zip("ABCDEFGH", (18, 40, 12, 12, 14, 8, 10, 30)):
+    ws.append(["Categoría", "Nombre", "Precio", "Código", "Impoconsumo %", "IVA %", "Tipo", "Receta",
+               "Impuesto mesa", "Impuesto para llevar", "Impuesto domicilio", "Precio para llevar"])
+    ws.append(["Entradas", "Ceviche de la casa", 32000, "", 8, 0, "plato", "CEVICHE", "", "", "", ""])
+    ws.append(["Vinos", "Vino tinto de la casa botella", 95000, "VT01", 8, 19, "producto", "",
+               "Impoconsumo", "IVA", "Impoconsumo", 80000])
+    for col, ancho in zip("ABCDEFGHIJKL", (18, 40, 12, 12, 14, 8, 10, 30, 14, 18, 18, 18)):
         ws.column_dimensions[col].width = ancho
     b = io.BytesIO()
     wb.save(b)
@@ -88,7 +104,9 @@ def _filas(archivo):
                 if t in {n.rstrip(" %") for n in nombres}:
                     idx.setdefault(clave, j)
         if {"nombre", "precio"} <= idx.keys():
-            return idx, filas[i + 1:], i + 2
+            listas = {j: " ".join(str(f[j]).split()[1:]).strip().capitalize() for j, t in enumerate(titulos)
+                      if t.startswith("PRECIO ") and t not in PRECIOS_BASE and len(t.split()) > 1}
+            return idx, filas[i + 1:], i + 2, listas
     raise ValueError("No encontré los encabezados. La hoja debe tener al menos las columnas «Nombre» y «Precio» "
                      "(y «Categoría»). Descargue la plantilla.")
 
@@ -107,7 +125,7 @@ def _categoria(empresa, nombre, cache):
 def importar_excel(archivo, empresa, inc_por_defecto=Decimal("8")):
     r = Resultado()
     try:
-        idx, filas, primera = _filas(archivo)
+        idx, filas, primera, columnas_lista = _filas(archivo)
     except ValueError as e:
         r.errores.append(str(e))
         return r
@@ -118,6 +136,12 @@ def importar_excel(archivo, empresa, inc_por_defecto=Decimal("8")):
         if p.codigo_programa:
             productos.setdefault(normalizar(p.codigo_programa), p)
     items = {normalizar(i.nombre): i for i in ItemCarta.objects.filter(empresa=empresa)}
+    listas = {}
+    for j, nombre_lista in columnas_lista.items():
+        lista = next((x for x in ListaPrecios.objects.filter(empresa=empresa) if normalizar(x.nombre) == normalizar(nombre_lista)),
+                     None) or ListaPrecios.objects.create(empresa=empresa, nombre=nombre_lista[:80])
+        listas[j] = lista
+        r.listas.append(lista.nombre)
     cats, org = {}, empresa.organizacion
     catalogo = {normalizar(p.nombre): p for p in catalogo_visible(org)}
     grupos = {g.codigo: g for g in GrupoInventario.objects.filter(organizacion__isnull=True)}
@@ -133,10 +157,19 @@ def importar_excel(archivo, empresa, inc_por_defecto=Decimal("8")):
             r.errores.append(f"Fila {n} ({nombre}): precio no válido «{val('precio')}».")
             continue
         inc, iva = _dec(val("inc")), _dec(val("iva"))
-        if iva:
+        reglas = {}
+        for clave, campo in (("imp_mesa", "impuesto_mesa"), ("imp_llevar", "impuesto_llevar"),
+                             ("imp_domicilio", "impuesto_domicilio")):
+            texto = normalizar(val(clave))
+            if texto:
+                if texto not in REGLAS:
+                    r.errores.append(f"Fila {n} ({nombre}): impuesto «{val(clave)}» no reconocido "
+                                     "(use Impoconsumo, IVA o Ninguno).")
+                reglas[campo] = REGLAS.get(texto, "AUT")
+        if iva and not reglas:
             inc = Decimal("0")
         elif inc is None:
-            inc = inc_por_defecto
+            inc = inc_por_defecto if not reglas or "INC" in reglas.values() else Decimal("0")
         codigo = str(val("codigo") or "").strip()[:30]
         es_producto = normalizar(val("tipo")).startswith(("PRODUCTO", "REVENTA", "MERCANCIA"))
         receta, producto = None, None
@@ -177,7 +210,8 @@ def importar_excel(archivo, empresa, inc_por_defecto=Decimal("8")):
             receta.precio_carta = precio  # la carta manda: el costeo de la receta usa el precio que cobra el POS
             receta.save(update_fields=["precio_carta"])
         datos = {"categoria": _categoria(empresa, val("categoria"), cats), "receta": receta, "producto": producto,
-                 "nombre": nombre[:150], "codigo": codigo, "precio": precio, "tarifa_inc": inc, "tarifa_iva": iva or 0}
+                 "nombre": nombre[:150], "codigo": codigo, "precio": precio, "tarifa_inc": inc, "tarifa_iva": iva or 0,
+                 "impuesto_mesa": "AUT", "impuesto_llevar": "AUT", "impuesto_domicilio": "AUT", **reglas}
         item = items.get(normalizar(nombre))
         if item is None:
             item = ItemCarta(empresa=empresa, **datos)
@@ -186,9 +220,21 @@ def importar_excel(archivo, empresa, inc_por_defecto=Decimal("8")):
             for k, v in datos.items():
                 setattr(item, k, v)
             r.actualizados.append(nombre)
-        item.full_clean()
+        try:
+            item.full_clean()
+        except ValidationError as e:
+            r.errores.append(f"Fila {n} ({nombre}): {' '.join(e.messages)}")
+            continue
         item.save()
         items[normalizar(nombre)] = item
+        for j, lista in listas.items():
+            valor = _dec(f[j])
+            if valor is None:
+                continue
+            if valor < 0:
+                r.errores.append(f"Fila {n} ({nombre}): precio de «{lista.nombre}» no válido.")
+                continue
+            PrecioLista.objects.update_or_create(lista=lista, item=item, defaults={"precio": valor})
     if r.errores:
         transaction.set_rollback(True)
         r.creados, r.actualizados, r.recetas_borrador, r.productos_nuevos = [], [], [], []

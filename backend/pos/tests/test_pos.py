@@ -11,7 +11,7 @@ from config import pruebas as P
 from empresas.models import CuentaPUC, FormaPago, Impuesto, Sede
 from inventario.models import GrupoInventario, IngredienteReceta, ProductoEmpresa, ProductoMaestro, Receta, UnidadMedida
 from pos.models import (
-    CategoriaCarta, Impresora, ItemCarta, Modo, OpcionSeleccion, GrupoSeleccion, PuntoVenta, RutaImpresion,
+    CategoriaCarta, Impresora, ItemCarta, ListaPrecios, Modo, OpcionSeleccion, GrupoSeleccion, PrecioLista, PuntoVenta, RutaImpresion,
     SeleccionItem, Turno, Venta,
 )
 from pos.servicios import (
@@ -87,6 +87,44 @@ class POSTest(TestCase):
         t = calcular(v)
         self.assertEqual((t.base, t.inc, t.propina, t.total),
                          (D("14805.56"), D("1184.44"), D("1481"), D("17471")))  # SIIGO: 17.470,56; Kaizen redondea la propina al peso
+
+    def test_impuesto_y_precio_segun_canal(self):
+        """Grupo 3 del SIMPLE o régimen ordinario: la botella lleva impoconsumo en la mesa e IVA para llevar, con
+        otro precio para llevar."""
+        vino = ItemCarta.objects.create(
+            empresa=self.emp, categoria=self.bebidas, nombre="Vino tinto ficticio", precio=D("108000"),
+            tarifa_inc=D("8"), tarifa_iva=D("19"), impuesto_mesa="INC", impuesto_llevar="IVA", impuesto_domicilio="IVA",
+            producto=self.gaseosa.producto)
+        vino.full_clean()
+        llevar = ListaPrecios.objects.create(empresa=self.emp, nombre="Para llevar")
+        PrecioLista.objects.create(lista=llevar, item=vino, precio=D("119000"))
+        self.punto.lista_llevar = llevar
+        self.punto.save()
+        mesa = nueva_venta(self.punto, self.cajero, mesa="Mesa 2")
+        agregar(mesa, vino)
+        t = calcular(mesa)
+        self.assertEqual((t.base, t.inc, t.iva), (D("100000.00"), D("8000.00"), D("0")))
+        para_llevar = nueva_venta(self.punto, self.cajero, canal=Venta.Canal.LLEVAR, mesa="Cliente")
+        agregar(para_llevar, vino)
+        t = calcular(para_llevar)
+        self.assertEqual((t.base, t.inc, t.iva), (D("100000.00"), D("0"), D("19000.00")))
+        # Sin lista para domicilio: precio de la carta, con la regla de IVA del canal
+        dom = nueva_venta(self.punto, self.cajero, canal=Venta.Canal.DOMICILIO, mesa="Cliente")
+        linea = agregar(dom, vino)
+        self.assertEqual((linea.precio_unitario, linea.tarifa_inc, linea.tarifa_iva), (D("108000"), D("0"), D("19")))
+        # Grupo 1 del SIMPLE: sin impuesto en ningún canal
+        vino.impuesto_mesa = vino.impuesto_llevar = vino.impuesto_domicilio = "NIN"
+        vino.tarifa_inc = vino.tarifa_iva = D("0")
+        vino.full_clean()
+        vino.save()
+        self.assertEqual(agregar(nueva_venta(self.punto, self.cajero, mesa="Mesa 3"), vino).tarifa_inc, D("0"))
+        # Validaciones
+        vino.impuesto_llevar = "IVA"
+        with self.assertRaises(ValidationError):
+            vino.full_clean()  # pide la tarifa de IVA
+        self.gaseosa.tarifa_inc, self.gaseosa.tarifa_iva = D("8"), D("19")
+        with self.assertRaises(ValidationError):
+            self.gaseosa.full_clean()  # las dos tarifas sin decir qué canal cobra cuál
 
     def test_propina_modificable_y_solo_restaurante(self):
         v = nueva_venta(self.punto, self.cajero)

@@ -229,10 +229,11 @@ def agregar(venta: Venta, item, cantidad=1, opciones=(), observaciones="", preci
             raise ErrorPOS(f"Elija {'una opción' if minimo == 1 else f'{minimo} opciones'} en «{g.nombre}».")
         if g.maximo and n > g.maximo:
             raise ErrorPOS(f"En «{g.nombre}» se pueden elegir máximo {g.maximo}.")
+    inc, iva = item.impuesto(venta.canal)
     linea = LineaVenta.objects.create(
         venta=venta, item=item, descripcion=item.nombre, cantidad=Decimal(cantidad),
-        precio_unitario=item.precio if precio is None else Decimal(precio),
-        tarifa_inc=item.tarifa_inc, tarifa_iva=item.tarifa_iva, observaciones=observaciones,
+        precio_unitario=item.precio_en(venta.punto_venta, venta.canal) if precio is None else Decimal(precio),
+        tarifa_inc=inc, tarifa_iva=iva, observaciones=observaciones,
     )
     SeleccionLinea.objects.bulk_create([  # con precio de plataforma, el precio ya trae las selecciones
         SeleccionLinea(linea=linea, opcion=o, ajuste_precio=o.ajuste_precio if precio is None else CERO) for o in elegidas])

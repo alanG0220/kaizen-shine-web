@@ -12,7 +12,8 @@ from empresas.tenancy import ConEmpresaActiva, empresa_activa, rol_en
 from . import servicios as S
 from . import plataformas as PL
 from .models import (
-    CategoriaCarta, Comanda, Domicilio, Impresora, IntegracionDomicilios, ItemCarta, Mesa, Modo, PuntoVenta, Turno, Venta,
+    CategoriaCarta, Comanda, Domicilio, Impresora, IntegracionDomicilios, ItemCarta, Mesa, Modo, PrecioLista, PuntoVenta,
+    Turno, Venta,
 )
 
 PERMISOS = [ConEmpresaActiva, ConModulo(POS)]
@@ -55,14 +56,19 @@ def carta(request):
     """Puntos de venta, carta por categoría con sus selecciones, y alerta de turnos vencidos."""
     e = empresa_activa(request)
     items = ItemCarta.objects.filter(empresa=e, activo=True).prefetch_related("selecciones__grupo__opciones")
+    precios = {}
+    for p in PrecioLista.objects.filter(lista__empresa=e, lista__activa=True).values("item_id", "lista_id", "precio"):
+        precios.setdefault(p["item_id"], {})[p["lista_id"]] = p["precio"]
     return Response({
         "puntos": [{"id": p.id, "nombre": p.nombre, "facturacion": p.facturacion, "es_restaurante": p.es_restaurante,
                     "propina_sugerida": p.propina_sugerida, "maneja_inventario": p.maneja_inventario,
-                    "tiene_mesas": p.mesas.filter(activa=True).exists()}
+                    "tiene_mesas": p.mesas.filter(activa=True).exists(),
+                    "listas": {"MES": p.lista_mesa_id, "BAR": p.lista_mesa_id, "LLE": p.lista_llevar_id,
+                               "DOM": p.lista_domicilio_id}}
                    for p in PuntoVenta.objects.filter(empresa=e, activo=True)],
         "categorias": [{"id": c.id, "nombre": c.nombre} for c in CategoriaCarta.objects.filter(empresa=e)],
         "items": [{"id": i.id, "nombre": i.nombre, "codigo": i.codigo, "categoria_id": i.categoria_id, "precio": i.precio,
-                   "favorito": i.favorito,
+                   "precios": precios.get(i.id, {}), "favorito": i.favorito,
                    "selecciones": [{"id": s.grupo.id, "nombre": s.grupo.nombre, "obligatorio": s.grupo.obligatorio,
                                     "minimo": s.grupo.minimo, "maximo": s.grupo.maximo,
                                     "opciones": [{"id": o.id, "nombre": o.nombre, "ajuste_precio": o.ajuste_precio}

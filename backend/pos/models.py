@@ -84,6 +84,14 @@ class PuntoVenta(models.Model):
     resolucion = models.ForeignKey(
         "facturacion_electronica.ResolucionNumeracion", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
         help_text="Resolución DIAN de la que sale el número. Se toma al cobrar, no al abrir la cuenta.")
+    lista_mesa = models.ForeignKey("ListaPrecios", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+                                   verbose_name="Lista de precios en mesa y barra",
+                                   help_text="Vacío: el precio de la carta.")
+    lista_llevar = models.ForeignKey("ListaPrecios", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+                                     verbose_name="Lista de precios para llevar", help_text="Vacío: el precio de la carta.")
+    lista_domicilio = models.ForeignKey("ListaPrecios", on_delete=models.PROTECT, null=True, blank=True,
+                                        related_name="+", verbose_name="Lista de precios a domicilio",
+                                        help_text="Vacío: el precio de la carta. Las plataformas traen su propio precio.")
     hora_apertura = models.TimeField(null=True, blank=True, help_text="Hora en que abre la caja cada día.")
     hora_cierre = models.TimeField(null=True, blank=True,
                                    help_text="Hora de cierre. Si es menor que la de apertura, cierra al día siguiente (ej. 2:00 a. m.).")
@@ -108,6 +116,10 @@ class PuntoVenta(models.Model):
                                                        f"elija un tipo de comprobante de clase {clase}."})
         if self.sede_id and self.sede.empresa_id != self.empresa_id:
             raise ValidationError({"sede": "La sede debe ser de la misma empresa."})
+        for campo in ("lista_mesa", "lista_llevar", "lista_domicilio"):
+            lista = getattr(self, campo)
+            if lista is not None and lista.empresa_id != self.empresa_id:
+                raise ValidationError({campo: "La lista de precios debe ser de la misma empresa."})
         if self.resolucion_id:
             tipo = "20" if self.facturacion == self.Facturacion.POS else "01"
             if self.resolucion.emisor.empresa_id != self.empresa_id:
@@ -258,8 +270,41 @@ class RutaImpresion(models.Model):
             raise ValidationError("Las categorías se envían a impresoras de comanda, no a la de salida.")
 
 
+class Impuesto(models.TextChoices):
+    SEGUN_TARIFA = "AUT", "Según la tarifa del ítem"
+    INC = "INC", "Impoconsumo"
+    IVA = "IVA", "IVA"
+    NINGUNO = "NIN", "Sin impuesto"
+
+
+class ListaPrecios(models.Model):
+    """Precios distintos a los de la carta para un canal o un punto de venta (ej. «Para llevar», «Domicilio»).
+
+    El punto de venta dice qué lista usa en mesa, para llevar y a domicilio; si no tiene lista o el ítem no está
+    en ella, se cobra el precio de la carta.
+    """
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="listas_precios")
+    nombre = models.CharField(max_length=80)
+    activa = models.BooleanField(default=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["empresa", "nombre"]
+        constraints = [models.UniqueConstraint(fields=["empresa", "nombre"], name="lista_precios_unica")]
+        verbose_name = "lista de precios"
+        verbose_name_plural = "listas de precios"
+
+    def __str__(self):
+        return self.nombre
+
+
 class ItemCarta(models.Model):
-    """Lo que se vende: un plato (receta) o un producto de reventa, con su categoría y precio."""
+    """Lo que se vende: un plato (receta) o un producto de reventa, con su categoría y precio.
+
+    El impuesto depende del canal: el mismo producto puede llevar impoconsumo en la mesa (expendio de comidas y
+    bebidas) e IVA cuando se vende para llevar (venta del bien), o ninguno (p. ej. tiendas del grupo 1 del SIMPLE).
+    """
 
     empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="carta")
     categoria = models.ForeignKey(CategoriaCarta, on_delete=models.PROTECT, related_name="items")
@@ -270,6 +315,12 @@ class ItemCarta(models.Model):
     precio = models.DecimalField("Precio de carta (con impuestos)", max_digits=12, decimal_places=2)
     tarifa_inc = models.DecimalField("Impoconsumo (%)", max_digits=5, decimal_places=2, default=Decimal("8"))
     tarifa_iva = models.DecimalField("IVA (%)", max_digits=5, decimal_places=2, default=0)
+    impuesto_mesa = models.CharField("Impuesto en mesa y barra", max_length=3, choices=Impuesto.choices,
+                                     default=Impuesto.SEGUN_TARIFA)
+    impuesto_llevar = models.CharField("Impuesto para llevar", max_length=3, choices=Impuesto.choices,
+                                       default=Impuesto.SEGUN_TARIFA)
+    impuesto_domicilio = models.CharField("Impuesto a domicilio", max_length=3, choices=Impuesto.choices,
+                                          default=Impuesto.SEGUN_TARIFA)
     favorito = models.BooleanField(default=False)
     activo = models.BooleanField(default=True)
     history = HistoricalRecords()
@@ -282,11 +333,54 @@ class ItemCarta(models.Model):
     def __str__(self):
         return f"{self.nombre} ${self.precio:,.0f}"
 
+    def precio_en(self, punto, canal):
+        """Precio de la lista que el punto de venta usa en ese canal; si no hay, el de la carta."""
+        lista_id = {"LLE": punto.lista_llevar_id, "DOM": punto.lista_domicilio_id}.get(canal, punto.lista_mesa_id)
+        if lista_id:
+            p = PrecioLista.objects.filter(lista_id=lista_id, lista__activa=True, item=self).values_list("precio", flat=True).first()
+            if p is not None:
+                return p
+        return self.precio
+
     def clean(self):
         if bool(self.receta_id) == bool(self.producto_id):
             raise ValidationError("Cada ítem de la carta es un plato (receta) o un producto de reventa.")
-        if self.tarifa_inc and self.tarifa_iva:
-            raise ValidationError("Un ítem lleva impoconsumo o IVA, no ambos.")
+        usa = {self.impuesto_mesa, self.impuesto_llevar, self.impuesto_domicilio}
+        if Impuesto.SEGUN_TARIFA in usa and self.tarifa_inc and self.tarifa_iva:
+            raise ValidationError("Con impoconsumo e IVA a la vez, indique en cada canal cuál se cobra.")
+        if Impuesto.INC in usa and not self.tarifa_inc:
+            raise ValidationError({"tarifa_inc": "Algún canal lleva impoconsumo: indique la tarifa (ej. 8)."})
+        if Impuesto.IVA in usa and not self.tarifa_iva:
+            raise ValidationError({"tarifa_iva": "Algún canal lleva IVA: indique la tarifa (ej. 19 o 5)."})
+
+    def impuesto(self, canal):
+        """(tarifa de impoconsumo, tarifa de IVA) que se cobran en el canal de la venta."""
+        regla = {"LLE": self.impuesto_llevar, "DOM": self.impuesto_domicilio}.get(canal, self.impuesto_mesa)
+        if regla == Impuesto.SEGUN_TARIFA:
+            regla = Impuesto.IVA if self.tarifa_iva else Impuesto.INC
+        if regla == Impuesto.INC:
+            return self.tarifa_inc, Decimal("0")
+        if regla == Impuesto.IVA:
+            return Decimal("0"), self.tarifa_iva
+        return Decimal("0"), Decimal("0")
+
+
+class PrecioLista(models.Model):
+    lista = models.ForeignKey(ListaPrecios, on_delete=models.CASCADE, related_name="precios")
+    item = models.ForeignKey(ItemCarta, on_delete=models.CASCADE, related_name="precios_lista")
+    precio = models.DecimalField("Precio (con impuestos)", max_digits=12, decimal_places=2)
+    history = HistoricalRecords()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["lista", "item"], name="precio_lista_unico")]
+        verbose_name = "precio de lista"
+        verbose_name_plural = "precios de lista"
+
+    def clean(self):
+        if self.lista_id and self.item_id and self.lista.empresa_id != self.item.empresa_id:
+            raise ValidationError("La lista y el ítem deben ser de la misma empresa.")
+        if self.precio is not None and self.precio < 0:
+            raise ValidationError({"precio": "El precio no puede ser negativo."})
 
 
 # ====================================================================== selecciones

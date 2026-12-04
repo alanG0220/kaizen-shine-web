@@ -8,7 +8,7 @@ from django.test import TestCase
 
 from config import pruebas as P
 from inventario.models import ProductoEmpresa, ProductoMaestro, Receta
-from pos.models import CategoriaCarta, ItemCarta
+from pos.models import CategoriaCarta, ItemCarta, Venta
 
 
 def excel(filas, encabezado=("Categoría", "Nombre", "Precio", "Código", "Impoconsumo %", "IVA %", "Tipo")):
@@ -83,6 +83,29 @@ class CargaCartaTest(TestCase):
                         ("Tinto ficticio Malbec", "Tinto ficticio Malbec (para llevar)"))
         self.assertEqual((mesa.producto_id, llevar.precio), (llevar.producto_id, Decimal("90000")))
         self.assertEqual(ItemCarta.objects.get(empresa=self.e, nombre="Cerveza (para llevar)").producto, self.cerveza)
+
+    def test_impuesto_por_canal_y_listas_de_precios(self):
+        enc = ("Categoría", "Nombre", "Precio", "Código", "Impoconsumo %", "IVA %", "Tipo", "Vincular con",
+               "Impuesto mesa", "Impuesto para llevar", "Impuesto domicilio", "Precio para llevar", "Precio domicilio")
+        r = self.c.post("/api/pos/config/carta/importar/", {"archivo": excel([
+            ("Vinos", "Tinto ficticio", 108000, "", 8, 19, "producto", "", "Impoconsumo", "IVA", "IVA", 119000, None),
+            ("Tienda", "Cerveza tienda", 6000, "CV01", None, None, "producto", "", "Ninguno", "Ninguno", "Ninguno", 5500, 7000),
+            ("Tienda", "Malo", 1000, "", None, None, "producto", "", "Gratis", "", "", None, None),
+        ], enc)}, format="multipart").data
+        self.assertIn("no reconocido", " ".join(r["errores"]))
+        r = self.c.post("/api/pos/config/carta/importar/", {"archivo": excel([
+            ("Vinos", "Tinto ficticio", 108000, "", 8, 19, "producto", "", "Impoconsumo", "IVA", "IVA", 119000, None),
+            ("Tienda", "Cerveza tienda", 6000, "CV01", None, None, "producto", "", "Ninguno", "Ninguno", "Ninguno", 5500, 7000),
+        ], enc)}, format="multipart").data
+        self.assertEqual((r["errores"], r["listas"]), ([], ["Para llevar", "Domicilio"]))
+        vino = ItemCarta.objects.get(empresa=self.e, nombre="Tinto ficticio")
+        self.assertEqual((vino.tarifa_inc, vino.tarifa_iva, vino.impuesto_mesa, vino.impuesto_llevar), (8, 19, "INC", "IVA"))
+        self.assertEqual(vino.precios_lista.get().precio, Decimal("119000"))
+        cerveza = ItemCarta.objects.get(empresa=self.e, nombre="Cerveza tienda")
+        self.assertEqual((cerveza.tarifa_inc, cerveza.impuesto(Venta.Canal.MESA)), (0, (0, 0)))
+        self.assertEqual(sorted(p.precio for p in cerveza.precios_lista.all()), [Decimal("5500"), Decimal("7000")])
+        opciones = self.c.get("/api/pos/config/catalogos/").data
+        self.assertEqual({o["nombre"] for o in opciones["listas"]}, {"Para llevar", "Domicilio"})
 
     def test_error_no_guarda_nada(self):
         r = self.c.post("/api/pos/config/carta/importar/", {"archivo": excel([("A", "Bueno", 1000), ("A", "Malo", "gratis")])},

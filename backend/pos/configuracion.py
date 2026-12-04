@@ -21,15 +21,16 @@ from facturacion_electronica.models import ConfiguracionEmisor, ResolucionNumera
 from inventario.models import ProductoEmpresa, Receta, UnidadMedida
 
 from .models import (
-    CategoriaCarta, Domicilio, GrupoSeleccion, Impresora, IntegracionDomicilios, ItemCarta, Mesa, Modo,
-    OpcionSeleccion, Plataforma, PuntoVenta, RutaImpresion, SeleccionItem, Zona,
+    CategoriaCarta, Domicilio, GrupoSeleccion, Impresora, Impuesto, IntegracionDomicilios, ItemCarta, ListaPrecios, Mesa,
+    Modo,
+    OpcionSeleccion, Plataforma, PrecioLista, PuntoVenta, RutaImpresion, SeleccionItem, Zona,
 )
 
 # Cómo llega cada modelo a su empresa (para filtrar y para validar referencias)
 EMPRESA_DE = {
     PuntoVenta: "empresa", Zona: "punto_venta__empresa", Mesa: "punto_venta__empresa",
     Impresora: "punto_venta__empresa", RutaImpresion: "punto_venta__empresa", CategoriaCarta: "empresa",
-    ItemCarta: "empresa", GrupoSeleccion: "empresa", OpcionSeleccion: "grupo__empresa", SeleccionItem: "item__empresa",
+    ItemCarta: "empresa", ListaPrecios: "empresa", PrecioLista: "lista__empresa", GrupoSeleccion: "empresa", OpcionSeleccion: "grupo__empresa", SeleccionItem: "item__empresa",
     ResolucionNumeracion: "emisor__empresa", IntegracionDomicilios: "punto_venta__empresa",
     CuentaPUC: "empresa", Sede: "empresa", Bodega: "sede__empresa", TipoComprobante: "empresa",
     FormaPago: "empresa", ProductoEmpresa: "empresa", Receta: "empresa",
@@ -40,15 +41,18 @@ RECURSOS = {
         "nombre", "sede", "bodega", "facturacion", "resolucion", "tipo_comprobante", "maneja_inventario",
         "es_restaurante", "propina_sugerida", "cuenta_propinas", "recargo_domicilio_modo", "recargo_domicilio",
         "domicilio_por_defecto", "cuenta_recargo_domicilio", "cuenta_domicilio_propio", "cuenta_ingresos",
-        "cuenta_inventario", "cuenta_costo", "hora_apertura", "hora_cierre", "activo"]),
+        "cuenta_inventario", "cuenta_costo", "lista_mesa", "lista_llevar", "lista_domicilio", "hora_apertura",
+        "hora_cierre", "activo"]),
     "resoluciones": (ResolucionNumeracion, [
         "tipo_documento", "numero_resolucion", "fecha_resolucion", "prefijo", "desde", "hasta", "vigencia_desde",
         "vigencia_hasta", "activa"]),
     "zonas": (Zona, ["punto_venta", "nombre", "orden", "activa"]),
     "mesas": (Mesa, ["punto_venta", "zona", "nombre", "capacidad", "orden", "activa"]),
     "categorias": (CategoriaCarta, ["nombre", "orden"]),
-    "carta": (ItemCarta, ["categoria", "nombre", "codigo", "precio", "tarifa_inc", "tarifa_iva", "receta", "producto",
-                          "favorito", "activo"]),
+    "carta": (ItemCarta, ["categoria", "nombre", "codigo", "precio", "tarifa_inc", "tarifa_iva", "impuesto_mesa",
+                          "impuesto_llevar", "impuesto_domicilio", "receta", "producto", "favorito", "activo"]),
+    "listas": (ListaPrecios, ["nombre", "activa"]),
+    "precios-lista": (PrecioLista, ["lista", "item", "precio"]),
     "grupos": (GrupoSeleccion, ["nombre", "obligatorio", "minimo", "maximo"]),
     "opciones": (OpcionSeleccion, ["grupo", "nombre", "ajuste_precio", "producto", "receta", "cantidad", "unidad",
                                    "por_defecto", "orden"]),
@@ -108,7 +112,7 @@ def recurso(request, nombre):
     S = _serializador(modelo, campos, SOLO_LECTURA.get(nombre, []))
     if request.method == "GET":
         qs = _qs(modelo, e)
-        for filtro in ("punto_venta", "grupo", "item"):
+        for filtro in ("punto_venta", "grupo", "item", "lista"):
             if request.query_params.get(filtro) and filtro in campos:
                 qs = qs.filter(**{f"{filtro}_id": request.query_params[filtro]})
         return Response(S(qs.order_by("pk"), many=True).data)
@@ -182,7 +186,8 @@ def catalogos(request):
         "unidades": nombre(UnidadMedida.objects.all(), lambda u: u.nombre),
         "facturacion": _choices(PuntoVenta.Facturacion), "modo": _choices(Modo), "domicilio": _choices(Domicilio),
         "uso_impresora": _choices(Impresora.Uso), "conexion_impresora": _choices(Impresora.Conexion),
-        "plataforma": _choices(Plataforma),
+        "plataforma": _choices(Plataforma), "impuesto": _choices(Impuesto),
+        "listas": nombre(ListaPrecios.objects.filter(empresa=e)),
         "tipo_documento": [x for x in _choices(TipoDocumentoElectronico) if x["id"] in ("20", "01")],
     })
 
