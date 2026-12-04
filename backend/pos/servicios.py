@@ -509,6 +509,9 @@ def cerrar(venta: Venta, pagos, usuario):
     if aviso_rango:
         avisos.insert(0, aviso_rango)
     MovimientoVenta.objects.bulk_create(movs)
+    from contabilidad.origenes import publicar  # si la empresa lleva la contabilidad en Kaizen
+
+    publicar(f"pos.venta:{venta.pk}", usuario)
 
     respuesta = _enviador().enviar(venta, t)
     venta.estado = Venta.Estado.ENVIADA if respuesta.aceptado else (

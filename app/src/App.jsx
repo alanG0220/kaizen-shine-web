@@ -9,6 +9,7 @@ import SincronizarDIAN from "./SincronizarDIAN";
 import Productividad from "./Productividad";
 import Caja from "./Caja";
 import FacturacionElectronica from "./FacturacionElectronica";
+import Contabilidad from "./Contabilidad";
 import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Seguridad";
 import Produccion from "./Produccion";
 import AuditoriaCaja from "./InformeCaja";
@@ -181,6 +182,7 @@ export default function App() {
   const pestanas = [
     ...(!yo.cliente ? [{ id: "tareas", nombre: "Tareas" }] : []),
     { id: "documentos", nombre: "Causación", modulo: "CONT" },
+    ...(!yo.cliente ? [{ id: "contabilidad", nombre: "Contabilidad", modulo: "CONT" }] : []),
     { id: "productos", nombre: "Productos", modulo: "COST" },
     { id: "produccion", nombre: "Producción", modulo: "COST" },
     { id: "caja", nombre: "Caja", modulo: "POS" },
@@ -204,7 +206,7 @@ export default function App() {
         {yo.selector ? (yo.empresas.length > 0 &&
           <select value={empresaId} onChange={(e) => setEmpresaId(e.target.value)}>
             {yo.empresas.map((e) => (
-              <option key={e.id} value={e.id}>{e.es_plantilla ? "📋 Plantilla: " : ""}{e.razon_social} · {e.programa_contable === "WO" ? "World Office" : "SIIGO"}</option>
+              <option key={e.id} value={e.id}>{e.es_plantilla ? "📋 Plantilla: " : ""}{e.razon_social} · {{ WO: "World Office", KAI: "Kaizen" }[e.programa_contable] || "SIIGO"}</option>
             ))}
           </select>
         ) : (
@@ -241,6 +243,8 @@ export default function App() {
           <Nomina key={empresa.id} empresa={empresa} />
         ) : vistaActual === "fe" ? (
           <FacturacionElectronica key={empresa.id} empresa={empresa} />
+        ) : vistaActual === "contabilidad" ? (
+          <Contabilidad key={empresa.id} empresa={empresa} />
         ) : vistaActual === "productos" ? (
           <Productos key={empresa.id} empresa={empresa} />
         ) : (
