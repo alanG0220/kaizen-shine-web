@@ -74,7 +74,13 @@ export default function Plataforma({ alCambiar }) {
                   {org.empresas.map((e) => (
                     <tr key={e.id} className={e.activa ? "" : "inactiva"}>
                       <td><b>{e.razon_social}</b><br /><small className="sub">NIT {e.nit}-{e.dv}</small></td>
-                      <td>{e.programa_contable === "WO" ? "World Office" : "SIIGO Nube"}</td>
+                      <td>
+                        <select value={e.programa_contable} title="Dónde lleva la contabilidad"
+                          onChange={(x) => enviar(`/api/plataforma/empresas/${e.id}/`, "PATCH", { programa_contable: x.target.value })
+                            .then(() => listo(`${e.razon_social}: programa contable actualizado.`)).catch((y) => setMensaje({ error: y.message }))}>
+                          {datos.programas.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                        </select>
+                      </td>
                       <td>{e.modulos.map((m) => datos.catalogo_modulos.find((c) => c.codigo === m)?.nombre || m).join(", ") || <span className="sub">Ninguno</span>}</td>
                       <td>
                         <button className="enlace" onClick={() => enviar(`/api/plataforma/empresas/${e.id}/`, "PATCH", { activa: !e.activa })

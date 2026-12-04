@@ -247,6 +247,9 @@ def aprobar(documento: Documento, usuario, cambios=None, revisar_solo=False, reg
              concepto_retencion=c.concepto_retencion)
     documento.estado = Documento.Estado.APROBADO
     documento.save(update_fields=["estado"])
+    from contabilidad.origenes import publicar
+
+    publicar(f"documentos.causacion:{c.pk}", usuario)
     if registrar_evento:
         registrar(usuario, Evento.Accion.APROBAR, empresa, documento, detalle="con corrección" if corregida else "")
     return c
