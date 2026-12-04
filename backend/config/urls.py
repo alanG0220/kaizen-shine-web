@@ -118,3 +118,8 @@ urlpatterns = [
 from nomina.urls import urlpatterns as rutas_nomina  # noqa: E402
 
 urlpatterns += rutas_nomina
+
+# Facturación electrónica propia (en su propio archivo de rutas)
+from facturacion_electronica.urls_fe import urlpatterns as rutas_fe  # noqa: E402
+
+urlpatterns += rutas_fe

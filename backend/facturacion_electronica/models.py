@@ -60,6 +60,14 @@ class ConfiguracionEmisor(models.Model):
     correo_envio = models.EmailField("Correo remitente de facturas", blank=True)
     # Eventos RADIAN (acuse, recibo de bien/servicio, aceptación, reclamo)
     eventos_radian = models.BooleanField("Gestiona eventos RADIAN", default=False)
+    # Modo «Software propio / desarrollo adquirido»: cada empresa registra el software Kaizen en su portal DIAN.
+    # Lo secreto se guarda cifrado y nunca se devuelve por la API.
+    software_id = models.CharField("ID del software (portal DIAN de la empresa)", max_length=60, blank=True)
+    pin_cifrado = models.TextField(blank=True)
+    certificado_cifrado = models.TextField(blank=True, help_text="Archivo .p12 de firma digital, cifrado.")
+    clave_certificado_cifrada = models.TextField(blank=True)
+    certificado_titular = models.CharField(max_length=300, blank=True)
+    certificado_vence = models.DateField(null=True, blank=True)
     history = HistoricalRecords()
 
     class Meta:
@@ -96,6 +104,7 @@ class ResolucionNumeracion(models.Model):
     vigencia_desde = models.DateField()
     vigencia_hasta = models.DateField()
     secreto_clave_tecnica = models.CharField("Nombre del secreto con la clave técnica", max_length=80, blank=True)
+    clave_tecnica_cifrada = models.TextField(blank=True, help_text="Clave técnica del rango (portal DIAN), cifrada.")
     consecutivo_actual = models.PositiveBigIntegerField(default=0)
     sede = models.ForeignKey("empresas.Sede", on_delete=models.PROTECT, null=True, blank=True)
     activa = models.BooleanField(default=True)
@@ -194,3 +203,47 @@ class EventoRADIAN(models.Model):
 
     def __str__(self):
         return f"{self.get_tipo_display()} · {self.documento}"
+
+
+class DocumentoElectronico(models.Model):
+    """Cada documento emitido a la DIAN: XML firmado, CUFE/CUDE y respuesta. No se borra."""
+
+    class Estado(models.TextChoices):
+        GENERADO = "GEN", "Generado"
+        ENVIADO = "ENV", "Enviado, en validación"
+        ACEPTADO = "ACE", "Aceptado por la DIAN"
+        RECHAZADO = "REC", "Rechazado por la DIAN"
+        ERROR = "ERR", "No se pudo enviar"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.PROTECT, related_name="documentos_electronicos")
+    tipo = models.CharField(max_length=3, choices=TipoDocumentoElectronico.choices)
+    ambiente = models.CharField(max_length=1, choices=Ambiente.choices)
+    resolucion = models.ForeignKey(ResolucionNumeracion, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    prefijo = models.CharField(max_length=4, blank=True)
+    numero = models.PositiveBigIntegerField()
+    fecha = models.DateTimeField()
+    adquirente_documento = models.CharField(max_length=20)
+    adquirente_nombre = models.CharField(max_length=250)
+    total = models.DecimalField(max_digits=18, decimal_places=2)
+    cufe = models.CharField("CUFE/CUDE", max_length=96, db_index=True)
+    nombre_archivo = models.CharField(max_length=60)
+    xml_firmado = models.TextField()
+    estado = models.CharField(max_length=3, choices=Estado.choices, default=Estado.GENERADO)
+    set_pruebas = models.BooleanField(default=False)
+    track_id = models.CharField(max_length=100, blank=True)
+    respuesta = models.TextField(blank=True)
+    errores = models.TextField(blank=True)
+    application_response = models.TextField(blank=True)
+    origen = models.CharField(max_length=60, blank=True, help_text="pos.venta:15, ventas.factura:3…")
+    creado = models.DateTimeField(auto_now_add=True)
+    actualizado = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-creado"]
+        constraints = [models.UniqueConstraint(fields=["empresa", "tipo", "ambiente", "prefijo", "numero"],
+                                               name="documento_electronico_unico")]
+        verbose_name = "documento electrónico"
+        verbose_name_plural = "documentos electrónicos"
+
+    def __str__(self):
+        return f"{self.get_tipo_display()} {self.prefijo}{self.numero} — {self.get_estado_display()}"

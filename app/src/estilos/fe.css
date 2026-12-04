@@ -1,0 +1,31 @@
+/* ======================================================= Facturación electrónica */
+.fe { display: grid; gap: 14px; }
+.fe h3, .fe h4 { margin: 0 0 6px; }
+.fe .barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.estado-fe { display: flex; justify-content: space-between; align-items: center; }
+.estado-pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; color: #fff; background: #9699a6; white-space: nowrap; }
+.estado-pill.e-SET, .estado-pill.e-ENV { background: #fdab3d; }
+.estado-pill.e-HAB, .estado-pill.e-PRO, .estado-pill.e-ACE { background: #00c875; }
+.estado-pill.e-REC, .estado-pill.e-ERR { background: #e2445c; }
+.fe-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; align-items: start; }
+.pasos { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; font-size: 14px; }
+.pasos li { display: flex; gap: 10px; align-items: center; }
+.pasos li span { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #e6e9ef; font-size: 12px; font-weight: 600; flex: none; }
+.pasos li.hecho span { background: #00c875; color: #fff; }
+.pasos li.hecho { color: var(--suave); }
+.form-fe, .form-resolucion { display: grid; gap: 10px; }
+.form-resolucion { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin: 10px 0; }
+.form-fe label, .form-resolucion label { display: grid; gap: 4px; font-size: 12px; color: var(--suave); min-width: 0; }
+.form-fe input, .form-resolucion input, .form-resolucion select { width: 100%; min-width: 0; font-size: 14px; }
+.form-resolucion .acciones { display: flex; gap: 8px; align-items: end; }
+.set-pruebas { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.set-pruebas .ayuda { flex-basis: 100%; }
+.set-pruebas input { width: 70px; }
+.tabla-fe { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.tabla-fe th { text-align: left; font-size: 12px; color: var(--suave); padding: 7px 8px; border-bottom: 1px solid var(--borde); }
+.tabla-fe td { padding: 7px 8px; border-bottom: 1px solid var(--borde); vertical-align: top; }
+.tabla-fe tr.inactiva td { color: var(--suave); }
+.tabla-fe details { font-size: 12px; margin-top: 4px; }
+.acciones-doc { display: flex; gap: 10px; white-space: nowrap; }
+.fe .ayuda { font-size: 12.5px; color: var(--suave); margin: 0; }
+.fe button.enlace, .fe a.enlace { background: none; border: 0; color: #246cb4; padding: 0; font-size: 13px; }
