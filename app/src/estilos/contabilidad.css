@@ -53,3 +53,10 @@ button.peligro { background: #e2445c; }
   .detalle-comprobante .acciones, .detalle-comprobante .anular { display: none; }
 }
 .contabilidad .sello { display: inline-block; text-decoration: none; }
+
+/* Migración desde World Office */
+.migrar-wo .campos-wo { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 16px; margin: 10px 0; }
+.migrar-wo .campos-wo label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.migrar-wo .campos-wo label.campo-si { flex-direction: row; align-items: center; grid-column: 1 / -1; }
+.migrar-wo .vista-wo { margin-top: 12px; border-top: 1px solid var(--borde, #e5e7eb); padding-top: 10px; font-size: 13px; }
+.migrar-wo .vista-wo ul { margin: 6px 0 10px 18px; }

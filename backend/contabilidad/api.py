@@ -275,3 +275,30 @@ def importar_saldos(request):
         return _error(err)
     return Response(_detalle(c), status=201)
 
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def migrar_wo(request):
+    """Migración desde World Office: terceros (Excel), balance de prueba por tercero (PDF) y fecha de corte.
+    Sin «registrar» devuelve la vista previa; con «registrar=1» crea terceros, plan de cuentas y saldos iniciales."""
+    from .migracion_wo import migrar
+
+    e = _empresa(request, APRUEBA)
+    fecha = _fecha(request.data.get("fecha"), None)
+    balance = request.FILES.get("balance")
+    terceros = request.FILES.get("terceros")
+    if fecha is None:
+        return _error("Indique la fecha de corte (la del balance de World Office).")
+    if balance is None or not balance.name.lower().endswith(".pdf"):
+        return _error("Adjunte el balance de prueba por tercero de World Office en PDF.")
+    if terceros is not None and not terceros.name.lower().endswith((".xlsx", ".xlsm")):
+        return _error("El listado de terceros debe ser el Excel que exporta World Office (.xlsx).")
+    if balance.size > 20 * 1024 * 1024:
+        return _error("El PDF supera 20 MB.")
+    try:
+        r = migrar(e, terceros, balance.read(), fecha, registrar=str(request.data.get("registrar", "")) in ("1", "true", "si"),
+                   incluir_resultados=str(request.data.get("incluir_resultados", "1")) in ("1", "true", "si"), usuario=request.user)
+    except S.ErrorContable as err:
+        return _error(err)
+    return Response(r, status=201 if r["registrado"] else 200)
