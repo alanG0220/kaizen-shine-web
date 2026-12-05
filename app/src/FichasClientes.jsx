@@ -85,6 +85,7 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
   const [f, setF] = useState(null);
   const [form, setForm] = useState(null);
   const [reasignar, setReasignar] = useState(true);
+  const [cerrarQuitadas, setCerrarQuitadas] = useState(true);
   const [errores, setErrores] = useState({});
   const [guardando, setGuardando] = useState(false);
   const administra = datos.administra;
@@ -108,6 +109,7 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
     s.has(o) ? s.delete(o) : s.add(o);
     setForm({ ...form, obligaciones: s });
   };
+  const quitadas = f.obligaciones.filter((o) => !form.obligaciones.has(o)).length;
   const cambioDePersona = administra && (String(form.analista) !== String(f.analista?.id ?? "") || String(form.revisor) !== String(f.revisor?.id ?? ""));
 
   async function guardar(e) {
@@ -119,14 +121,17 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
         analista: form.analista === "" ? null : Number(form.analista), revisor: form.revisor === "" ? null : Number(form.revisor),
         obligaciones: [...form.obligaciones], cobro: form.cobro, factura: form.factura,
         honorario_mensual: form.honorario_mensual === "" ? null : form.honorario_mensual,
-        reasignar_abiertas: cambioDePersona && reasignar,
+        reasignar_abiertas: cambioDePersona && reasignar, cerrar_quitadas: cerrarQuitadas,
       });
     }
     setGuardando(true);
     setErrores({});
     try {
-      llenar(await api(`/api/tareas/clientes/${id}/`, { method: "PATCH", body: JSON.stringify(cuerpo) }));
-      setMensaje({ ok: `Ficha de ${f.cliente} guardada.` });
+      const r = await api(`/api/tareas/clientes/${id}/`, { method: "PATCH", body: JSON.stringify(cuerpo) });
+      llenar(r);
+      const extra = [r.tareas_creadas ? `${r.tareas_creadas} tareas nuevas de los periodos vigentes` : "",
+        r.tareas_no_aplica ? `${r.tareas_no_aplica} tareas abiertas pasaron a «No aplica»` : ""].filter(Boolean).join("; ");
+      setMensaje({ ok: `Ficha de ${f.cliente} guardada.${extra ? ` ${extra}.` : ""}` });
       alGuardar();
     } catch (err) {
       setErrores(err.campos || {});
@@ -175,20 +180,27 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
         <label>Observaciones<textarea rows={3} value={form.observaciones} onChange={cambia("observaciones")} /></label>
 
         <h4>Obligaciones</h4>
-        <p className="ayuda">Con estas se generan las tareas de cada periodo.</p>
+        <p className="ayuda">Con estas se generan las tareas de cada periodo. Al marcar una, se crean ya las tareas de los periodos que siguen vigentes.</p>
         {error("obligaciones")}
         <div className="obligaciones-ficha">
           {resumen.tableros.filter((b) => b.obligaciones.length).map((b) => (
             <fieldset key={b.id} disabled={!administra}>
               <legend><i className="punto" style={{ background: b.color }} />{b.nombre}</legend>
-              {b.obligaciones.map((o) => (
-                <label key={o.id} className="campo-bool">
+              {b.obligaciones.filter((o) => o.activa !== false || form.obligaciones.has(o.id)).map((o) => (
+                <label key={o.id} className="campo-bool" title={o.activa === false ? "Obligación desactivada" : ""}>
                   <input type="checkbox" checked={form.obligaciones.has(o.id)} onChange={() => alternar(o.id)} />{o.nombre}
                 </label>
               ))}
             </fieldset>
           ))}
         </div>
+
+        {administra && quitadas > 0 && (
+          <label className="campo-bool">
+            <input type="checkbox" checked={cerrarQuitadas} onChange={(e) => setCerrarQuitadas(e.target.checked)} />
+            Pasar a «No aplica» las tareas abiertas de las {quitadas} obligaciones que quita (no proceden según el contrato)
+          </label>
+        )}
 
         {administra && (
           <>
