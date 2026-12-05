@@ -6,3 +6,9 @@
 .segundo-factor code, .seguridad code { font-size: 15px; background: #f2f4f7; padding: 2px 8px; border-radius: 4px; }
 .seguridad { display: grid; gap: 14px; }
 .seguridad .fila { display: flex; gap: 8px; }
+
+.nocturnos { margin-top: 18px; border-top: 1px solid var(--borde); padding-top: 12px; }
+.nocturnos h4 { margin: 0 0 4px; }
+.lista-respaldos { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; max-height: 260px; overflow: auto; }
+.lista-respaldos li { display: flex; justify-content: space-between; max-width: 320px; }
+.lista-respaldos button.enlace { background: none; border: 0; color: #2c6e91; padding: 0; cursor: pointer; }
