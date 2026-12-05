@@ -101,11 +101,13 @@ export default function Bandeja({ empresa, version }) {
         </div>
       </div>
       {mensaje && <p className={mensaje.ok ? "aviso-ok" : "error"}>{mensaje.texto}</p>}
+      {puedeAprobar && <EventosRadian docs={docs.filter((d) => seleccion.has(d.id) && d.forma_pago === "2")}
+        alTerminar={(texto, ok) => (setMensaje({ ok, texto }), setRecarga((n) => n + 1))} />}
       <table>
         <thead>
           <tr>
             {puedeAprobar && <th />}
-            <th>Fecha</th><th>Documento</th><th>Proveedor</th><th className="num">IVA</th><th className="num">Total</th><th>Estado</th>
+            <th>Fecha</th><th>Documento</th><th>Proveedor</th><th className="num">IVA</th><th className="num">Total</th><th>Estado</th><th title="Eventos RADIAN de las facturas a crédito">RADIAN</th>
           </tr>
         </thead>
         <tbody>
@@ -114,7 +116,7 @@ export default function Bandeja({ empresa, version }) {
               <tr className="clic" onClick={() => alternar(d.id)}>
                 {puedeAprobar && (
                   <td onClick={(e) => e.stopPropagation()}>
-                    {!BLOQUEADOS.includes(d.estado) && d.estado !== "IMP" && (
+                    {((!BLOQUEADOS.includes(d.estado) && d.estado !== "IMP") || d.forma_pago === "2") && (
                       <input type="checkbox" aria-label={`Seleccionar ${d.prefijo}${d.numero}`}
                         checked={seleccion.has(d.id)} onChange={() => marcar(d.id)} />
                     )}
@@ -126,10 +128,11 @@ export default function Bandeja({ empresa, version }) {
                 <td className="num">{pesos(d.iva)}</td>
                 <td className="num">{pesos(d.total)}</td>
                 <td><span className={`estado e-${d.estado}`}>{d.estado_nombre}</span>{d.motivo_pendiente && <small> · {d.motivo_pendiente}</small>}</td>
+                <td>{d.forma_pago === "2" ? (d.radian?.length ? d.radian.map((t) => <small key={t} className="chip" title={EVENTOS[t]}>{t}</small>) : <small>sin eventos</small>) : ""}</td>
               </tr>
               {abierto === d.id && (
                 <tr className="detalle">
-                  <td colSpan={puedeAprobar ? 7 : 6}>
+                  <td colSpan={puedeAprobar ? 8 : 7}>
                     <Asiento id={d.id} cuentas={cuentas} puedeCausar={puedeCausar} puedeAprobar={puedeAprobar}
                       alCambiar={() => setRecarga((n) => n + 1)} />
                   </td>
@@ -138,7 +141,7 @@ export default function Bandeja({ empresa, version }) {
             </Fragment>
           ))}
           {docs.length === 0 && (
-            <tr><td colSpan={7} className="vacio">No hay documentos con este filtro.</td></tr>
+            <tr><td colSpan={8} className="vacio">No hay documentos con este filtro.</td></tr>
           )}
         </tbody>
       </table>
@@ -243,6 +246,47 @@ function Asiento({ id, cuentas, puedeCausar, puedeAprobar, alCambiar }) {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+const EVENTOS = { "030": "Acuse de recibo", "032": "Recibo del bien o servicio", "033": "Aceptación expresa", "031": "Reclamo" };
+const MOTIVOS = { "01": "Documento con inconsistencias", "02": "Mercancía no entregada totalmente", "03": "Mercancía no entregada parcialmente", "04": "Servicio no prestado" };
+
+/** Eventos RADIAN para las facturas de proveedores a crédito seleccionadas: se firman y envían a la DIAN. */
+function EventosRadian({ docs, alTerminar }) {
+  const [modo, setModo] = useState("ciclo");
+  const [recibe, setRecibe] = useState("");
+  const [motivo, setMotivo] = useState("01");
+  const [enviando, setEnviando] = useState(false);
+  if (docs.length === 0) return null;
+  const necesitaRecibe = modo === "ciclo" || modo === "reclamo";
+  async function enviar() {
+    setEnviando(true);
+    const cuerpo = { documentos: docs.map((d) => d.id), recibido_por: recibe,
+      ...(modo === "ciclo" ? { ciclo_completo: true } : modo === "reclamo" ? { tipos: ["030", "032", "031"], motivo_reclamo: motivo } : { tipos: ["030"] }) };
+    try {
+      const r = await api("/api/radian/lote/", { method: "POST", body: JSON.stringify(cuerpo) });
+      alTerminar(`RADIAN: ${r.enviados} eventos aceptados por la DIAN${r.rechazados ? `, ${r.rechazados} rechazados` : ""}.${r.omitidos.length ? " " + r.omitidos.slice(0, 5).join(" · ") : ""}`, r.rechazados === 0);
+    } catch (e) {
+      alTerminar(e.message, false);
+    } finally {
+      setEnviando(false);
+    }
+  }
+  return (
+    <div className="panel-radian">
+      <b>Eventos RADIAN · {docs.length} facturas a crédito seleccionadas</b>
+      <select value={modo} onChange={(e) => setModo(e.target.value)}>
+        <option value="ciclo">Aceptar: acuse + recibo del bien + aceptación expresa</option>
+        <option value="acuse">Solo acuse de recibo</option>
+        <option value="reclamo">Reclamar la factura</option>
+      </select>
+      {modo === "reclamo" && <select value={motivo} onChange={(e) => setMotivo(e.target.value)}>
+        {Object.entries(MOTIVOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
+      {necesitaRecibe && <input placeholder="Quién recibió: nombre y cédula" value={recibe} onChange={(e) => setRecibe(e.target.value)} />}
+      <button disabled={enviando || (necesitaRecibe && !/\d{3,}/.test(recibe))} onClick={enviar}>Enviar a la DIAN</button>
+      <small>Se firman con el certificado de la empresa. Sin aceptación, el proveedor no puede negociar la factura (factoring).</small>
     </div>
   );
 }

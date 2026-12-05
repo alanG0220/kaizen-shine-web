@@ -184,3 +184,6 @@ button.cuenta b { grid-column: 1 / -1; }
 .alarmas-trib button.enlace { background: none; border: 0; padding: 0; color: #1b4965; font-weight: 600; cursor: pointer; }
 .alarmas-trib ul { margin: 8px 0 0; padding-left: 0; list-style: none; display: grid; gap: 8px; }
 .alarmas-trib li p { margin: 2px 0 0; font-size: 13px; }
+.panel-radian { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; margin: 8px 0; border: 1px solid var(--borde); border-radius: 8px; background: #f7fbff; }
+.panel-radian small { flex-basis: 100%; color: var(--suave); }
+.chip { display: inline-block; padding: 1px 6px; margin-right: 3px; border-radius: 8px; background: #e7f1fb; color: var(--primario); }

@@ -31,13 +31,18 @@ class DocumentoSerializer(serializers.ModelSerializer):
     tercero_nombre = serializers.CharField(source="tercero.nombre", default="")
     estado_nombre = serializers.CharField(source="get_estado_display")
     lineas = LineaSerializer(many=True, read_only=True)
+    radian = serializers.SerializerMethodField()
+
+    def get_radian(self, d):
+        """Eventos RADIAN vigentes (enviados o en cola) de la factura, para mostrarlos en la bandeja."""
+        return sorted({e.tipo for e in d.eventos_radian.all() if e.estado not in ("REC", "ERR")})
 
     class Meta:
         model = Documento
         fields = [
             "id", "cufe", "tipo", "prefijo", "numero", "fecha", "tercero_nit", "tercero_nombre",
             "subtotal", "iva", "inc", "retenciones_informadas", "total", "tiene_xml",
-            "en_listado_dian", "estado", "estado_nombre", "motivo_pendiente", "lineas",
+            "en_listado_dian", "estado", "estado_nombre", "motivo_pendiente", "lineas", "forma_pago", "radian",
         ]
 
 
@@ -77,7 +82,7 @@ def yo(request):
 class DocumentoViewSet(PorEmpresaMixin, viewsets.ReadOnlyModelViewSet):
     permission_classes = [ConEmpresaActiva, ConModulo(CONTABILIDAD)]
     serializer_class = DocumentoSerializer
-    queryset = Documento.objects.select_related("tercero").prefetch_related("lineas")
+    queryset = Documento.objects.select_related("tercero").prefetch_related("lineas", "eventos_radian")
 
     def get_queryset(self):
         qs = super().get_queryset()

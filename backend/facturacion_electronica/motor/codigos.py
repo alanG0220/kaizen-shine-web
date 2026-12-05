@@ -46,3 +46,12 @@ def texto_qr(numero, fecha, hora, nit_emisor, doc_adquirente, valor, iva, otros,
         f"NumFac: {numero}", f"FecFac: {fecha}", f"HorFac: {hora}", f"NitFac: {nit_emisor}", f"DocAdq: {doc_adquirente}",
         f"ValFac: {dos(valor)}", f"ValIva: {dos(iva)}", f"ValOtroIm: {dos(otros)}", f"ValTolFac: {dos(total)}",
         f"CUFE: {codigo}", f"QRCode: {URL_QR[ambiente]}{codigo}"])
+
+
+def cude_evento(numero, fecha, hora, nit_genera, nit_recibe, codigo_respuesta, id_documento, tipo_documento, pin_software):
+    """
+    CUDE de un evento (ApplicationResponse), anexo técnico 1.9 §11.5:
+    SHA-384(Num_DE + Fec_Emi + Hor_Emi + NitFE + DocAdq + ResponseCode + ID + DocumentTypeCode + Software-PIN).
+    NitFE = quien genera el evento; DocAdq = quien lo recibe; ID y DocumentTypeCode = la factura referenciada.
+    """
+    return sha384(f"{numero}{fecha}{hora}{nit_genera}{nit_recibe}{codigo_respuesta}{id_documento}{tipo_documento}{pin_software}")
