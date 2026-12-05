@@ -73,7 +73,7 @@ class VentasExternasTest(TestCase):
         self.assertTrue(any("por identificar" in a for a in r["avisos"]))
         r = self.c.post(self.url, {"archivo": gama(), "registrar": "1"}, format="multipart").data
         self.assertEqual(r["registrados"], 2, r["errores"])
-        self.assertEqual(self.saldo("110505"), Decimal("1720000"))
+        self.assertEqual(self.saldo("13050501"), Decimal("1720000"))  # por identificar medio de pago
         self.assertEqual(self.saldo("414015"), Decimal("-1500000"))
         self.assertEqual(self.saldo("240825"), Decimal("-120000"))
         self.assertEqual(self.saldo("281505"), Decimal("-100000"))
@@ -87,15 +87,14 @@ class VentasExternasTest(TestCase):
         self.assertEqual(r["registrados"], 0)
 
     def test_soft_xlsx_con_extension_xls_y_descuentos(self):
-        desc = CuentaPUC.objects.create(empresa=self.e, codigo="417505", nombre="Descuentos ficticios")
-        p = self.c.patch("/api/contabilidad/ventas-externas/SOFT/", {"cuenta_descuentos": desc.id}, format="json")
-        self.assertEqual(p.status_code, 200, (p.data, desc.codigo, desc.movimiento, desc.activa))
+        conf = self.c.get("/api/contabilidad/ventas-externas/SOFT/").data  # 417505 viene en el PUC y queda configurada sola
+        self.assertEqual((conf["cuenta_descuentos"]["codigo"], conf["cuenta_descuentos"]["nombre"]), ("417505", "Descuentos en ventas"))
         r = self.c.post(self.url, {"archivo": soft(), "registrar": "1"}, format="multipart").data
         self.assertEqual((r["sistema"], r["registrados"]), ("SOFT", 1), r["errores"])
         self.assertTrue(any("Cortesías" in a for a in r["dias"][0]["avisos"]))
         self.assertEqual(self.saldo("414015"), Decimal("-1030000"))  # 1.000.000 neto + 30.000 de descuento
-        self.assertEqual(self.saldo(desc.codigo), Decimal("30000"))
-        self.assertEqual(self.saldo("110505"), Decimal("1170000"))
+        self.assertEqual(self.saldo("417505"), Decimal("30000"))
+        self.assertEqual(self.saldo("13050501"), Decimal("1170000"))
 
     def test_intuipos_con_formas_de_pago(self):
         self.c.post("/api/contabilidad/recaudos/preparar/", {}, format="json")  # auxiliares 1305 de tarjetas y Rappi
@@ -105,16 +104,33 @@ class VentasExternasTest(TestCase):
         self.assertTrue(formas["EFECTIVO CAJA"].startswith("110505"))
         self.assertIn("Ventas con tarjeta", formas["TCREDITO"])
         self.assertIn("Ventas Rappi", formas["CxC RAPPI"])
-        self.assertEqual(formas["NEQUI"], "")
-        self.assertTrue(any("NEQUI" in e for e in r["errores"]))
-        banco = CuentaPUC.objects.get(empresa=self.e, codigo="111005")
-        conf = self.c.get("/api/contabilidad/ventas-externas/INTU/").data
-        self.c.patch("/api/contabilidad/ventas-externas/INTU/", {"formas": {**conf["formas"], "NEQUI": banco.id}}, format="json")
+        self.assertEqual(formas["NEQUI"], "11100501 Nequi")  # la auxiliar se crea sola
+        self.assertIn("11100501 Nequi", r["creadas"])
         r = self.c.post(self.url, {"archivo": intuipos(), "registrar": "1"}, format="multipart").data
         self.assertEqual(r["registrados"], 1, r["errores"])
         self.assertEqual(self.saldo("13050501"), Decimal("500000"))
-        self.assertEqual(self.saldo("111005"), Decimal("180000"))
-        self.assertEqual(self.saldo("414015"), Decimal("-1000000"))
+        self.assertEqual(self.saldo("11100501"), Decimal("180000"))
+        self.assertEqual(self.saldo("414015"), Decimal("-1010000"))  # bruto; el descuento va a 417505
+        self.assertEqual(self.saldo("417505"), Decimal("10000"))
+
+    def test_crea_lo_que_el_proceso_necesita(self):
+        r = self.c.post(self.url, {"archivo": gama()}, format="multipart").data
+        self.assertIn("13050501 Ventas POS por identificar medio de pago", r["creadas"])
+        conf = self.c.get("/api/contabilidad/ventas-externas/GAMA/").data
+        self.assertEqual(conf["cuenta_por_identificar"]["codigo"], "13050501")
+        from contabilidad.ventas_externas import sugerir_forma
+        creadas = []
+        self.assertEqual(sugerir_forma(self.e, "BONOS", creadas).nombre, "Bonos de regalo")
+        self.assertEqual(sugerir_forma(self.e, "CxC DIDI FOOD", creadas).nombre, "Ventas DiDi")
+        self.assertEqual(sugerir_forma(self.e, "QR PAGO", creadas).codigo, "111005")  # su única cuenta de bancos
+        bco = sugerir_forma(self.e, "NEQUI", creadas)
+        self.assertIsNone(sugerir_forma(self.e, "QR PAGO", creadas))  # 111005 ya tiene auxiliares y solo está Nequi: no se adivina
+        from empresas.puc import crear_auxiliar
+        crear_auxiliar(self.e, "111005", "Banco Ficticio")
+        self.assertEqual(sugerir_forma(self.e, "QR PAGO", creadas).nombre, "Banco Ficticio")
+        self.assertEqual(bco.nombre, "Nequi")
+        from facturacion_electronica.contable import sugerir_cuentas
+        self.assertEqual(sugerir_cuentas(self.e)["cuenta_devoluciones"].codigo, "417510")
 
     def test_permisos_y_cuenta_de_propinas(self):
         aux = P.cliente("aux", self.e)

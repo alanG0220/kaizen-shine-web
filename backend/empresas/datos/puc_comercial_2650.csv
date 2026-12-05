@@ -1416,6 +1416,8 @@ codigo,nombre,activa
 417095,Actividades conexas,1
 417099,Ajustes por inflación,0
 4175,Devoluciones en ventas (DB),1
+417505,Descuentos en ventas,1
+417510,Devoluciones en ventas,1
 417599,Ajustes por inflación,0
 42,No operacionales,1
 4205,Otras ventas,1

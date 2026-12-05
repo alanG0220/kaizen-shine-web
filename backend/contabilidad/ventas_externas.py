@@ -258,36 +258,82 @@ def _intuipos(filas):
 # --------------------------------------------------------------------------- contabilización
 CAMPOS = ("cuenta_ingresos", "cuenta_descuentos", "cuenta_impuesto", "cuenta_propinas", "cuenta_domicilios",
           "cuenta_por_identificar")
-SUGERIDAS = {"cuenta_ingresos": "414015", "cuenta_impuesto": "240825", "cuenta_propinas": "281505",
-             "cuenta_domicilios": "281505", "cuenta_por_identificar": "110505"}
-FORMAS_SUGERIDAS = [(("EFECTIVO",), "110505"), (("TCREDITO", "TDEBITO", "TARJETA", "DATAFONO", "CREDITO", "DEBITO"), "Tarjetas (datáfono)"),
-                    (("RAPPI",), "Rappi"), (("DIDI",), "DiDi Food")]
+SUGERIDAS = {"cuenta_ingresos": "414015", "cuenta_descuentos": "417505", "cuenta_impuesto": "240825", "cuenta_propinas": "281505",
+             "cuenta_domicilios": "281505"}
+POR_IDENTIFICAR = ("130505", "Ventas POS por identificar medio de pago")
+# Formas de pago del reporte → cuenta. Lo que el proceso pide se crea solo (auxiliares y formas estándar), sin pedirlo:
+#   ("formas", nombre)  forma de cobro estándar con su auxiliar 1305 (la misma de «Tarjetas y plataformas»)
+#   ("aux", padre, nombre)  auxiliar que se crea si no existe
+#   ("cuenta", codigo)  cuenta existente · ("banco",)  la única cuenta de bancos de la empresa, si hay una sola
+FORMAS_SUGERIDAS = [
+    (("EFECTIVO", "CONTADO", "CAJA"), ("cuenta", "110505")),
+    (("TCREDITO", "TDEBITO", "TARJETA", "DATAFONO", "CREDITO", "DEBITO", "VISA", "MASTER", "AMEX"), ("formas", "Tarjetas (datáfono)")),
+    (("RAPPI",), ("formas", "Rappi")),
+    (("DIDI",), ("formas", "DiDi Food")),
+    (("IFOOD", "UBER", "PEDIDOSYA", "DOMICILIOS.COM", "PLATAFORMA"), ("formas", "Otras plataformas")),
+    (("NEQUI",), ("aux", "111005", "Nequi")),
+    (("DAVIPLATA",), ("aux", "111005", "Daviplata")),
+    (("BONO", "GIFT", "TARJETA REGALO"), ("aux", "280505", "Bonos de regalo")),
+    (("QR", "TRANSFER", "CONSIGNACION", "PSE", "BANCO"), ("banco",)),
+]
 
 
-def configuracion(empresa, sistema):
+def _auxiliar(empresa, padre, nombre, creadas):
+    """La auxiliar con ese nombre debajo del padre; si no existe, la crea (si el plan lo permite)."""
+    from empresas.puc import ErrorPUC, crear_auxiliar
+
+    c = CuentaPUC.objects.filter(empresa=empresa, codigo__startswith=padre, codigo__regex=r"^\d{8}$", nombre__iexact=nombre,
+                                 activa=True).first()
+    if c:
+        return c
+    try:
+        c = crear_auxiliar(empresa, padre, nombre)
+    except ErrorPUC:
+        return None
+    creadas.append(f"{c.codigo} {c.nombre}")
+    return c
+
+
+def configuracion(empresa, sistema, creadas=None):
     from .activos import cuenta_de_movimiento
 
+    creadas = [] if creadas is None else creadas
     c, creada = VentasExternas.objects.get_or_create(empresa=empresa, sistema=sistema)
     if creada:
         for campo, codigo in SUGERIDAS.items():
             setattr(c, campo, cuenta_de_movimiento(empresa, codigo))
+        c.cuenta_por_identificar = _auxiliar(empresa, *POR_IDENTIFICAR, creadas) or cuenta_de_movimiento(empresa, "110505")
         c.save()
     return c
 
 
-def sugerir_forma(empresa, nombre):
-    """Cuenta sugerida para una forma de pago del reporte (efectivo → caja; tarjetas y plataformas → su auxiliar 1305)."""
+def sugerir_forma(empresa, nombre, creadas=None):
+    """Cuenta para una forma de pago del reporte; crea la auxiliar o la forma estándar que haga falta."""
     from empresas.models import FormaPago
 
+    from . import recaudos
     from .activos import cuenta_de_movimiento
 
+    creadas = [] if creadas is None else creadas
     n = _norm(nombre)
-    for claves, destino in FORMAS_SUGERIDAS:
-        if any(k in n for k in claves):
-            if destino.isdigit():
-                return cuenta_de_movimiento(empresa, destino)
-            f = FormaPago.objects.filter(empresa=empresa, nombre=destino).select_related("cuenta").first()
+    for claves, regla in FORMAS_SUGERIDAS:
+        if not any(k in n for k in claves):
+            continue
+        if regla[0] == "cuenta":
+            return cuenta_de_movimiento(empresa, regla[1])
+        if regla[0] == "aux":
+            return _auxiliar(empresa, regla[1], regla[2], creadas)
+        if regla[0] == "formas":
+            f = FormaPago.objects.filter(empresa=empresa, nombre=regla[1]).select_related("cuenta").first()
+            if f is None:
+                r = recaudos.preparar(empresa, [regla[1]])
+                creadas.extend(f"Forma de cobro {x}" for x in r.get("creadas", []))
+                f = FormaPago.objects.filter(empresa=empresa, nombre=regla[1]).select_related("cuenta").first()
             return f.cuenta if f else None
+        if regla[0] == "banco":
+            bancos = list(CuentaPUC.objects.filter(empresa=empresa, codigo__startswith="111005", movimiento=True, activa=True)
+                          .exclude(nombre__in=["Nequi", "Daviplata"])[:2])
+            return bancos[0] if len(bancos) == 1 else None
     return None
 
 
@@ -332,16 +378,18 @@ def importar(empresa, archivo, registrar=False, usuario=None):
     rep = leer(archivo)
     res = {"sistema": rep.sistema, "sistema_nombre": VentasExternas.Sistema(rep.sistema).label if rep.sistema else "",
            "punto": rep.punto, "razon_social": rep.razon_social, "nit": rep.nit, "dias": [], "formas": [],
-           "errores": list(rep.errores), "avisos": [], "registrados": 0, "ya_registrados": 0, "totales": {}}
+           "errores": list(rep.errores), "avisos": [], "creadas": [], "registrados": 0, "ya_registrados": 0, "totales": {}}
     if not rep.sistema:
         return res
     if rep.nit and rep.nit != empresa.nit:
         res["errores"].insert(0, f"El reporte es del NIT {rep.nit} ({rep.razon_social}) y la empresa activa es {empresa.nit}. "
                                  "Cambie de empresa antes de cargarlo.")
-    conf = configuracion(empresa, rep.sistema)
+    creadas = []
+    conf = configuracion(empresa, rep.sistema, creadas)
     res["configuracion"] = conf.id
     nombres = sorted({f for d in rep.dias for f in (d.pagos or {})})
-    sugerir_formas(empresa, conf, nombres)
+    sugerir_formas(empresa, conf, nombres, creadas)
+    res["creadas"] = creadas
     for n in nombres:
         cuenta = _cuenta(empresa, conf.formas.get(n))
         res["formas"].append({"nombre": n, "cuenta": f"{cuenta.codigo} {cuenta.nombre}" if cuenta else "",
@@ -371,7 +419,8 @@ def importar(empresa, archivo, registrar=False, usuario=None):
         res["avisos"].append("Este reporte no trae formas de pago: el total de cada día queda en la cuenta «por identificar» "
                              "hasta reclasificarlo con el reporte de medios de pago del POS.")
     if faltan:
-        res["errores"].append("Faltan cuentas en la configuración: " + ", ".join(sorted(faltan)) + ".")
+        res["errores"].append("Faltan cuentas en la configuración: " + ", ".join(sorted(faltan)) + ". "
+                              "Asígnelas abajo (las de bancos y QR dependen de la cuenta donde llega el dinero).")
     if registrar and not res["errores"]:
         _registrar(empresa, conf, rep, tercero, usuario, res)
     return res
@@ -432,12 +481,12 @@ def guardar_config(empresa, conf, datos):
     return conf
 
 
-def sugerir_formas(empresa, conf, nombres):
+def sugerir_formas(empresa, conf, nombres, creadas=None):
     """Completa las formas que aún no tienen cuenta con la sugerida (no cambia las ya asignadas)."""
     cambio = False
     for n in nombres:
         if n not in conf.formas:
-            c = sugerir_forma(empresa, n)
+            c = sugerir_forma(empresa, n, creadas)
             if c:
                 conf.formas[n] = c.id
                 cambio = True

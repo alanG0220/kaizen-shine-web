@@ -915,6 +915,7 @@ function VentasOtrosPOS({ puede, setMensaje }) {
       {r && r.sistema && (
         <>
           <p><b>{r.sistema_nombre}</b> · {r.razon_social} {r.nit && `(NIT ${r.nit})`} · punto <b>{r.punto}</b></p>
+          {r.creadas?.length > 0 && <p className="aviso-ok">Creado para este proceso: {r.creadas.join(" · ")}.</p>}
           {r.avisos.map((a, i) => <p key={i} className="ayuda">⚠ {a}</p>)}
           {conf && (
             <details open={r.errores.some((e) => e.includes("Faltan cuentas"))}>
@@ -935,7 +936,9 @@ function VentasOtrosPOS({ puede, setMensaje }) {
                         : f.cuenta || "—"}</td></tr>
                   ))}</tbody></table>
               )}
-              <p className="ayuda">Tarjetas, Rappi y DiDi van a sus auxiliares de la 1305 (créelas en «Tarjetas y plataformas»); Nequi, QR y transferencias, al banco donde llegan.</p>
+              <p className="ayuda">Las cuentas que el proceso necesita se crean solas: tarjetas, Rappi y DiDi en sus auxiliares de la 1305, Nequi y Daviplata
+                como auxiliares de bancos, bonos de regalo en la 2805 y los descuentos en 417505. QR y transferencias van al banco donde llega el dinero:
+                si la empresa tiene una sola cuenta de bancos se usa esa; si tiene varias, elíjala aquí.</p>
             </details>
           )}
           <table className="tabla">
