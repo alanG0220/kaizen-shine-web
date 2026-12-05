@@ -17,6 +17,7 @@ from documentos import api
 from tareas import catalogo as tareas_catalogo
 from tareas import expediente as tareas_expediente
 from tareas import portal as tareas_portal
+from tareas import programadas as tareas_programadas
 from tareas import fichas as tareas_fichas
 from tributario import api as tributario_api
 from terceros.api_importar import importar as terceros_importar
@@ -74,6 +75,7 @@ urlpatterns = [
     path("api/seguridad/respaldos/", seguridad_api.respaldos_automaticos),
     path("api/seguridad/respaldos/<str:nombre>/", seguridad_api.descargar_automatico),
     path("api/interno/respaldos/", seguridad_api.ejecutar_respaldos),
+    path("api/interno/correos-diarios/", tareas_programadas.correos_diarios),
     path("api/yo/", api.yo),
     path("api/documentos/cargar/", api.cargar),
     path("api/documentos/causar-pendientes/", api.causar_pendientes),
