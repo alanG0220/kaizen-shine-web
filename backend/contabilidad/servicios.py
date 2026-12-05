@@ -151,7 +151,7 @@ def _vigentes(empresa):
     return Movimiento.objects.filter(comprobante__empresa=empresa)  # anulados y reversos se compensan entre sí
 
 
-def balance_prueba(empresa, desde, hasta, nivel=6, tercero=None):
+def balance_prueba(empresa, desde, hasta, nivel=6, tercero=None, por_tercero=False):
     """
     Saldo anterior, débitos, créditos y saldo final por cuenta, sumando hacia arriba hasta el nivel pedido
     (1 clase, 2 grupo, 4 cuenta, 6 subcuenta, 0 = cuentas de movimiento).
@@ -187,7 +187,38 @@ def balance_prueba(empresa, desde, hasta, nivel=6, tercero=None):
         resultado.append({"codigo": codigo, "nombre": nombres.get(codigo, ""), "naturaleza": "D" if signo == 1 else "C",
                           "saldo_anterior": anterior, "debitos": v["debitos"], "creditos": v["creditos"], "saldo_final": final})
     totales = {"debitos": sum(f["debitos"] for f in resultado), "creditos": sum(f["creditos"] for f in resultado)}
+    if por_tercero:
+        _terceros_en_balance(base, desde, hasta, nivel, resultado)
     return resultado, totales
+
+
+def _terceros_en_balance(base, desde, hasta, nivel, filas):
+    """Debajo de cada cuenta del balance, el detalle por tercero (balance de prueba por terceros)."""
+    datos = defaultdict(lambda: {"anterior": CERO, "debitos": CERO, "creditos": CERO})
+    nombres = {}
+    for etapa, qs in (("anterior", base.filter(comprobante__fecha__lt=desde)),
+                      ("periodo", base.filter(comprobante__fecha__gte=desde, comprobante__fecha__lte=hasta))):
+        for r in qs.values("cuenta__codigo", "tercero_id", "tercero__nit", "tercero__nombre").annotate(
+                d=Sum("debito"), c=Sum("credito")):
+            codigo = r["cuenta__codigo"]
+            clave = (codigo if not nivel or len(codigo) <= nivel else codigo[:nivel], r["tercero_id"])
+            nombres[r["tercero_id"]] = (r["tercero__nit"] or "", r["tercero__nombre"] or "Sin tercero")
+            if etapa == "anterior":
+                datos[clave]["anterior"] += (r["d"] or CERO) - (r["c"] or CERO)
+            else:
+                datos[clave]["debitos"] += r["d"] or CERO
+                datos[clave]["creditos"] += r["c"] or CERO
+    por_cuenta = defaultdict(list)
+    for (codigo, t), v in datos.items():
+        signo = 1 if naturaleza_debito(codigo) else -1
+        anterior = v["anterior"] * signo
+        final = anterior + (v["debitos"] - v["creditos"]) * signo
+        if anterior or v["debitos"] or v["creditos"] or final:
+            nit, nombre = nombres[t]
+            por_cuenta[codigo].append({"tercero_id": t, "nit": nit, "nombre": nombre, "saldo_anterior": anterior,
+                                       "debitos": v["debitos"], "creditos": v["creditos"], "saldo_final": final})
+    for f in filas:
+        f["terceros"] = sorted(por_cuenta.get(f["codigo"], []), key=lambda x: x["nombre"])
 
 
 def auxiliar(empresa, codigo, desde, hasta, tercero=None):
