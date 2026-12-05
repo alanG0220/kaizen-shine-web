@@ -38,6 +38,7 @@ urlpatterns = [
     path("api/plataforma/organizaciones/", plataforma.crear_organizacion),
     path("api/plataforma/organizaciones/<int:pk>/", plataforma.editar_organizacion),
     path("api/plataforma/empresas/", plataforma.crear_empresa),
+    path("api/plataforma/empresas/modulos/", plataforma.modulos_en_bloque),
     path("api/plataforma/empresas/<int:pk>/", plataforma.editar_empresa),
     path("api/plataforma/rut/", plataforma.leer_rut),
     path("api/plataforma/usuarios/", plataforma.crear_usuario),

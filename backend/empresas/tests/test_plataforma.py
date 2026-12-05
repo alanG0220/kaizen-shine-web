@@ -38,6 +38,36 @@ class PlataformaTest(TestCase):
         # La contadora entra y ve su empresa
         self.assertEqual([e["id"] for e in P.cliente("laura").get("/api/yo/").data["empresas"]], [empresa])
 
+    def test_cambiar_modulos_de_una_empresa_existente(self):
+        org = P.org("Firma M", "900000021")
+        e = P.empresa(org, "900000022")
+        r = self.op.patch(f"/api/plataforma/empresas/{e.id}/", {"modulos": ["CONT", "POS", "COST"]}, format="json")
+        self.assertEqual((r.status_code, r.data["modulos"]), (200, ["CONT", "COST", "POS"]))
+        r = self.op.patch(f"/api/plataforma/empresas/{e.id}/", {"modulos": ["CONT"]}, format="json")
+        self.assertEqual(r.data["modulos"], ["CONT"])
+        pos = e.modulos.get(modulo="POS")
+        self.assertEqual((pos.activo, pos.hasta is not None), (False, True))  # queda en el historial con fecha de fin
+        r = self.op.patch(f"/api/plataforma/empresas/{e.id}/", {"modulos": ["CONT", "POS"]}, format="json")
+        self.assertEqual((r.data["modulos"], e.modulos.get(modulo="POS").hasta), (["CONT", "POS"], None))
+        self.assertEqual(self.op.patch(f"/api/plataforma/empresas/{e.id}/", {"modulos": ["XXX"]}, format="json").status_code, 400)
+        # Pasar a contabilidad en Kaizen activa el módulo de contabilidad
+        otra = P.empresa(org, "900000023")
+        self.op.patch(f"/api/plataforma/empresas/{otra.id}/", {"modulos": []}, format="json")
+        r = self.op.patch(f"/api/plataforma/empresas/{otra.id}/", {"programa_contable": "KAI"}, format="json")
+        self.assertEqual(r.data["modulos"], ["CONT"])
+        # En bloque: agregar POS y COST a las dos, quitar CONT
+        r = self.op.post("/api/plataforma/empresas/modulos/", {"empresas": [e.id, otra.id], "agregar": ["POS", "COST"],
+                                                               "quitar": ["CONT"]}, format="json")
+        self.assertEqual(r.data["empresas"], 2)
+        self.assertEqual(sorted(otra.modulos.filter(activo=True).values_list("modulo", flat=True)), ["COST", "POS"])
+        self.assertEqual(self.op.post("/api/plataforma/empresas/modulos/", {"empresas": [e.id]}, format="json").status_code, 400)
+        # El administrador de la organización no cambia lo contratado
+        P.usuario("adm", org, admin_org=True)
+        r = P.cliente("adm").patch(f"/api/plataforma/empresas/{e.id}/", {"modulos": ["NOM"]}, format="json")
+        self.assertEqual(r.status_code, 403)
+        r = P.cliente("adm").post("/api/plataforma/empresas/modulos/", {"empresas": [e.id], "agregar": ["NOM"]}, format="json")
+        self.assertEqual(r.status_code, 403)
+
     def test_admin_de_organizacion_solo_la_suya_y_con_limites(self):
         a = P.org("Firma A", "900000011")
         b = P.org("Firma B", "900000012")
