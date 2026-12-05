@@ -15,6 +15,8 @@ from empresas.tenancy import ConEmpresaActiva, empresa_activa, rol_en
 from terceros.models import Tercero
 
 from . import activos as AF
+from . import estados as EF
+from . import libros as L
 from . import importar as I
 from . import origenes
 from . import servicios as S
@@ -228,9 +230,12 @@ def balance(request):
     except ValueError:
         nivel = 6
     tercero = Tercero.objects.filter(pk=request.query_params.get("tercero")).first() if request.query_params.get("tercero") else None
-    filas, totales = S.balance_prueba(e, desde, hasta, nivel, tercero)
+    por_tercero = request.query_params.get("por_tercero") in ("1", "true", "si")
+    filas, totales = S.balance_prueba(e, desde, hasta, nivel, tercero, por_tercero)
+    if request.query_params.get("formato") == "xlsx":
+        return _xlsx(L.excel_balance(e, desde, hasta, nivel, filas, totales, por_tercero), f"balance-prueba-{e.nit}-{hasta}")
     return Response({"desde": desde, "hasta": hasta, "nivel": nivel, "filas": filas, "totales": totales,
-                     "cuadra": totales["debitos"] == totales["creditos"]})
+                     "cuadra": totales["debitos"] == totales["creditos"], "por_tercero": por_tercero})
 
 
 @api_view(["GET"])
@@ -573,3 +578,67 @@ def activos_importar(request):
         return _error("Adjunte el Excel de activos (.xlsx).")
     r = AF.importar(archivo, e, registrar=str(request.data.get("registrar", "")).lower() in ("1", "true", "si"))
     return Response(r.dict())
+
+
+# --------------------------------------------------------------------------- estados financieros y libros
+def _xlsx(contenido, nombre):
+    r = HttpResponse(contenido, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    r["Content-Disposition"] = f'attachment; filename="{nombre}.xlsx"'
+    return r
+
+
+def _nivel(request, defecto=4):
+    try:
+        n = int(request.query_params.get("nivel", defecto))
+    except ValueError:
+        return defecto
+    return n if n in (0, 1, 2, 4, 6, 8) else defecto
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def estados_financieros(request):
+    """Situación financiera al corte y resultados del periodo, comparados con el mismo periodo del año anterior."""
+    e = _empresa(request)
+    hoy = date.today()
+    corte = _fecha(request.query_params.get("corte"), hoy)
+    desde = _fecha(request.query_params.get("desde"), corte.replace(month=1, day=1))
+    if desde > corte:
+        return _error("La fecha inicial es posterior al corte.")
+    nivel = _nivel(request, 4)
+    nivel = nivel if nivel in (2, 4, 6) else 4
+    datos = EF.estados(e, corte, desde, nivel, comparar=request.query_params.get("comparar", "1") != "0")
+    if request.query_params.get("formato") == "xlsx":
+        return _xlsx(EF.excel(datos), f"estados-financieros-{e.nit}-{corte}")
+    return Response(datos)
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def libro(request, tipo):
+    e = _empresa(request)
+    hoy = date.today()
+    q = request.query_params
+    if tipo == "auxiliar":
+        codigo = q.get("cuenta", "").strip()
+        if codigo and not codigo.isdigit():
+            return _error("El código de la cuenta solo lleva números.")
+        tercero = Tercero.objects.filter(pk=q.get("tercero")).first() if q.get("tercero") else None
+        try:
+            datos = L.auxiliar_agrupado(e, codigo, _fecha(q.get("desde"), hoy.replace(month=1, day=1)), _fecha(q.get("hasta"), hoy),
+                                        q.get("agrupar", "mes_tercero"), tercero)
+        except ValueError as err:
+            return _error(err)
+    elif tipo == "mayor":
+        try:
+            anio = int(q.get("anio", hoy.year))
+        except ValueError:
+            return _error("Año no válido.")
+        datos = L.mayor_y_balances(e, anio, _nivel(request, 4) or 4)
+    elif tipo == "diario":
+        datos = L.diario(e, _fecha(q.get("desde"), hoy.replace(day=1)), _fecha(q.get("hasta"), hoy), _nivel(request, 6) or 6)
+    else:
+        raise NotFound("Libro no encontrado.")
+    if q.get("formato") == "xlsx":
+        return _xlsx(L.excel(tipo, datos, e), f"libro-{tipo}-{e.nit}")
+    return Response(datos)
