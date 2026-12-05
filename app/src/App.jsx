@@ -11,6 +11,7 @@ import Caja from "./Caja";
 import FacturacionElectronica from "./FacturacionElectronica";
 import Contabilidad from "./Contabilidad";
 import Administracion from "./Administracion";
+import CRM from "./CRM";
 import AlarmasTributarias from "./AlarmasTributarias";
 import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Seguridad";
 import Produccion from "./Produccion";
@@ -228,6 +229,7 @@ export default function App() {
     ...(yo.plataforma || yo.administrador || ["Administrador", "Contador"].includes(empresa?.rol)
       ? [{ id: "administracion", nombre: "Administración" }] : []),
     ...(yo.plataforma || yo.administrador ? [{ id: "plataforma", nombre: "Empresas y usuarios" }] : []),
+    ...(yo.plataforma ? [{ id: "crm", nombre: "CRM" }] : []),
     { id: "seguridad", nombre: "Seguridad" },
   ].filter((p) => !p.modulo || modulos.includes(p.modulo));
   const vistaActual = pestanas.some((p) => p.id === vista) ? vista : pestanas[0].id;
@@ -254,7 +256,7 @@ export default function App() {
         <span className="usuario">{yo.nombre}{empresa?.rol && ` · ${empresa.rol}`}</span>
         <button className="secundario" onClick={async () => { await salir(); setSesion(false); setYo(null); }}>Salir</button>
       </header>
-      <main className={vistaActual === "tareas" ? "ancho-completo" : ""}>
+      <main className={["tareas", "crm"].includes(vistaActual) ? "ancho-completo" : ""}>
         <AlarmasTributarias visible={yo.plataforma || yo.administrador || ["Administrador", "Contador"].includes(empresa?.rol)} />
         {vistaActual === "tareas" ? (
           <Tareas />
@@ -262,6 +264,8 @@ export default function App() {
           <Seguridad empresa={empresa} yo={yo} />
         ) : vistaActual === "plataforma" ? (
           <Plataforma alCambiar={() => setRecargaYo((n) => n + 1)} />
+        ) : vistaActual === "crm" ? (
+          <CRM />
         ) : vistaActual === "administracion" ? (
           <Administracion key={empresa?.id || "plataforma"} empresa={empresa} yo={yo} ir={(id, sub) => (setSubvista(sub || null), setVista(id))} />
         ) : !empresa ? (
