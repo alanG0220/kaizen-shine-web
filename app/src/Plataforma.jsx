@@ -81,7 +81,14 @@ export default function Plataforma({ alCambiar }) {
                           {datos.programas.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
                         </select>
                       </td>
-                      <td>{e.modulos.map((m) => datos.catalogo_modulos.find((c) => c.codigo === m)?.nombre || m).join(", ") || <span className="sub">Ninguno</span>}</td>
+                      <td>
+                        {formulario?.modulosDe === e.id ? (
+                          <EditarModulos datos={datos} empresa={e} cerrar={() => setFormulario(null)} listo={listo} />
+                        ) : <>
+                          {e.modulos.map((m) => datos.catalogo_modulos.find((c) => c.codigo === m)?.nombre || m).join(", ") || <span className="sub">Ninguno</span>}
+                          {datos.plataforma && <> <button className="enlace" onClick={() => setFormulario({ modulosDe: e.id })}>Cambiar</button></>}
+                        </>}
+                      </td>
                       <td>
                         <button className="enlace" onClick={() => enviar(`/api/plataforma/empresas/${e.id}/`, "PATCH", { activa: !e.activa })
                           .then(() => listo(e.activa ? `${e.razon_social} desactivada.` : `${e.razon_social} activada.`)).catch((x) => setMensaje({ error: x.message }))}>
@@ -93,7 +100,7 @@ export default function Plataforma({ alCambiar }) {
                 </tbody>
               </table>
             )}
-            <p className="ayuda">Los módulos de cada empresa se ajustan después en la pestaña «Módulos».</p>
+            <p className="ayuda">Los módulos contratados de cada empresa se cambian con «Cambiar» en la columna Módulos.</p>
           </div>
 
           <div className="tarjeta">
@@ -164,6 +171,24 @@ function FormOrganizacion({ datos, org, cerrar, listo }) {
       {errores.error && <p className="error">{errores.error}</p>}
       <div className="acciones"><button type="button" className="secundario" onClick={cerrar}>Cancelar</button><button disabled={enviando}>Guardar</button></div>
     </form>
+  );
+}
+
+/** Activa o desactiva los módulos contratados de una empresa existente (solo Kaizen). */
+function EditarModulos({ datos, empresa, cerrar, listo }) {
+  const [modulos, setModulos] = useState(empresa.modulos);
+  const [error, setError] = useState(null);
+  const alternar = (m) => setModulos(modulos.includes(m) ? modulos.filter((x) => x !== m) : [...modulos, m]);
+  const guardar = () => enviar(`/api/plataforma/empresas/${empresa.id}/`, "PATCH", { modulos })
+    .then(() => listo(`${empresa.razon_social}: módulos actualizados.`)).catch((x) => setError(x.message));
+  return (
+    <div className="editar-modulos">
+      {datos.catalogo_modulos.map((m) => (
+        <label key={m.codigo} className="campo-si"><input type="checkbox" checked={modulos.includes(m.codigo)} onChange={() => alternar(m.codigo)} />{m.nombre}</label>
+      ))}
+      {error && <p className="error">{error}</p>}
+      <div className="acciones"><button type="button" className="secundario" onClick={cerrar}>Cancelar</button><button type="button" onClick={guardar}>Guardar</button></div>
+    </div>
   );
 }
 

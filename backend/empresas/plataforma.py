@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as ErrorModelo
 from django.db import transaction
+from django.utils import timezone
 from django.utils.text import slugify
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
@@ -234,6 +235,21 @@ class EmpresaCambio(serializers.Serializer):
     agente_retencion_iva = serializers.BooleanField(required=False)
     responsabilidades = serializers.ListField(child=serializers.RegexField(r"^\d{1,2}$"), required=False)
     datos_rut = serializers.DictField(required=False)
+    modulos = serializers.ListField(child=serializers.ChoiceField(choices=sorted(CODIGOS_MODULO)), required=False)
+
+
+def _cambiar_modulos(e, modulos):
+    """Activa los módulos pedidos y desactiva los demás (quedan en el historial con su fecha de fin)."""
+    hoy = timezone.localdate()
+    pedidos = set(modulos)
+    for m in pedidos:
+        me, creado = ModuloEmpresa.objects.get_or_create(empresa=e, modulo=m)
+        if not creado and not me.activo:
+            me.activo, me.desde, me.hasta = True, hoy, None
+            me.save()
+    for me in e.modulos.filter(activo=True).exclude(modulo__in=pedidos):
+        me.activo, me.hasta = False, hoy
+        me.save()
 
 
 @api_view(["PATCH"])
@@ -245,10 +261,16 @@ def editar_empresa(request, pk):
     s = EmpresaCambio(data=request.data)
     s.is_valid(raise_exception=True)
     d = dict(s.validated_data)
+    modulos = d.pop("modulos", None)
+    if modulos is not None and not es_plataforma(request.user):
+        return Response({"error": "Los módulos que contrata cada empresa los activa Kaizen."}, status=403)
     if "responsabilidades" in d:
         d["responsabilidades"] = ",".join(sorted({c.zfill(2) for c in d["responsabilidades"]}))
     if "datos_rut" in d:
         d["datos_rut"] = _datos_rut(d["datos_rut"])
+    if modulos is not None:
+        with transaction.atomic():
+            _cambiar_modulos(e, modulos)
     paso_a_kaizen = d.get("programa_contable") == Empresa.Programa.KAIZEN and e.programa_contable != Empresa.Programa.KAIZEN
     for k, v in d.items():
         setattr(e, k, v)
