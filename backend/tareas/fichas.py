@@ -19,7 +19,7 @@ from . import servicios as S
 from .api import PERMISOS, _persona, organizacion, puede_administrar
 from .models import FichaCliente, Integrante, Obligacion, Tarea
 
-CONTACTO = ("correo_avisos", "contacto", "observaciones")
+CONTACTO = ("correo_avisos", "contacto", "observaciones", "carpeta_drive")
 SERVICIO = ("tipo_persona", "regimen", "analista", "revisor", "obligaciones")
 HONORARIOS = ("honorario_mensual", "cobro", "factura")
 
@@ -46,6 +46,7 @@ def _json(e, f, administra, detalle=False, hoy=None):
         "analista": _persona(f.analista), "revisor": _persona(f.revisor),
         "obligaciones": [o.id for o in f.obligaciones.all()] if f.pk else [],
         "correo_avisos": f.correo_avisos, "contacto": f.contacto, "observaciones": f.observaciones,
+        "carpeta_drive": f.carpeta_drive, "manual_actualizado": f.manual_actualizado,
     }
     if administra:
         datos.update(honorario_mensual=f.honorario_mensual, cobro=f.cobro, factura=f.factura)
@@ -94,6 +95,7 @@ class CambioFicha(serializers.Serializer):
                                                  min_value=0)
     cobro = serializers.CharField(max_length=20, allow_blank=True, required=False)
     factura = serializers.CharField(max_length=120, allow_blank=True, required=False)
+    carpeta_drive = serializers.URLField(max_length=500, allow_blank=True, required=False)
     reasignar_abiertas = serializers.BooleanField(default=False)
     cerrar_quitadas = serializers.BooleanField(default=True)
 

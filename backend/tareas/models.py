@@ -127,6 +127,11 @@ class FichaCliente(models.Model):
     honorario_mensual = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     cobro = models.CharField(max_length=20, blank=True, help_text="Mensual o anual.")
     factura = models.CharField("Quién factura", max_length=120, blank=True)
+    carpeta_drive = models.URLField("Carpeta del cliente en Drive", max_length=500, blank=True)
+    manual = models.JSONField("Manual operativo del cliente", default=dict, blank=True,
+                              help_text="Información general, responsables, documentos, procedimientos, particularidades, fechas, "
+                                        "accesos (sin contraseñas), observaciones, indicadores y control de cambios.")
+    manual_actualizado = models.DateTimeField(null=True, blank=True)
     history = HistoricalRecords()
 
     def __str__(self):
@@ -201,6 +206,32 @@ class Comentario(models.Model):
     tarea = models.ForeignKey(Tarea, on_delete=models.CASCADE, related_name="comentarios")
     autor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
     texto = models.TextField()
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-creado"]
+
+
+class SeguimientoCliente(models.Model):
+    """Bitácora del cliente: reuniones, llamadas, entregas, novedades y compromisos con fecha."""
+
+    class Tipo(models.TextChoices):
+        REUNION = "REU", "Reunión"
+        LLAMADA = "LLA", "Llamada"
+        WHATSAPP = "WA", "WhatsApp"
+        CORREO = "COR", "Correo"
+        ENTREGA = "ENT", "Entrega de informe"
+        NOVEDAD = "NOV", "Novedad"
+        NOTA = "NOT", "Nota"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="seguimientos")
+    tipo = models.CharField(max_length=3, choices=Tipo.choices, default=Tipo.NOTA)
+    texto = models.TextField()
+    compromiso = models.CharField(max_length=300, blank=True)
+    fecha_compromiso = models.DateField(null=True, blank=True)
+    responsable = models.ForeignKey(Integrante, on_delete=models.SET_NULL, null=True, blank=True, related_name="compromisos")
+    cumplido = models.BooleanField(default=False)
+    usuario = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, related_name="+")
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -1,0 +1,305 @@
+"""
+Expediente del cliente: manual operativo, bitácora de seguimiento y carpeta de Drive, junto a la ficha y las tareas.
+
+El manual operativo que la firma ya tiene en Word (MP-001…) se importa: se leen la información general, los
+responsables, los documentos que entrega el cliente, los procedimientos paso a paso, las particularidades, las fechas,
+los accesos, las observaciones, los indicadores y el control de cambios. LAS CONTRASEÑAS NO SE GUARDAN: de cada acceso
+solo quedan la plataforma, el usuario y el responsable; la clave va en un gestor de contraseñas.
+"""
+import io
+import re
+import zipfile
+from datetime import date
+
+from django.db import transaction
+from django.utils import timezone
+from lxml import etree
+from rest_framework.decorators import api_view, parser_classes, permission_classes
+from rest_framework.exceptions import NotFound
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.response import Response
+
+from empresas.models import Empresa
+
+from .api import PERMISOS, _persona, organizacion, puede_administrar
+from .models import FichaCliente, Integrante, SeguimientoCliente
+
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+SECCIONES = ("responsables", "documentos", "procedimientos", "particularidades", "fechas", "accesos", "observaciones",
+             "indicadores", "cambios")
+CLAVES_GENERALES = {
+    "NOMBRE DE LA EMPRESA": "empresa", "NIT": "nit", "ACTIVIDAD ECONOMICA": "actividad", "REPRESENTANTE LEGAL": "representante_legal",
+    "PERSONA DE CONTACTO": "contacto", "CARGO": "cargo_contacto", "CELULAR": "celular", "CORREO ELECTRONICO": "correo",
+    "DIRECCION": "direccion",
+}
+CABECERA = {"CODIGO": "codigo", "VERSION": "version", "FECHA DE ELABORACION": "fecha", "ELABORO": "elaboro", "REVISO": "reviso",
+            "APROBO": "aprobo"}
+PALABRAS_CLAVE = ("CONTRASE", "CLAVE", "PASSWORD", "PIN")
+
+
+def _norm(t):
+    import unicodedata
+
+    t = "".join(c for c in unicodedata.normalize("NFD", str(t or "")) if unicodedata.category(c) != "Mn")
+    return re.sub(r"\s+", " ", t).strip().strip(":").upper()
+
+
+def _texto(nodo):
+    return "".join(t.text or "" for t in nodo.iter(f"{W}t")).strip()
+
+
+def _bloques(contenido):
+    """Párrafos y tablas del cuerpo, en orden: ("p", texto) o ("t", [[celdas]])."""
+    with zipfile.ZipFile(io.BytesIO(contenido)) as z:
+        raiz = etree.fromstring(z.read("word/document.xml"))
+    cuerpo = raiz.find(f"{W}body")
+    for el in cuerpo:
+        if el.tag == f"{W}p":
+            t = _texto(el)
+            if t:
+                yield "p", t
+        elif el.tag == f"{W}tbl":
+            filas = [[_texto(c) for c in fila.iter(f"{W}tc")] for fila in el.iter(f"{W}tr")]
+            yield "t", [f for f in filas if any(f)]
+
+
+def _tabla(filas, columnas):
+    """Filas de una tabla como dicts con las columnas pedidas (la primera fila son los títulos)."""
+    titulos = [_norm(x) for x in filas[0]]
+    salida = []
+    for f in filas[1:]:
+        d = {}
+        for clave, nombres in columnas.items():
+            j = next((i for i, t in enumerate(titulos) if any(t.startswith(n) for n in nombres)), None)
+            d[clave] = f[j].strip() if j is not None and j < len(f) else ""
+        if any(d.values()):
+            salida.append(d)
+    return salida
+
+
+def leer_manual(contenido):
+    """Convierte el manual operativo en Word (.docx) en el manual estructurado del expediente."""
+    m = {"general": {}, "cabecera": {}, "software": "", "periodicidad": "", "responsables": [], "documentos": [],
+         "procedimientos": [], "particularidades": [], "fechas": [], "accesos": [], "observaciones": [], "indicadores": [],
+         "cambios": [], "otros": []}
+    bloques = list(_bloques(contenido))
+    pendiente, seccion, titulo_proc = None, None, ""
+    descartadas = 0
+    for tipo, valor in bloques:
+        if tipo == "p":
+            n = _norm(valor)
+            sin_num = re.sub(r"^\d+\s*\\?\.?\s*", "", n)
+            if pendiente:
+                m["general"][pendiente] = valor.strip()
+                pendiente = None
+                continue
+            par = re.match(r"^(C[OÓ]DIGO|VERSI[OÓ]N|FECHA DE ELABORACI[OÓ]N|ELABOR[OÓ]|REVIS[OÓ]|APROB[OÓ])\s*:\s*(.+)$", valor.strip(), re.I)
+            if par:
+                m["cabecera"][CABECERA[_norm(par.group(1))]] = par.group(2).strip()
+                continue
+            if sin_num in CLAVES_GENERALES and not m["general"].get(CLAVES_GENERALES[sin_num]):
+                pendiente = CLAVES_GENERALES[sin_num]
+                continue
+            if valor.strip().startswith(("☒", "☑", "■")):
+                opcion = valor.strip()[1:].strip()
+                if seccion == "software_marca":
+                    m["software"] = opcion
+                else:
+                    m["periodicidad"] = opcion
+                continue
+            if valor.strip().startswith("☐"):
+                continue
+            if "SOFTWARE UTILIZADO" in n:
+                seccion = "software_marca"
+                continue
+            if "PERIODICIDAD" in n:
+                seccion = "periodicidad_marca"
+                continue
+            if "PARTICULARIDADES" in sin_num:
+                seccion = "particularidades"
+                continue
+            if "OBSERVACIONES" in sin_num:
+                seccion = "observaciones"
+                continue
+            if sin_num.startswith(("CONTROL DE CAMBIOS", "INDICADORES", "FECHAS IMPORTANTES", "CLAVES", "RESPONSABLES",
+                                   "DOCUMENTOS QUE", "PROCEDIMIENTO", "INFORMACION", "OBJETIVO", "ALCANCE")):
+                seccion = "titulo"
+                continue
+            if seccion in ("particularidades", "observaciones"):
+                if valor.lower().startswith(("dir.", "tel.")):
+                    continue
+                m[seccion].append(valor.strip())
+            elif seccion == "titulo" or seccion is None:
+                titulo_proc = valor.strip()  # puede ser el nombre del procedimiento que sigue
+            continue
+        filas = valor
+        if not filas or len(filas) < 2:
+            continue
+        t = [_norm(x) for x in filas[0]]
+        if "PASO" in t and "ACTIVIDAD" in t:
+            m["procedimientos"].append({"nombre": titulo_proc or f"Procedimiento {len(m['procedimientos']) + 1}",
+                                        "pasos": _tabla(filas, {"paso": ["PASO"], "actividad": ["ACTIVIDAD"], "responsable": ["RESPONSABLE"],
+                                                                "evidencia": ["EVIDENCIA"]})})
+            titulo_proc = ""
+        elif "CARGO" in t and "NOMBRE" in t:
+            m["responsables"] += _tabla(filas, {"cargo": ["CARGO"], "nombre": ["NOMBRE"], "funcion": ["FUNCION"]})
+        elif "DOCUMENTO" in t and "FRECUENCIA" in t:
+            m["documentos"] += _tabla(filas, {"documento": ["DOCUMENTO"], "frecuencia": ["FRECUENCIA"], "responsable": ["RESPONSABLE"],
+                                              "medio": ["MEDIO"]})
+        elif "PLATAFORMA" in t:
+            descartadas += sum(1 for x in t if any(p in x for p in PALABRAS_CLAVE))
+            m["accesos"] += _tabla(filas, {"plataforma": ["PLATAFORMA"], "usuario": ["USUARIO"], "responsable": ["RESPON"]})
+        elif "INDICADOR" in t:
+            m["indicadores"] += _tabla(filas, {"indicador": ["INDICADOR"], "meta": ["META"]})
+        elif "VERSION" in t and "DESCRIPCION" in t:
+            m["cambios"] += _tabla(filas, {"version": ["VERSION"], "fecha": ["FECHA"], "descripcion": ["DESCRIPCION"], "responsable": ["RESPONSABLE"]})
+        elif "ACTIVIDAD" in t and "FECHA" in t:
+            m["fechas"] += _tabla(filas, {"actividad": ["ACTIVIDAD"], "fecha": ["FECHA"]})
+        else:
+            m["otros"].append(filas)
+    for a in m["accesos"]:
+        a["clave"] = "En el gestor de contraseñas"
+    m["contrasenas_descartadas"] = bool(descartadas)
+    return m
+
+
+def limpiar(manual):
+    """Nunca se guarda una contraseña, aunque llegue en el manual editado a mano."""
+    manual = dict(manual or {})
+    accesos = []
+    for a in manual.get("accesos") or []:
+        accesos.append({k: str(v)[:200] for k, v in (a or {}).items()
+                        if k in ("plataforma", "usuario", "responsable") and not any(p in _norm(k) for p in PALABRAS_CLAVE)}
+                       | {"clave": "En el gestor de contraseñas"})
+    manual["accesos"] = accesos
+    return manual
+
+
+def _empresa(request, pk):
+    e = Empresa.objects.filter(pk=pk, organizacion=organizacion(request)).first()
+    if e is None:
+        raise NotFound("Cliente no encontrado en su organización.")
+    return e
+
+
+def _ficha(e):
+    return FichaCliente.objects.get_or_create(empresa=e)[0]
+
+
+@api_view(["GET", "PUT"])
+@permission_classes(PERMISOS)
+@parser_classes([JSONParser])
+def manual(request, pk):
+    e = _empresa(request, pk)
+    f = _ficha(e)
+    if request.method == "PUT":
+        f.manual = limpiar(request.data.get("manual"))
+        f.manual_actualizado = timezone.now()
+        f.save(update_fields=["manual", "manual_actualizado"])
+    return Response({"cliente": e.razon_social, "nit": e.nit, "manual": f.manual, "actualizado": f.manual_actualizado,
+                     "carpeta_drive": f.carpeta_drive})
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+@parser_classes([MultiPartParser, FormParser])
+def importar_manual(request, pk):
+    """Lee el manual operativo en Word (.docx). Con «registrar» lo guarda en el expediente (reemplaza el anterior)."""
+    e = _empresa(request, pk)
+    archivo = request.FILES.get("archivo")
+    if archivo is None or not archivo.name.lower().endswith(".docx"):
+        return Response({"error": "Adjunte el manual operativo en Word (.docx)."}, status=400)
+    try:
+        m = leer_manual(archivo.read())
+    except (zipfile.BadZipFile, KeyError, etree.XMLSyntaxError):
+        return Response({"error": "No pude leer el documento. Guárdelo como .docx (Word) e intente de nuevo."}, status=400)
+    avisos = []
+    if m.get("contrasenas_descartadas"):
+        avisos.append("El manual traía contraseñas: no se guardaron. Muévalas a un gestor de contraseñas y bórrelas del Word en Drive.")
+    nit = re.sub(r"\D", "", m["general"].get("nit", ""))
+    if nit and nit[:9] != e.nit[:9]:
+        avisos.append(f"El NIT del manual ({nit}) no coincide con el del cliente ({e.nit}).")
+    if str(request.data.get("registrar", "")).lower() in ("1", "true", "si"):
+        f = _ficha(e)
+        f.manual = limpiar(m)
+        f.manual_actualizado = timezone.now()
+        f.save(update_fields=["manual", "manual_actualizado"])
+    return Response({"manual": limpiar(m), "avisos": avisos})
+
+
+def _seg_json(s):
+    return {"id": s.id, "tipo": s.tipo, "tipo_nombre": s.get_tipo_display(), "texto": s.texto, "compromiso": s.compromiso,
+            "fecha_compromiso": s.fecha_compromiso, "responsable": _persona(s.responsable), "cumplido": s.cumplido,
+            "usuario": (s.usuario.get_full_name() or s.usuario.get_username()) if s.usuario_id else "", "creado": s.creado,
+            "vencido": bool(s.fecha_compromiso and not s.cumplido and s.fecha_compromiso < timezone.localdate())}
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+@parser_classes([JSONParser])
+def seguimiento(request, pk):
+    e = _empresa(request, pk)
+    if request.method == "POST":
+        d = request.data
+        texto = str(d.get("texto") or "").strip()
+        if not texto:
+            return Response({"texto": ["Escriba qué pasó."]}, status=400)
+        tipo = d.get("tipo") if d.get("tipo") in SeguimientoCliente.Tipo.values else SeguimientoCliente.Tipo.NOTA
+        fecha = None
+        if d.get("fecha_compromiso"):
+            try:
+                fecha = date.fromisoformat(str(d["fecha_compromiso"]))
+            except ValueError:
+                return Response({"fecha_compromiso": ["Fecha no válida."]}, status=400)
+        resp = Integrante.objects.filter(pk=d.get("responsable"), organizacion=organizacion(request)).first() if d.get("responsable") else None
+        s = SeguimientoCliente.objects.create(empresa=e, tipo=tipo, texto=texto[:4000], compromiso=str(d.get("compromiso") or "")[:300],
+                                              fecha_compromiso=fecha, responsable=resp, usuario=request.user)
+        return Response(_seg_json(s), status=201)
+    qs = SeguimientoCliente.objects.filter(empresa=e).select_related("responsable", "usuario")
+    return Response([_seg_json(s) for s in qs[:300]])
+
+
+@api_view(["PATCH"])
+@permission_classes(PERMISOS)
+@parser_classes([JSONParser])
+def seguimiento_cumplido(request, pk):
+    s = SeguimientoCliente.objects.filter(pk=pk, empresa__organizacion=organizacion(request)).first()
+    if s is None:
+        raise NotFound()
+    s.cumplido = bool(request.data.get("cumplido", True))
+    s.save(update_fields=["cumplido"])
+    return Response(_seg_json(s))
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+@parser_classes([JSONParser, MultiPartParser])
+@transaction.atomic
+def carpetas(request):
+    """Vincula la carpeta de Drive de cada cliente: [{nombre: «CLIENTE SAS - 901234567», url}] o un Excel con esas dos
+    columnas. El NIT se toma del nombre de la carpeta (como están en «ARCHIVO CLIENTES KAIZEN»)."""
+    org = organizacion(request)
+    if not puede_administrar(request, org):
+        return Response({"error": "Lo hace la gerencia o el administrador."}, status=403)
+    filas = request.data.get("carpetas") if isinstance(request.data.get("carpetas"), list) else []
+    archivo = request.FILES.get("archivo") if hasattr(request, "FILES") else None
+    if archivo is not None:
+        import openpyxl
+
+        ws = openpyxl.load_workbook(archivo, read_only=True, data_only=True).worksheets[0]
+        filas = [{"nombre": str(r[0] or ""), "url": str(r[1] or "")} for r in ws.iter_rows(values_only=True) if r and r[0] and r[1]]
+    vinculadas, sin_cliente = [], []
+    for c in filas:
+        nombre, url = str(c.get("nombre", "")), str(c.get("url", "")).strip()
+        nits = re.findall(r"\d{6,10}", nombre)
+        if not url.startswith("https://drive.google.com/") or not nits:
+            continue
+        e = Empresa.objects.filter(organizacion=org, nit=nits[-1][:10]).first() or Empresa.objects.filter(organizacion=org, nit=nits[-1][:9]).first()
+        if e is None:
+            sin_cliente.append(nombre)
+            continue
+        f = _ficha(e)
+        f.carpeta_drive = url[:500]
+        f.save(update_fields=["carpeta_drive"])
+        vinculadas.append(e.razon_social)
+    return Response({"vinculadas": vinculadas, "sin_cliente": sin_cliente})

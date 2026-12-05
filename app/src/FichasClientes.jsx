@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { Avatar } from "./Tareas";
+import { Carpeta, ManualOperativo, Seguimiento } from "./Expediente";
 
 const pesos = (v) => (v == null || v === "" ? "—" : Number(v).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }));
 const fechaCorta = (v) => (v ? new Date(`${v}T00:00:00`).toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) : "—");
@@ -34,6 +35,20 @@ export default function FichasClientes({ resumen, setMensaje, alCambiar }) {
     (filtro === "todos" || (filtro === "activos" ? c.activa : filtro === "sin-correo" ? c.activa && !c.correo_avisos : c.activa && !c.analista))
     && (!b || c.cliente.toLowerCase().includes(b) || c.nit.startsWith(b)));
   const cuenta = (f) => datos.clientes.filter((c) => c.activa && f(c)).length;
+  async function vincularCarpetas(e) {
+    const archivo = e.target.files[0];
+    e.target.value = "";
+    if (!archivo) return;
+    const fd = new FormData();
+    fd.append("archivo", archivo);
+    try {
+      const r = await api("/api/tareas/clientes/carpetas/", { method: "POST", body: fd });
+      setMensaje({ ok: `Carpetas vinculadas: ${r.vinculadas.length}.${r.sin_cliente.length ? ` Sin cliente en la plataforma: ${r.sin_cliente.join(", ")}.` : ""}` });
+      setRecarga((n) => n + 1);
+    } catch (err) {
+      setMensaje({ error: err.message });
+    }
+  }
 
   return (
     <div className="fichas-layout">
@@ -46,6 +61,11 @@ export default function FichasClientes({ resumen, setMensaje, alCambiar }) {
               <button key={id} className={filtro === id ? "activa" : ""} onClick={() => setFiltro(id)}>{nombre}</button>
             ))}
           </div>
+          {datos.administra && (
+            <label className="boton secundario" title="Excel con dos columnas: nombre de la carpeta («CLIENTE SAS - NIT») y enlace de Drive">
+              Vincular carpetas de Drive (Excel)<input type="file" accept=".xlsx" hidden onChange={vincularCarpetas} />
+            </label>
+          )}
         </div>
         <div className="desliza">
           <table className="tabla-fichas">
@@ -88,6 +108,7 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
   const [cerrarQuitadas, setCerrarQuitadas] = useState(true);
   const [errores, setErrores] = useState({});
   const [guardando, setGuardando] = useState(false);
+  const [pestana, setPestana] = useState("ficha");
   const administra = datos.administra;
 
   const llenar = (r) => {
@@ -95,7 +116,7 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
     setForm({
       tipo_persona: r.tipo_persona, regimen: r.regimen, analista: r.analista?.id ?? "", revisor: r.revisor?.id ?? "",
       obligaciones: new Set(r.obligaciones), correo_avisos: r.correo_avisos, contacto: r.contacto,
-      observaciones: r.observaciones, honorario_mensual: r.honorario_mensual ?? "", cobro: r.cobro ?? "", factura: r.factura ?? "",
+      observaciones: r.observaciones, carpeta_drive: r.carpeta_drive || "", honorario_mensual: r.honorario_mensual ?? "", cobro: r.cobro ?? "", factura: r.factura ?? "",
     });
   };
   useEffect(() => {
@@ -114,7 +135,7 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
 
   async function guardar(e) {
     e.preventDefault();
-    const cuerpo = { correo_avisos: form.correo_avisos, contacto: form.contacto, observaciones: form.observaciones };
+    const cuerpo = { correo_avisos: form.correo_avisos, contacto: form.contacto, observaciones: form.observaciones, carpeta_drive: form.carpeta_drive };
     if (administra) {
       Object.assign(cuerpo, {
         tipo_persona: form.tipo_persona, regimen: form.regimen,
@@ -148,6 +169,15 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
         <div><h3>{f.cliente}</h3><span className="sub">NIT {f.nit}{f.dv ? `-${f.dv}` : ""}</span></div>
         <button className="cerrar-detalle" onClick={cerrar} title="Cerrar">✕</button>
       </div>
+      <nav className="pestanas-ficha no-imprimir">
+        {[["ficha", "Ficha"], ["manual", "Manual operativo"], ["seguimiento", "Seguimiento"], ["carpeta", "Carpeta"]].map(([k, n]) => (
+          <button key={k} type="button" className={pestana === k ? "activa" : ""} onClick={() => setPestana(k)}>{n}</button>
+        ))}
+      </nav>
+      {pestana === "manual" && <ManualOperativo id={id} setMensaje={setMensaje} />}
+      {pestana === "seguimiento" && <Seguimiento id={id} integrantes={datos.integrantes} setMensaje={setMensaje} />}
+      {pestana === "carpeta" && <Carpeta url={f.carpeta_drive} />}
+      {pestana === "ficha" && <>
       <form onSubmit={guardar} className="formulario-ficha">
         <h4>Equipo</h4>
         <div className="dos">
@@ -178,6 +208,10 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
         </label>
         <label>Persona de contacto<input value={form.contacto} onChange={cambia("contacto")} maxLength={120} /></label>
         <label>Observaciones<textarea rows={3} value={form.observaciones} onChange={cambia("observaciones")} /></label>
+        <label>Carpeta de Drive del cliente
+          <input type="url" value={form.carpeta_drive} onChange={cambia("carpeta_drive")} placeholder="https://drive.google.com/drive/folders/…" />
+          {error("carpeta_drive")}
+        </label>
 
         <h4>Obligaciones</h4>
         <p className="ayuda">Con estas se generan las tareas de cada periodo. Al marcar una, se crean ya las tareas de los periodos que siguen vigentes.</p>
@@ -233,6 +267,7 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
           ))}
         </ul>
       )}
+      </>}
     </aside>
   );
 }

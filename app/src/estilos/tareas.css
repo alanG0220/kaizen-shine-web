@@ -156,3 +156,28 @@ button.cerrar-detalle { background: transparent; color: var(--suave); border: 0;
 .fila-resp { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
 .fila-resp input[type="number"] { width: 64px; }
 .responsabilidades button.enlace { background: none; border: 0; color: #2c6e91; padding: 0; cursor: pointer; font-weight: 400; }
+
+/* Expediente del cliente: manual operativo, seguimiento y carpeta */
+.pestanas-ficha { display: flex; gap: 4px; border-bottom: 1px solid var(--borde, #ddd); margin: 8px 0 12px; flex-wrap: wrap; }
+.pestanas-ficha button { background: none; border: none; border-bottom: 2px solid transparent; padding: 6px 10px; color: inherit; cursor: pointer; }
+.pestanas-ficha button.activa { border-bottom-color: var(--acento, #2f6fde); font-weight: 600; }
+.acciones-manual { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.acciones-manual .boton { cursor: pointer; }
+.datos-manual { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 0; }
+.datos-manual dt { font-size: 12px; opacity: .7; }
+.datos-manual dd { margin: 0; }
+.tabla-manual { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 8px; }
+.tabla-manual th, .tabla-manual td { border-bottom: 1px solid var(--borde, #e5e5e5); padding: 4px 6px; text-align: left; vertical-align: top; }
+.tabla-manual input { width: 100%; }
+.manual-operativo details { margin-bottom: 6px; }
+.manual-operativo summary { cursor: pointer; font-weight: 600; }
+.manual-operativo .aviso { background: #fff4d6; padding: 6px 8px; border-radius: 6px; }
+.bitacora { list-style: none; padding: 0; }
+.bitacora li { border-left: 3px solid var(--borde, #ddd); padding: 4px 10px; margin-bottom: 10px; }
+.bitacora li.rojo { border-left-color: #d33; }
+.bitacora p { margin: 2px 0; white-space: pre-wrap; }
+.tachado { text-decoration: line-through; opacity: .6; }
+@media print {
+  .no-imprimir, .cerrar-detalle { display: none !important; }
+  .ficha-cliente { position: static !important; width: auto !important; box-shadow: none !important; }
+}
