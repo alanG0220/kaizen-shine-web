@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, descargar } from "./api";
 import { LiquidacionImpuestos } from "./Impuestos";
+import Exogena from "./Exogena";
 import "./estilos/contabilidad.css";
 
 const pesos = (v) => Number(v || 0).toLocaleString("es-CO", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -39,7 +40,7 @@ export default function Contabilidad({ empresa, inicial }) {
       <div className="vistas">
         {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
           ["estados", "Estados financieros"], ["libros", "Libros"],
-          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["ventas-pos", "Ventas otros POS"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
+          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"], ["ventas-pos", "Ventas otros POS"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
           ...(r.puede_aprobar ? [["cierre", "Cierre de meses"], ["arranque", "Arranque"]] : [])]
           .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null))}>{n}</button>)}
       </div>
@@ -52,6 +53,7 @@ export default function Contabilidad({ empresa, inicial }) {
       {(vista === "cxc" || vista === "cxp") && <Cartera key={vista} tipo={vista.toUpperCase()} setMensaje={setMensaje} />}
       {vista === "recaudos" && <Recaudos puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "impuestos" && <LiquidacionImpuestos setMensaje={setMensaje} />}
+      {vista === "exogena" && <Exogena puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "certificados" && <Certificados setMensaje={setMensaje} />}
       {vista === "conciliacion" && <Conciliacion puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "ventas-pos" && <VentasOtrosPOS puede={r.puede_aprobar} setMensaje={setMensaje} />}

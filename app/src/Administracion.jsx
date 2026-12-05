@@ -358,6 +358,7 @@ function Configuraciones({ empresa, yo, ir }) {
   const items = [
     ["CONT", "Plan de cuentas", "Crear auxiliares, activar o inactivar cuentas.", () => ir("contabilidad", "plan")],
     ["CONT", "Formas de cobro y recaudos", "Subcuentas 1305 de tarjetas, Rappi, DiDi y su abono al banco.", () => ir("contabilidad", "recaudos")],
+    ["CONT", "Exógena: conceptos y topes", "Reglas cuenta → formato y concepto (nacional y Bogotá) que valida el contador.", () => ir("contabilidad", "exogena")],
     ["CONT", "Conciliación bancaria", "Extractos de los bancos cruzados contra la contabilidad.", () => ir("contabilidad", "conciliacion")],
     ["CONT", "Ventas de otros POS", "Reportes diarios de Gama, SoftRestaurant e Intuipos a la contabilidad.", () => ir("contabilidad", "ventas-pos")],
     ["CONT", "Apertura y migración", "Saldos iniciales y migración desde World Office.", () => ir("contabilidad", "arranque")],
