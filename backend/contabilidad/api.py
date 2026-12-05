@@ -724,3 +724,89 @@ def ventas_externas_importar(request):
     except Exception:  # noqa: BLE001 — archivo dañado o que no es Excel
         return _error("No pude abrir el archivo como Excel. Ábralo en Excel y guárdelo como .xlsx.")
     return Response(r)
+
+
+# --------------------------------------------------------------------------- conciliación bancaria
+def _extracto(request, pk, roles=LEE):
+    from .models import ExtractoBancario
+
+    e = _empresa(request, roles)
+    x = ExtractoBancario.objects.filter(empresa=e, pk=pk).select_related("cuenta").first()
+    if x is None:
+        raise NotFound("Extracto no encontrado.")
+    return x
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+@parser_classes([MultiPartParser])
+def conciliaciones(request):
+    from . import conciliacion as CB
+    from .models import ExtractoBancario
+
+    if request.method == "GET":
+        e = _empresa(request)
+        bancos = CuentaPUC.objects.filter(empresa=e, movimiento=True, activa=True).filter(
+            Q(codigo__startswith="1110") | Q(codigo__startswith="1120")).order_by("codigo")
+        return Response({
+            "bancos": [{"id": c.id, "codigo": c.codigo, "nombre": c.nombre} for c in bancos],
+            "extractos": [{"id": x.id, "cuenta": f"{x.cuenta.codigo} {x.cuenta.nombre}", "desde": x.desde, "hasta": x.hasta,
+                           "saldo_banco": x.saldo_final, "estado": x.estado, "estado_nombre": x.get_estado_display(),
+                           "lineas": x.lineas.count(), "pendientes": x.lineas.filter(movimiento__isnull=True).count()}
+                          for x in ExtractoBancario.objects.filter(empresa=e).select_related("cuenta")[:60]]})
+    e = _empresa(request, APRUEBA)
+    d = request.data
+    cuenta = CuentaPUC.objects.filter(empresa=e, pk=d.get("cuenta")).first()
+    archivo = request.FILES.get("archivo")
+    if cuenta is None or archivo is None:
+        return _error("Elija la cuenta de bancos y adjunte el extracto (Excel o CSV).")
+    desde, hasta = _fecha(d.get("desde"), None), _fecha(d.get("hasta"), None)
+    if not desde or not hasta or desde > hasta:
+        return _error("Indique el periodo del extracto (desde y hasta).")
+    try:
+        saldo = Decimal(str(d["saldo_final"]).replace(",", "")) if str(d.get("saldo_final", "")).strip() else None
+    except ArithmeticError:
+        return _error("Saldo final no válido.")
+    try:
+        x, r = CB.importar(e, cuenta, archivo, archivo.name, desde, hasta, saldo, request.user)
+    except S.ErrorContable as err:
+        return _error(err)
+    return Response({**r, **CB.informe(x)}, status=201)
+
+
+@api_view(["GET", "DELETE"])
+@permission_classes(PERMISOS)
+def conciliacion(request, pk):
+    from . import conciliacion as CB
+    from .models import ExtractoBancario
+
+    if request.method == "DELETE":
+        x = _extracto(request, pk, APRUEBA)
+        if x.estado == ExtractoBancario.Estado.CERRADO:
+            return _error("El extracto ya está conciliado y cerrado.")
+        x.delete()  # las notas bancarias registradas quedan en libros
+        return Response(status=204)
+    return Response(CB.informe(_extracto(request, pk)))
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def conciliacion_accion(request, pk, accion):
+    from . import conciliacion as CB
+
+    x = _extracto(request, pk, APRUEBA)
+    try:
+        if accion == "cruzar":
+            CB.cruzar_manual(x, request.data.get("linea"), request.data.get("movimiento"))
+        elif accion == "automatico":
+            CB.cruzar(x)
+        elif accion == "notas":
+            c = CB.registrar_notas(x, request.data.get("partidas") or [], request.user)
+            return Response({"comprobante": f"{c.clase}-{c.numero}", **CB.informe(x)}, status=201)
+        elif accion == "cerrar":
+            return Response(CB.cerrar(x))
+        else:
+            raise NotFound()
+    except S.ErrorContable as err:
+        return _error(err)
+    return Response(CB.informe(x))
