@@ -25,6 +25,17 @@ class ConFacturacion(BasePermission):
 PERMISOS = [ConEmpresaActiva, ConFacturacion]
 
 
+class ConFirma(BasePermission):
+    """Credenciales y resoluciones: las usa la facturación, el POS y también la contabilidad (documento soporte, RADIAN)."""
+    message = "La empresa no tiene activa la contabilidad, la facturación electrónica ni el POS."
+
+    def has_permission(self, request, view):
+        return bool({"CONT", "FACT", "POS"} & set(activos(empresa_activa(request))))
+
+
+PERMISOS_CONFIG = [ConEmpresaActiva, ConFirma]
+
+
 def _config(request, roles=("ADM", "CON", "AUX")):
     e = empresa_activa(request)
     if rol_en(request, e) not in roles:
@@ -56,14 +67,14 @@ def _resumen(e, c):
 
 
 @api_view(["GET"])
-@permission_classes(PERMISOS)
+@permission_classes(PERMISOS_CONFIG)
 def resumen(request):
     e, c = _config(request)
     return Response(_resumen(e, c))
 
 
 @api_view(["POST"])
-@permission_classes(PERMISOS)
+@permission_classes(PERMISOS_CONFIG)
 def credenciales(request):
     """Multipart: software_id, pin, test_set_id y el certificado, de una de dos formas: archivo (.p12) y clave,
     o llave (.key generada con la CSR) + certificado (.cer/.crt/.p7b que entrega la entidad) [+ clave_llave].
@@ -87,7 +98,7 @@ def credenciales(request):
 
 
 @api_view(["POST"])
-@permission_classes(PERMISOS)
+@permission_classes(PERMISOS_CONFIG)
 def resolucion(request):
     """Crea o actualiza una resolución de numeración con su clave técnica (cifrada)."""
     e, c = _config(request, ("ADM", "CON"))
@@ -118,7 +129,7 @@ def resolucion(request):
 
 
 @api_view(["POST"])
-@permission_classes(PERMISOS)
+@permission_classes(PERMISOS_CONFIG)
 def ambiente(request):
     """Pasar a producción: solo el administrador, y solo con todo listo."""
     e, c = _config(request, ("ADM",))
@@ -160,7 +171,7 @@ def _doc(request, pk):
 
 
 @api_view(["POST"])
-@permission_classes(PERMISOS)
+@permission_classes(PERMISOS_CONFIG)
 def consultar(request, pk):
     d = _doc(request, pk)
     try:
@@ -171,7 +182,7 @@ def consultar(request, pk):
 
 
 @api_view(["POST"])
-@permission_classes(PERMISOS)
+@permission_classes(PERMISOS_CONFIG)
 def reenviar(request, pk):
     d = _doc(request, pk)
     if d.estado == DocumentoElectronico.Estado.ACEPTADO:
@@ -225,7 +236,7 @@ def conceptos(request):
 
 
 @api_view(["GET"])
-@permission_classes(PERMISOS)
+@permission_classes(PERMISOS_CONFIG)
 def xml(request, pk):
     d = _doc(request, pk)
     r = HttpResponse(d.xml_firmado, content_type="application/xml")
@@ -330,7 +341,7 @@ def factura(request):
 
 
 @api_view(["GET", "POST"])
-@permission_classes(PERMISOS)
+@permission_classes(PERMISOS_CONFIG)
 def clientes(request):
     """GET ?q=: busca clientes (terceros) por NIT o nombre. POST: crea uno con lo mínimo para facturarle."""
     from django.db.models import Q
@@ -358,3 +369,67 @@ def clientes(request):
                                direccion=str(d.get("direccion", ""))[:200], municipio=str(d.get("municipio", ""))[:10],
                                telefono=str(d.get("telefono", ""))[:50])
     return Response({"id": t.id, "nit": t.nit, "dv": t.dv, "nombre": t.nombre, "correo": t.correo}, status=201)
+
+
+# --------------------------------------------------------------------------- documento soporte
+SUGERIDAS_DS = {"gasto": "519595", "por_pagar": "233595", "cuenta_retefuente": "236525", "cuenta_iva": "240810"}
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS_CONFIG)
+def documento_soporte(request):
+    """GET: cuentas sugeridas y resoluciones de documento soporte. POST: emite el documento soporte de una compra a un no
+    obligado a facturar: {tercero, lineas, forma_pago, medio_pago, no_residente, gasto, por_pagar, retefuente,
+    cuenta_retefuente, cuenta_iva, nota, resolucion}."""
+    from decimal import Decimal, InvalidOperation
+
+    from contabilidad.activos import cuenta_de_movimiento
+    from empresas.models import CuentaPUC
+    from terceros.models import Tercero
+
+    from .contable import parte_tercero
+    from .models import TipoDocumentoElectronico
+
+    e, c = _config(request, ("ADM", "CON", "AUX"))
+    rs = c.resoluciones.filter(tipo_documento=TipoDocumentoElectronico.DOCUMENTO_SOPORTE, activa=True,
+                               vigencia_desde__lte=date.today(), vigencia_hasta__gte=date.today())
+    if request.method == "GET":
+        sug = {k: cuenta_de_movimiento(e, v) for k, v in SUGERIDAS_DS.items()}
+        return Response({"resoluciones": [{"id": r.id, "texto": f"{r.prefijo} {r.numero_resolucion} ({r.consecutivo_actual}/{r.hasta})"} for r in rs],
+                         "sugeridas": {k: v and {"id": v.id, "texto": f"{v.codigo} {v.nombre}"} for k, v in sug.items()},
+                         "documentos": [_doc_json(d) for d in DocumentoElectronico.objects.filter(
+                             empresa=e, tipo=TipoDocumentoElectronico.DOCUMENTO_SOPORTE)[:50]]})
+    d = request.data
+    t = Tercero.objects.filter(pk=d.get("tercero")).first()
+    if t is None:
+        return Response({"error": "Elija el vendedor (no obligado a facturar)."}, status=400)
+    r = rs.filter(pk=d.get("resolucion")).first() if d.get("resolucion") else rs.order_by("-vigencia_hasta").first()
+    if r is None:
+        return Response({"error": "No hay una resolución de documento soporte vigente. Regístrela en Facturación electrónica › "
+                                  "Resoluciones (tipo «Documento soporte»)."}, status=400)
+    try:
+        retencion = Decimal(str(d.get("retefuente") or 0))
+    except InvalidOperation:
+        return Response({"error": "Retención no válida."}, status=400)
+    contable = {}
+    for k in ("gasto", "por_pagar", "cuenta_retefuente", "cuenta_iva"):
+        if d.get(k):
+            if not CuentaPUC.objects.filter(empresa=e, pk=d[k], movimiento=True, activa=True).exists():
+                return Response({"error": f"La cuenta de {k.replace('_', ' ')} no es una cuenta de movimiento activa."}, status=400)
+            contable[k] = int(d[k])
+    contable["retefuente"] = str(retencion)
+    try:
+        lineas = _lineas(d.get("lineas"))
+        if not lineas:
+            return Response({"error": "Agregue al menos una línea."}, status=400)
+        base = sum((l.base for l in lineas), Decimal(0))
+        if retencion < 0 or retencion > base:
+            return Response({"error": "La retención no puede ser negativa ni mayor que el valor de la compra."}, status=400)
+        if retencion and "cuenta_retefuente" not in contable:
+            return Response({"error": "Elija la cuenta de la retención en la fuente."}, status=400)
+        doc = E.emitir_documento_soporte(e, r, parte_tercero(t), lineas, forma_pago=str(d.get("forma_pago") or "1"),
+                                         medio_pago=str(d.get("medio_pago") or "10")[:3], no_residente=bool(d.get("no_residente")),
+                                         nota=str(d.get("nota", ""))[:500], contable=contable, origen=f"fe.ds:{request.user.id}")
+    except E.ErrorEmision as err:
+        return Response({"error": str(err)}, status=400)
+    return Response(_doc_json(doc), status=201)

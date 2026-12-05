@@ -255,6 +255,8 @@ class DocumentoElectronico(models.Model):
     referencia = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="notas",
                                    help_text="Factura que corrige una nota crédito o débito.")
     concepto = models.CharField("Concepto de corrección (DIAN)", max_length=1, blank=True)
+    contable = models.JSONField(default=dict, blank=True,
+                                help_text="Documento soporte: cuentas de gasto, por pagar y retención elegidas al emitirlo")
     creado = models.DateTimeField(auto_now_add=True)
     actualizado = models.DateTimeField(auto_now=True)
 

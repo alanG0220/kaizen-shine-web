@@ -124,8 +124,10 @@ def resolucion_pruebas(config):
 
 
 def _resolucion_ubl(r: ResolucionNumeracion):
+    # El documento soporte no usa clave técnica (su CUDS va con el PIN del software)
+    clave = "" if r.tipo_documento == TipoDocumentoElectronico.DOCUMENTO_SOPORTE else clave_tecnica(r)
     return U.Resolucion(numero=r.numero_resolucion, desde=r.desde, hasta=r.hasta, prefijo=r.prefijo,
-                        vigencia_desde=str(r.vigencia_desde), vigencia_hasta=str(r.vigencia_hasta), clave_tecnica=clave_tecnica(r))
+                        vigencia_desde=str(r.vigencia_desde), vigencia_hasta=str(r.vigencia_hasta), clave_tecnica=clave)
 
 
 @transaction.atomic
@@ -171,6 +173,38 @@ def emitir_factura(empresa, resolucion: ResolucionNumeracion, adquirente: U.Part
         prefijo=resolucion.prefijo, numero=numero, fecha=ahora, adquirente_documento=adquirente.documento,
         adquirente_nombre=adquirente.nombre, total=f.totales()["total"], cufe=cufe, nombre_archivo=f"fv{base}",
         xml_firmado=xml.decode("utf-8"), set_pruebas=set_pruebas, origen=origen)
+    if enviar:
+        transmitir(doc, cert)
+    return doc
+
+
+# --------------------------------------------------------------------------- documento soporte
+def emitir_documento_soporte(empresa, resolucion: ResolucionNumeracion, vendedor: U.Parte, lineas, *, forma_pago="1",
+                             medio_pago="10", no_residente=False, nota="", contable=None, origen="", enviar=True):
+    """Compra a un no obligado a facturar: la empresa numera, firma y envía el documento soporte (tipo 05)."""
+    if resolucion.tipo_documento != TipoDocumentoElectronico.DOCUMENTO_SOPORTE:
+        raise ErrorEmision("Use una resolución de numeración de documento soporte.")
+    if not vendedor.documento or not vendedor.nombre:
+        raise ErrorEmision("Indique el documento y el nombre del vendedor.")
+    config = empresa.config_fe
+    falta = faltantes(config)
+    if falta:
+        raise ErrorEmision("Para emitir el documento soporte falta: " + ", ".join(falta) + ".")
+    cert, pin_sw = certificado(config), pin(config)
+    ahora = timezone.localtime()
+    numero = siguiente_numero(resolucion)
+    f = U.Factura(emisor=vendedor, adquirente=parte_empresa(empresa), resolucion=_resolucion_ubl(resolucion), numero=numero,
+                  fecha=ahora.strftime("%Y-%m-%d"), hora=ahora.strftime("%H:%M:%S-05:00"), lineas=lineas,
+                  forma_pago=forma_pago, medio_pago=medio_pago, nota=nota, tipo_operacion="11" if no_residente else "10")
+    raiz, cuds = U.documento_soporte(f, config.software_id, pin_sw, config.ambiente)
+    xml = F.bytes_xml(F.firmar(raiz, cert))
+    consecutivo = DocumentoElectronico.objects.filter(empresa=empresa, ambiente=config.ambiente, fecha__year=ahora.year).count() + 1
+    doc = DocumentoElectronico.objects.create(
+        empresa=empresa, tipo=TipoDocumentoElectronico.DOCUMENTO_SOPORTE, ambiente=config.ambiente, resolucion=resolucion,
+        prefijo=resolucion.prefijo, numero=numero, fecha=ahora, adquirente_documento=vendedor.documento,
+        adquirente_nombre=vendedor.nombre, total=f.totales()["total"], cufe=cuds,
+        nombre_archivo=f"ds{U.nombre_archivo('', empresa.nit, ahora.year, consecutivo)}", xml_firmado=xml.decode("utf-8"),
+        origen=origen, contable=contable or {})
     if enviar:
         transmitir(doc, cert)
     return doc

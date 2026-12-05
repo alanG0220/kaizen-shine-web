@@ -223,7 +223,7 @@ export default function App() {
     { id: "productos", nombre: "Productos", modulo: "COST" },
     { id: "produccion", nombre: "Producción", modulo: "COST" },
     { id: "caja", nombre: "Caja", modulo: "POS" },
-    ...(["Administrador", "Contador", "Auxiliar"].includes(empresa?.rol) && (modulos.includes("FACT") || modulos.includes("POS"))
+    ...(["Administrador", "Contador", "Auxiliar"].includes(empresa?.rol) && ["FACT", "POS", "CONT"].some((m) => modulos.includes(m))
       ? [{ id: "fe", nombre: "Facturación electrónica" }] : []),
     ...(["Administrador", "Contador"].includes(empresa?.rol)
       ? [{ id: "auditoria-caja", nombre: "Auditoría de caja", modulo: "POS" }] : []),

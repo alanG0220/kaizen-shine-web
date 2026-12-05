@@ -120,6 +120,10 @@ CLASES = {
            "cantidad": "InvoicedQuantity", "total": "LegalMonetaryTotal", "esquema": "CUFE-SHA384"},
     "NC": {"raiz": "CreditNote", "perfil": "DIAN 2.1: Nota Crédito de Factura Electrónica de Venta", "linea": "CreditNoteLine",
            "cantidad": "CreditedQuantity", "total": "LegalMonetaryTotal", "esquema": "CUDE-SHA384", "personalizacion": "20"},
+    # Documento soporte en adquisiciones a no obligados: el vendedor es el «proveedor» (AccountingSupplierParty) y la
+    # empresa que compra es quien lo emite (AccountingCustomerParty, SoftwareProvider).
+    "DS": {"raiz": "Invoice", "perfil": "DIAN 2.1: documento soporte en adquisiciones efectuadas a no obligados a facturar.",
+           "linea": "InvoiceLine", "cantidad": "InvoicedQuantity", "total": "LegalMonetaryTotal", "esquema": "CUDS-SHA384"},
     "ND": {"raiz": "DebitNote", "perfil": "DIAN 2.1: Nota Débito de Factura Electrónica de Venta", "linea": "DebitNoteLine",
            "cantidad": "DebitedQuantity", "total": "RequestedMonetaryTotal", "esquema": "CUDE-SHA384", "personalizacion": "30"},
 }
@@ -235,6 +239,11 @@ def factura(f: Factura, software_id, pin, ambiente, nit_software=None):
     return _documento(f, "FV", software_id, pin, ambiente, nit_software)
 
 
+def documento_soporte(f: Factura, software_id, pin, ambiente, nit_software=None):
+    """Documento soporte: f.emisor = vendedor no obligado, f.adquirente = la empresa. tipo_operacion 10 residente, 11 no residente."""
+    return _documento(f, "DS", software_id, pin, ambiente, nit_software)
+
+
 def nota(n: Nota, software_id, pin, ambiente, nit_software=None):
     """Nota crédito o débito sobre una factura: devuelve (árbol XML sin firmar, cude)."""
     if n.clase not in ("NC", "ND") or n.referencia is None:
@@ -250,12 +259,16 @@ def _documento(f, clase, software_id, pin, ambiente, nit_software=None):
     t = f.totales()
     e, a = f.emisor, f.adquirente
     datos = (f.id, f.fecha, f.hora, t["base"], t["iva"], t["inc"], 0, t["total"], e.documento, a.documento)
-    codigo = C.cufe(*datos, f.resolucion.clave_tecnica, ambiente) if clase == "FV" else C.cude(*datos, pin, ambiente)
+    if clase == "DS":
+        codigo = C.cuds(f.id, f.fecha, f.hora, t["base"], t["iva"], t["total"], e.documento, a.documento, pin, ambiente)
+    else:
+        codigo = C.cufe(*datos, f.resolucion.clave_tecnica, ambiente) if clase == "FV" else C.cude(*datos, pin, ambiente)
+    software = a if clase == "DS" else e  # quien emite el documento ante la DIAN
     raiz = _raiz(clase)
 
     ext = _e(raiz, "ext:UBLExtensions")
     dian = _e(_e(_e(ext, "ext:UBLExtension"), "ext:ExtensionContent"), "sts:DianExtensions")
-    if clase == "FV":  # solo la factura lleva la resolución de numeración
+    if clase in ("FV", "DS"):  # la factura y el documento soporte llevan su resolución de numeración
         control = _e(dian, "sts:InvoiceControl")
         _e(control, "sts:InvoiceAuthorization", f.resolucion.numero)
         periodo = _e(control, "sts:AuthorizationPeriod")
@@ -270,27 +283,31 @@ def _documento(f, clase, software_id, pin, ambiente, nit_software=None):
        listAgencyName="United Nations Economic Commission for Europe",
        listSchemeURI="urn:oasis:names:specification:ubl:codelist:gc:CountryIdentificationCode-2.1")
     proveedor = _e(dian, "sts:SoftwareProvider")
-    _e(proveedor, "sts:ProviderID", nit_software or e.documento, **DIAN, schemeID=e.dv, schemeName="31")
+    _e(proveedor, "sts:ProviderID", nit_software or software.documento, **DIAN, schemeID=software.dv, schemeName="31")
     _e(proveedor, "sts:SoftwareID", software_id, **DIAN)
     _e(dian, "sts:SoftwareSecurityCode", C.codigo_seguridad_software(software_id, pin, f.id), **DIAN)
     _e(_e(dian, "sts:AuthorizationProvider"), "sts:AuthorizationProviderID", NIT_DIAN, **DIAN, schemeID="4", schemeName="31")
-    _e(dian, "sts:QRCode", C.texto_qr(f.id, f.fecha, f.hora, e.documento, a.documento, t["base"], t["iva"], t["inc"],
-                                      t["total"], codigo, ambiente))
+    if clase == "DS":
+        _e(dian, "sts:QRCode", C.texto_qr_ds(f.id, f.fecha, f.hora, e.documento, a.documento, t["base"], t["iva"], t["total"],
+                                             codigo, ambiente))
+    else:
+        _e(dian, "sts:QRCode", C.texto_qr(f.id, f.fecha, f.hora, e.documento, a.documento, t["base"], t["iva"], t["inc"],
+                                          t["total"], codigo, ambiente))
     firma = _e(_e(ext, "ext:UBLExtension"), "ext:ExtensionContent")
     _e(firma, "ds:Signature", Id="placeholder")
 
     _e(raiz, "cbc:UBLVersionID", "UBL 2.1")
-    _e(raiz, "cbc:CustomizationID", f.tipo_operacion if clase == "FV" else c["personalizacion"])
+    _e(raiz, "cbc:CustomizationID", f.tipo_operacion if clase in ("FV", "DS") else c["personalizacion"])
     _e(raiz, "cbc:ProfileID", c["perfil"])
     _e(raiz, "cbc:ProfileExecutionID", ambiente)
     _e(raiz, "cbc:ID", f.id)
     _e(raiz, "cbc:UUID", codigo, schemeID=ambiente, schemeName=c["esquema"])
     _e(raiz, "cbc:IssueDate", f.fecha)
     _e(raiz, "cbc:IssueTime", f.hora)
-    if clase == "FV":
+    if clase in ("FV", "DS"):
         if f.vence:
             _e(raiz, "cbc:DueDate", f.vence)
-        _e(raiz, "cbc:InvoiceTypeCode", f.tipo_factura)
+        _e(raiz, "cbc:InvoiceTypeCode", "05" if clase == "DS" else f.tipo_factura)
     elif clase == "NC":
         _e(raiz, "cbc:CreditNoteTypeCode", "91")
     if f.nota:
@@ -298,7 +315,7 @@ def _documento(f, clase, software_id, pin, ambiente, nit_software=None):
     _e(raiz, "cbc:DocumentCurrencyCode", "COP", listAgencyID="6",
        listAgencyName="United Nations Economic Commission for Europe", listID="ISO 4217 Alpha")
     _e(raiz, "cbc:LineCountNumeric", len(f.lineas))
-    if clase != "FV":
+    if clase in ("NC", "ND"):
         conceptos = CONCEPTOS_NC if clase == "NC" else CONCEPTOS_ND
         disc = _e(raiz, "cac:DiscrepancyResponse")
         _e(disc, "cbc:ReferenceID", f.referencia.numero)
@@ -327,6 +344,11 @@ def _documento(f, clase, software_id, pin, ambiente, nit_software=None):
         _e(il, "cbc:ID", i)
         _e(il, f"cbc:{c['cantidad']}", C.dos(l.cantidad), unitCode=l.unidad)
         _monto(il, "cbc:LineExtensionAmount", l.base)
+        if clase == "DS":  # forma de generación: 1 por operación (2 = acumulado semanal)
+            periodo = _e(il, "cac:InvoicePeriod")
+            _e(periodo, "cbc:StartDate", f.fecha)
+            _e(periodo, "cbc:DescriptionCode", "1")
+            _e(periodo, "cbc:Description", "Por operación")
         imp = {}
         for codigo_imp, pct in (("01", l.iva), ("04", l.inc)):
             if codigo_imp == "01" or pct:
