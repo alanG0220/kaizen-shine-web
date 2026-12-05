@@ -810,3 +810,27 @@ def conciliacion_accion(request, pk, accion):
     except S.ErrorContable as err:
         return _error(err)
     return Response(CB.informe(x))
+
+
+# --------------------------------------------------------------------------- certificados de retención
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def certificados(request):
+    """?tipo=fuente|iva|ica&desde=&hasta= → lista por tercero; con &tercero=<id> → el certificado de ese tercero."""
+    from . import certificados as CR
+
+    e = _empresa(request)
+    tipo = request.query_params.get("tipo", "fuente")
+    if tipo not in CR.TIPOS:
+        return _error("Tipo de certificado no válido (fuente, iva o ica).")
+    hoy = date.today()
+    desde = _fecha(request.query_params.get("desde"), date(hoy.year - 1, 1, 1))
+    hasta = _fecha(request.query_params.get("hasta"), date(hoy.year - 1, 12, 31))
+    tercero = Tercero.objects.filter(pk=request.query_params.get("tercero")).first() if request.query_params.get("tercero") else None
+    datos = CR.calcular(e, tipo, desde, hasta, tercero)
+    filas = [{"tercero_id": tid, "nit": d["tercero"].nit, "dv": d["tercero"].dv, "nombre": d["tercero"].nombre,
+              "base": d["base"], "retenido": d["retenido"], "conceptos": d["conceptos"]}
+             for tid, d in sorted(datos.items(), key=lambda x: x[1]["tercero"].nombre)]
+    return Response({"tipo": tipo, "nombre": CR.TIPOS[tipo]["nombre"], "desde": desde, "hasta": hasta,
+                     "retenedor": CR.retenedor(e), "expedido": hoy, "terceros": filas,
+                     "total": sum((f["retenido"] for f in filas), Decimal(0))})
