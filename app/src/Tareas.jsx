@@ -551,6 +551,7 @@ function Equipo({ resumen, ver, alCambiar, setMensaje }) {
       {resumen.sin_analista && <p className="alerta">Hay {resumen.sin_analista.pendientes} tareas pendientes sin analista asignado.</p>}
 
       {resumen.administra && <Avisos setMensaje={setMensaje} alCambiar={alCambiar} />}
+      {resumen.administra && <Responsabilidades setMensaje={setMensaje} alCambiar={alCambiar} />}
       {resumen.administra && (
         <div className="configurar">
           <form className="tarjeta" onSubmit={generar}>
@@ -560,7 +561,7 @@ function Equipo({ resumen, ver, alCambiar, setMensaje }) {
               <option value="">Obligación…</option>
               {resumen.tableros.map((b) => (
                 <optgroup key={b.id} label={b.nombre}>
-                  {b.obligaciones.map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}
+                  {b.obligaciones.filter((o) => o.activa !== false).map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}
                 </optgroup>
               ))}
             </select>
@@ -682,6 +683,85 @@ function Avisos({ setMensaje, alCambiar }) {
           </button>
         </>
       ))}
+    </div>
+  );
+}
+
+
+/** Responsabilidades (tableros) y obligaciones de la firma: crear, editar, activar y desactivar desde el portal. */
+
+const patchRuta = (ruta, datos) => api(ruta, { method: "PATCH", body: JSON.stringify(datos) });
+
+function Responsabilidades({ setMensaje, alCambiar }) {
+  const [d, setD] = useState(null);
+  const [abierta, setAbierta] = useState(false);
+  const [nuevoTablero, setNuevoTablero] = useState({ nombre: "", color: "#2c6e91" });
+  const [nueva, setNueva] = useState({ responsabilidad: "", nombre: "", abreviatura: "", calculo: "DIG", dias_internos: 3, requiere_revision: true });
+  const cargar = () => api("/api/tareas/tableros/").then(setD).catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => { if (abierta) cargar(); }, [abierta]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hecho = (texto) => (setMensaje({ ok: texto }), cargar(), alCambiar());
+  const fallo = (e) => setMensaje({ error: e.message });
+
+  const alternar = (ruta, item, nombre) => {
+    if (item.activa) {
+      const cerrar = window.confirm(`Desactivar «${nombre}»: deja de asignarse y de generar tareas.\n\n¿Pasar también sus tareas abiertas a «No aplica»? (Aceptar = sí, Cancelar = dejarlas abiertas)`);
+      patchRuta(ruta, { activa: false, cerrar_abiertas: cerrar })
+        .then((r) => hecho(`«${nombre}» desactivada${r.tareas_no_aplica ? `; ${r.tareas_no_aplica} tareas abiertas quedaron «No aplica»` : ""}.`)).catch(fallo);
+    } else {
+      patchRuta(ruta, { activa: true }).then(() => hecho(`«${nombre}» activada.`)).catch(fallo);
+    }
+  };
+  return (
+    <div className="tarjeta responsabilidades">
+      <div className="barra-resp">
+        <h4>Responsabilidades y obligaciones</h4>
+        <button className="secundario" onClick={() => setAbierta(!abierta)}>{abierta ? "Ocultar" : "Administrar"}</button>
+      </div>
+      <p className="ayuda">Cree aquí las responsabilidades (tableros) y sus obligaciones, sin importar el control. A cada cliente se le asignan en su ficha
+        (Clientes): al asignarle una obligación se le crean las tareas de los periodos vigentes, y al quitársela sus tareas abiertas quedan «No aplica».</p>
+      {abierta && d && <>
+        {d.tableros.map((t) => (
+          <fieldset key={t.id} className={t.activa ? "" : "inactiva"}>
+            <legend><i className="punto" style={{ background: t.color }} />{t.nombre}
+              <button className="enlace" onClick={() => alternar(`/api/tareas/tableros/${t.id}/`, t, t.nombre)}>{t.activa ? "Desactivar" : "Activar"}</button></legend>
+            <table className="tabla-resp"><tbody>
+              {t.obligaciones.map((o) => (
+                <tr key={o.id} className={o.activa ? "" : "inactiva"}>
+                  <td>{o.nombre}{o.abreviatura && <small className="sub"> · {o.abreviatura}</small>}</td>
+                  <td><small>{d.calculos.find((c) => c.id === o.calculo)?.nombre}</small></td>
+                  <td><small>{o.dias_internos} días antes{o.requiere_revision ? " · con revisión" : ""}</small></td>
+                  <td><small>{o.clientes} clientes</small></td>
+                  <td><button className="enlace" onClick={() => alternar(`/api/tareas/obligaciones/${o.id}/`, o, o.nombre)}>{o.activa ? "Desactivar" : "Activar"}</button></td>
+                </tr>
+              ))}
+              {t.obligaciones.length === 0 && <tr><td className="sub">Sin obligaciones.</td></tr>}
+            </tbody></table>
+          </fieldset>
+        ))}
+        <form className="fila-resp" onSubmit={(e) => (e.preventDefault(), post("/api/tareas/tableros/", nuevoTablero)
+          .then(() => (setNuevoTablero({ nombre: "", color: "#2c6e91" }), hecho("Responsabilidad creada."))).catch(fallo))}>
+          <b>Nueva responsabilidad</b>
+          <input required placeholder="Ej. Medios magnéticos" value={nuevoTablero.nombre} onChange={(e) => setNuevoTablero({ ...nuevoTablero, nombre: e.target.value })} />
+          <input type="color" value={nuevoTablero.color} onChange={(e) => setNuevoTablero({ ...nuevoTablero, color: e.target.value })} />
+          <button>Crear</button>
+        </form>
+        <form className="fila-resp" onSubmit={(e) => (e.preventDefault(), post("/api/tareas/obligaciones/", nueva)
+          .then(() => (setNueva({ ...nueva, nombre: "", abreviatura: "" }), hecho("Obligación creada. Asígnela a los clientes en su ficha y cargue sus fechas en el calendario."))).catch(fallo))}>
+          <b>Nueva obligación</b>
+          <select required value={nueva.responsabilidad} onChange={(e) => setNueva({ ...nueva, responsabilidad: e.target.value })}>
+            <option value="">Responsabilidad…</option>
+            {d.tableros.filter((t) => t.activa).map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+          </select>
+          <input required placeholder="Nombre" value={nueva.nombre} onChange={(e) => setNueva({ ...nueva, nombre: e.target.value })} />
+          <input placeholder="Abreviatura" maxLength={20} value={nueva.abreviatura} onChange={(e) => setNueva({ ...nueva, abreviatura: e.target.value })} />
+          <select value={nueva.calculo} onChange={(e) => setNueva({ ...nueva, calculo: e.target.value })}>
+            {d.calculos.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+          </select>
+          <label>Días antes <input type="number" min="0" max="30" value={nueva.dias_internos} onChange={(e) => setNueva({ ...nueva, dias_internos: e.target.value })} /></label>
+          <label className="campo-bool"><input type="checkbox" checked={nueva.requiere_revision} onChange={(e) => setNueva({ ...nueva, requiere_revision: e.target.checked })} />Requiere revisión</label>
+          <button>Crear</button>
+        </form>
+      </>}
     </div>
   );
 }

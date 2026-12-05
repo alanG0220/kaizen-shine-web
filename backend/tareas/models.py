@@ -48,6 +48,7 @@ class Responsabilidad(models.Model):
     nombre = models.CharField(max_length=80)
     color = models.CharField(max_length=7, default="#579bfc")
     orden = models.PositiveSmallIntegerField(default=0)
+    activa = models.BooleanField(default=True, help_text="Inactiva: sus obligaciones no se asignan ni generan tareas.")
 
     class Meta:
         ordering = ["orden", "nombre"]
@@ -71,6 +72,7 @@ class Obligacion(models.Model):
     requiere_revision = models.BooleanField(default=True, help_text="Las declaraciones no se presentan sin revisión.")
     dias_internos = models.PositiveSmallIntegerField(
         "Días hábiles de anticipación (fecha interna)", default=3)
+    activa = models.BooleanField(default=True, help_text="Inactiva: no se asigna a clientes ni genera tareas.")
 
     class Meta:
         ordering = ["responsabilidad__orden", "nombre"]

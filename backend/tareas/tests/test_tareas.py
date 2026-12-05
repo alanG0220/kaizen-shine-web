@@ -114,6 +114,9 @@ class ImportarYReglasTest(TestCase):
         self.assertEqual((ficha.analista, ficha.honorario_mensual), (self.ana, 1200000))
         self.assertEqual(Obligacion.objects.get(nombre__startswith="PILA").calculo, "PIL")
         self.assertFalse(Obligacion.objects.get(nombre="Conciliaciones bancarias").requiere_revision)
+        # Módulos según los servicios: ALFA lleva contabilidad mensual; BETA no tiene servicios con módulo
+        self.assertEqual(sorted(ficha.empresa.modulos.values_list("modulo", flat=True)), ["CONT"])
+        self.assertFalse(Tarea.objects.get(empresa__nit="900222334").empresa.modulos.exists())
         r2 = importar_control(self.org, hojas_de_prueba())  # se puede volver a correr
         self.assertEqual((r2["tareas_nuevas"], r2["tareas_actualizadas"], r2["clientes_nuevos"]), (0, 3, 0))
 

@@ -192,6 +192,8 @@ def generar_periodo(organizacion, obligacion, periodo):
     """
     feriados = festivos()
     creadas, sin_fecha = [], []
+    if not (obligacion.activa and obligacion.responsabilidad.activa):
+        return [], []
     fichas = FichaCliente.objects.filter(obligaciones=obligacion, empresa__organizacion=organizacion,
                                          empresa__activa=True).select_related("empresa")
     for f in fichas:
@@ -251,3 +253,49 @@ def metricas(tareas, hoy=None):
         _sumar(por_analista[t.analista_id], t, al)
     return (_cerrar(general), {k: _cerrar(v) for k, v in por_tablero.items()},
             {k: _cerrar(v) for k, v in por_analista.items()})
+
+
+# --------------------------------------------------------------------------- asignar y quitar obligaciones a un cliente
+NO_PROCEDE = "No procede: la obligación se quitó del cliente"
+
+
+def periodos_vigentes(obligacion, hoy=None):
+    """Periodos de la obligación que todavía no vencen: los del calendario y los que ya se generaron a otros clientes."""
+    hoy = hoy or timezone.localdate()
+    del_calendario = Vencimiento.objects.filter(obligacion=obligacion, fecha__gte=hoy).values_list("periodo", flat=True)
+    generados = Tarea.objects.filter(obligacion=obligacion, fecha_limite__gte=hoy).values_list("periodo", flat=True)
+    return sorted(set(del_calendario) | set(generados))
+
+
+def crear_tareas_vigentes(ficha, obligaciones, hoy=None):
+    """Al asignar obligaciones a un cliente, le crea las tareas de los periodos que siguen vigentes."""
+    e = ficha.empresa
+    if not e.activa:
+        return []
+    feriados, creadas = festivos(), []
+    for o in obligaciones:
+        if not (o.activa and o.responsabilidad.activa):
+            continue
+        for periodo in periodos_vigentes(o, hoy):
+            if Tarea.objects.filter(empresa=e, obligacion=o, periodo=periodo).exists():
+                continue
+            t = Tarea(organizacion=e.organizacion, empresa=e, obligacion=o, periodo=periodo,
+                      analista=ficha.analista, revisor=ficha.revisor)
+            calcular_fechas(t, feriados)
+            if t.fecha_limite and t.fecha_limite < (hoy or timezone.localdate()):
+                continue  # al cliente ya se le venció ese periodo con su dígito: no se crea vencida
+            t.save()
+            creadas.append(t)
+    return creadas
+
+
+def cerrar_no_procedentes(empresa, obligaciones, motivo=NO_PROCEDE):
+    """Las tareas abiertas de obligaciones que ya no aplican quedan «No aplica» (se ven en el historial)."""
+    abiertas = list(Tarea.objects.filter(empresa=empresa, obligacion__in=obligaciones, entregado=False)
+                    .exclude(estado__in=Tarea.CIERRAN))
+    fecha = timezone.localdate().strftime("%d/%m/%Y")
+    for t in abiertas:
+        t.estado = Tarea.Estado.NO_APLICA
+        t.observaciones = f"{t.observaciones}\n{motivo} ({fecha}).".strip()
+        t.save(update_fields=["estado", "observaciones", "actualizada"])
+    return abiertas

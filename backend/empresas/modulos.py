@@ -78,3 +78,30 @@ def ConModulo(codigo):
 
     _ConModulo.__name__ = f"ConModulo{codigo}"
     return _ConModulo
+
+
+def agregar(empresa, codigos):
+    """Agrega módulos a una empresa sin quitar los que ya tiene (reactiva los desactivados). Devuelve los nuevos."""
+    from django.utils import timezone
+
+    from .models import ModuloEmpresa
+
+    hoy, nuevos = timezone.localdate(), []
+    for c in sorted(set(codigos)):
+        me, creado = ModuloEmpresa.objects.get_or_create(empresa=empresa, modulo=c)
+        if creado:
+            nuevos.append(c)
+        elif not me.activo:
+            me.activo, me.desde, me.hasta = True, hoy, None
+            me.save()
+            nuevos.append(c)
+    return nuevos
+
+
+def quitar(empresa, codigos):
+    from django.utils import timezone
+
+    hoy = timezone.localdate()
+    for me in empresa.modulos.filter(activo=True, modulo__in=list(codigos)):
+        me.activo, me.hasta = False, hoy
+        me.save()

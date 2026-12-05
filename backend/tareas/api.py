@@ -89,8 +89,10 @@ def resumen(request):
     yo = S.integrante_de(request.user, org)
     return Response({
         "hoy": hoy, "general": general, "yo": _persona(yo), "administra": puede_administrar(request, org),
-        "tableros": [{"id": r.id, "nombre": r.nombre, "color": r.color, **por_tablero.get(r.id, S._cerrar(S._vacio())),
-                      "obligaciones": [{"id": o.id, "nombre": o.nombre} for o in r.obligaciones.all()]}
+        "tableros": [{"id": r.id, "nombre": r.nombre, "color": r.color, "activa": r.activa,
+                      **por_tablero.get(r.id, S._cerrar(S._vacio())),
+                      "obligaciones": [{"id": o.id, "nombre": o.nombre, "activa": o.activa and r.activa}
+                                       for o in r.obligaciones.all()]}
                      for r in Responsabilidad.objects.filter(organizacion=org).prefetch_related("obligaciones")],
         "equipo": [{**_persona(i), "activo": i.activo, **por_analista.get(i.id, S._cerrar(S._vacio()))}
                    for i in Integrante.objects.filter(organizacion=org)],
