@@ -12,6 +12,7 @@ import FacturacionElectronica from "./FacturacionElectronica";
 import Contabilidad from "./Contabilidad";
 import Administracion from "./Administracion";
 import CRM from "./CRM";
+import Tablero from "./Tablero";
 import AlarmasTributarias from "./AlarmasTributarias";
 import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Seguridad";
 import Produccion from "./Produccion";
@@ -189,7 +190,7 @@ export default function App() {
   const [yo, setYo] = useState(null);
   const [empresaId, setEmpresaId] = useState("");
   const [version, setVersion] = useState(0);
-  const [vista, setVista] = useState("documentos");
+  const [vista, setVista] = useState("inicio");
   const [subvista, setSubvista] = useState(null); // pantalla interna al llegar desde Administración
   const [recargaYo, setRecargaYo] = useState(0);
   useLatido(sesion);
@@ -213,6 +214,7 @@ export default function App() {
   // Venta por módulos: solo se muestra lo que la empresa tiene contratado.
   const modulos = empresa?.modulos || [];
   const pestanas = [
+    ...(empresa ? [{ id: "inicio", nombre: "Inicio" }] : []),
     ...(!yo.cliente ? [{ id: "tareas", nombre: "Tareas" }] : []),
     { id: "documentos", nombre: "Causación", modulo: "CONT" },
     ...(!yo.cliente ? [{ id: "contabilidad", nombre: "Contabilidad", modulo: "CONT" }] : []),
@@ -270,6 +272,8 @@ export default function App() {
           <Administracion key={empresa?.id || "plataforma"} empresa={empresa} yo={yo} ir={(id, sub) => (setSubvista(sub || null), setVista(id))} />
         ) : !empresa ? (
           <p className="centro">No tienes empresas asignadas. Pide acceso al administrador.</p>
+        ) : vistaActual === "inicio" ? (
+          <Tablero key={empresa.id} empresa={empresa} ir={(id) => (setSubvista(null), setVista(id))} />
         ) : vistaActual === "modulos" ? (
           <Modulos empresa={empresa} catalogo={yo.catalogo_modulos} pestanas={pestanas} ir={setVista} />
         ) : vistaActual === "productividad" ? (
