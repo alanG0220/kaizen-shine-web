@@ -214,3 +214,35 @@ class DepreciacionActivo(models.Model):
     class Meta:
         ordering = ["activo", "anio", "mes"]
         constraints = [models.UniqueConstraint(fields=["activo", "anio", "mes"], name="depreciacion_mes_unica")]
+
+
+class VentasExternas(models.Model):
+    """
+    Cuentas para contabilizar las ventas que un cliente registra en otro POS (Gama, SoftRestaurant, Intuipos…).
+    Una configuración por empresa y sistema; las formas de pago del reporte se asocian una a una con su cuenta.
+    """
+
+    class Sistema(models.TextChoices):
+        GAMA = "GAMA", "Gama"
+        SOFT = "SOFT", "SoftRestaurant (Sufres)"
+        INTU = "INTU", "Intuipos"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="ventas_externas")
+    sistema = models.CharField(max_length=4, choices=Sistema.choices)
+    cuenta_ingresos = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, related_name="+", null=True)
+    cuenta_descuentos = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, related_name="+", null=True, blank=True,
+                                          help_text="Vacía: los ingresos se registran netos de descuentos.")
+    cuenta_impuesto = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, related_name="+", null=True)
+    cuenta_propinas = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, related_name="+", null=True,
+                                        help_text="Cuenta 28: la propina es de los trabajadores, no ingreso.")
+    cuenta_domicilios = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    cuenta_por_identificar = models.ForeignKey(
+        "empresas.CuentaPUC", on_delete=models.PROTECT, related_name="+", null=True,
+        help_text="Donde queda el total del día cuando el reporte no trae formas de pago (se reclasifica después).")
+    formas = models.JSONField(default=dict, blank=True, help_text="{nombre de la forma de pago en el reporte: id de la cuenta}")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["empresa", "sistema"], name="ventas_externas_unica")]
+
+    def __str__(self):
+        return f"{self.empresa} · {self.get_sistema_display()}"
