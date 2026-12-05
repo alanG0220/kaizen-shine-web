@@ -1,9 +1,12 @@
 """API del segundo factor (TOTP) y de los respaldos por empresa."""
+import hmac
 import json
+import os
 
+from cryptography.fernet import InvalidToken
 from django.http import HttpResponse
 from django.utils import timezone
-from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
@@ -12,7 +15,7 @@ from actividad.api import entregar_sesion
 from empresas.models import es_admin_org, es_plataforma
 from empresas.tenancy import ConEmpresaActiva, empresa_activa
 
-from . import respaldo, totp
+from . import automaticos, respaldo, totp
 from .models import SegundoFactor
 
 
@@ -108,3 +111,46 @@ def descargar_respaldo(request):
     r = HttpResponse(json.dumps(datos, ensure_ascii=False, default=str), content_type="application/json")
     r["Content-Disposition"] = f'attachment; filename="{nombre}"'
     return r
+
+
+@api_view(["GET"])
+@permission_classes([ConEmpresaActiva])
+def respaldos_automaticos(request):
+    """Respaldos nocturnos guardados de la empresa activa."""
+    if not (es_plataforma(request.user) or es_admin_org(request.user)):
+        return Response({"error": "Solo el administrador ve los respaldos."}, status=403)
+    e = empresa_activa(request)
+    return Response({"respaldos": [{"nombre": n, "fecha": n[:10]} for n in automaticos.listar(e)],
+                     "configurado": bool(os.environ.get("RESPALDO_TOKEN"))})
+
+
+@api_view(["GET"])
+@permission_classes([ConEmpresaActiva])
+def descargar_automatico(request, nombre):
+    if not (es_plataforma(request.user) or es_admin_org(request.user)):
+        return Response({"error": "Solo el administrador descarga respaldos."}, status=403)
+    e = empresa_activa(request)
+    try:
+        contenido = automaticos.abrir(e, nombre)
+    except (FileNotFoundError, OSError):
+        return Response({"error": "Ese respaldo no existe."}, status=404)
+    except InvalidToken:
+        return Response({"error": "No se pudo descifrar: el respaldo se hizo con otra clave (RESPALDO_CLAVE)."}, status=409)
+    r = HttpResponse(contenido, content_type="application/json")
+    r["Content-Disposition"] = f'attachment; filename="respaldo-{e.nit}-{nombre[:10]}.json"'
+    return r
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def ejecutar_respaldos(request):
+    """Lo llama el programador de tareas cada noche con la cabecera X-Respaldo-Token (variable RESPALDO_TOKEN)."""
+    esperado = os.environ.get("RESPALDO_TOKEN", "")
+    if not esperado:
+        return Response(status=404)
+    if not hmac.compare_digest(request.headers.get("X-Respaldo-Token", ""), esperado):
+        return Response({"error": "No autorizado."}, status=403)
+    r = automaticos.respaldar_todas()
+    return Response({"fecha": r["fecha"], "empresas": len(r["respaldos"]), "errores": r["errores"]},
+                    status=500 if r["errores"] else 200)
