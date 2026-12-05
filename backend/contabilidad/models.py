@@ -21,6 +21,7 @@ class Clase(models.TextChoices):
     ANULACION = "ANU", "Anulación (reverso)"
     CIERRE = "CIE", "Cierre del ejercicio"
     ACTIVOS = "ACF", "Activos fijos (depreciación y bajas)"
+    ABONOS = "ABO", "Abonos de tarjetas y plataformas"
 
 
 class Periodo(models.Model):
