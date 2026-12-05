@@ -21,6 +21,7 @@ import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Segur
 import Produccion from "./Produccion";
 import AuditoriaCaja from "./InformeCaja";
 import Tareas from "./Tareas";
+import Portal from "./Portal";
 
 const pesos = (v) =>
   Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
@@ -217,6 +218,7 @@ export default function App() {
   // Venta por módulos: solo se muestra lo que la empresa tiene contratado.
   const modulos = empresa?.modulos || [];
   const pestanas = [
+    ...(yo.cliente ? [{ id: "portal", nombre: "Mi portal" }] : []),
     ...(empresa ? [{ id: "inicio", nombre: "Inicio" }] : []),
     ...(!yo.cliente ? [{ id: "tareas", nombre: "Tareas" }] : []),
     { id: "documentos", nombre: "Causación", modulo: "CONT" },
@@ -267,6 +269,8 @@ export default function App() {
         <AlarmasTributarias visible={yo.plataforma || yo.administrador || ["Administrador", "Contador"].includes(empresa?.rol)} />
         {vistaActual === "tareas" ? (
           <Tareas />
+        ) : vistaActual === "portal" ? (
+          <Portal />
         ) : vistaActual === "seguridad" ? (
           <Seguridad empresa={empresa} yo={yo} />
         ) : vistaActual === "plataforma" ? (

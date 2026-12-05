@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, descargar } from "./api";
 
 const fecha = (v) => (v ? new Date(v.length <= 10 ? `${v}T00:00:00` : v).toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const TIPOS = [["REU", "Reunión"], ["LLA", "Llamada"], ["WA", "WhatsApp"], ["COR", "Correo"], ["ENT", "Entrega de información"], ["NOV", "Novedad"], ["NOT", "Nota"]];
@@ -225,7 +225,19 @@ export function Carpeta({ url }) {
 export function RutinaMes({ id, setMensaje }) {
   const [periodo, setPeriodo] = useState(new Date().toISOString().slice(0, 7));
   const [d, setD] = useState(null);
-  const cargar = (p = periodo) => api(`/api/tareas/clientes/${id}/rutina/?periodo=${p}`).then(setD).catch((e) => setMensaje({ error: e.message }));
+  const [soportes, setSoportes] = useState([]);
+  const cargar = (p = periodo) => {
+    api(`/api/tareas/clientes/${id}/rutina/?periodo=${p}`).then(setD).catch((e) => setMensaje({ error: e.message }));
+    api(`/api/tareas/clientes/${id}/soportes/`).then(setSoportes).catch(() => {});
+  };
+  async function revisar(s, recibido) {
+    try {
+      await api(`/api/tareas/soportes/${s.id}/`, { method: "PATCH", body: JSON.stringify({ revisado: true, marcar_recibido: recibido }) });
+      cargar();
+    } catch (e) {
+      setMensaje({ error: e.message });
+    }
+  }
   useEffect(() => { cargar(); }, [id, periodo]);
 
   async function marcar(ruta, campo, valor) {
@@ -288,6 +300,30 @@ export function RutinaMes({ id, setMensaje }) {
                 ))}
               </tbody>
             </table>
+          )}
+          {soportes.length > 0 && (
+            <>
+              <h4>Archivos que subió el cliente {soportes.some((s) => !s.revisado) && <span className="contador alerta-roja">{soportes.filter((s) => !s.revisado).length} por revisar</span>}</h4>
+              <table className="tabla-manual">
+                <tbody>
+                  {soportes.slice(0, 40).map((s) => {
+                    const entrega = d.entregas.find((x) => x.id === s.entrega);
+                    return (
+                      <tr key={s.id}>
+                        <td><button type="button" className="enlace" onClick={() => descargar(`/api/portal/soportes/${s.id}/archivo/`, s.nombre).catch((e) => setMensaje({ error: e.message }))}>{s.nombre}</button>
+                          <br /><small className="sub">{entrega ? entrega.documento : s.descripcion || "Otros soportes"} · {fecha(s.creado)}{s.subido_por ? ` · ${s.subido_por}` : ""}</small></td>
+                        <td>{s.revisado ? "✔ Revisado" : (
+                          <>
+                            <button type="button" className="secundario" onClick={() => revisar(s, false)}>Revisado</button>
+                            {s.entrega && <button type="button" onClick={() => revisar(s, true)}>Revisado y recibido</button>}
+                          </>
+                        )}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </>
           )}
           {d.documentos_sin_frecuencia.length > 0 && <p className="sub">Sin recordatorio automático (frecuencia ocasional u otra): {d.documentos_sin_frecuencia.join(", ")}.</p>}
         </>
