@@ -1,0 +1,13 @@
+.cobros .kpis-cobro { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 10px 0; }
+.cobros .kpis-cobro .tarjeta { display: flex; flex-direction: column; padding: 12px; }
+.cobros .kpis-cobro b { font-size: 1.3rem; }
+.cobros .alerta { border-color: var(--error); color: var(--error); }
+.cobros tr.vencido td { background: #fbebeb; }
+.cobros .qr { max-width: 200px; border: 1px solid var(--borde); border-radius: 8px; margin: 8px 0; }
+.cobros .opcion { display: inline-flex; gap: 4px; margin-right: 12px; }
+.mi-suscripcion .pagar { border-left: 5px solid var(--primario); margin-bottom: 14px; }
+.mi-suscripcion .pagar.vencido { border-left-color: var(--error); }
+.mi-suscripcion .valor { font-size: 1.2rem; } .mi-suscripcion .valor b { font-size: 1.7rem; }
+.mi-suscripcion .medios { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+.mi-suscripcion .medios > div { display: flex; flex-direction: column; gap: 4px; }
+.mi-suscripcion .llave { font-size: 1.3rem; letter-spacing: .5px; }

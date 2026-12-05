@@ -253,7 +253,10 @@ def importar(empresa, cuenta, archivo, nombre, desde, hasta, saldo_final=None, u
     LineaExtracto.objects.bulk_create([LineaExtracto(extracto=ext, fecha=f, descripcion=d, referencia=r, valor=v)
                                        for f, d, r, v in lineas])
     cruzadas = cruzar(ext)
-    return ext, {"lineas": len(lineas), "cruzadas": cruzadas, "fuera_del_periodo": fuera}
+    from cobros.servicios import conciliar as conciliar_cobros
+
+    mensualidades = conciliar_cobros(ext)  # extracto de Kaizen BG: identifica quién pagó la mensualidad
+    return ext, {"lineas": len(lineas), "cruzadas": cruzadas, "fuera_del_periodo": fuera, "mensualidades_pagadas": mensualidades}
 
 
 def saldo_libros(cuenta, hasta):
