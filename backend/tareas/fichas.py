@@ -95,6 +95,7 @@ class CambioFicha(serializers.Serializer):
     cobro = serializers.CharField(max_length=20, allow_blank=True, required=False)
     factura = serializers.CharField(max_length=120, allow_blank=True, required=False)
     reasignar_abiertas = serializers.BooleanField(default=False)
+    cerrar_quitadas = serializers.BooleanField(default=True)
 
 
 @api_view(["GET", "PATCH"])
@@ -111,6 +112,7 @@ def detalle(request, pk):
         s.is_valid(raise_exception=True)
         d = s.validated_data
         reasignar = d.pop("reasignar_abiertas")
+        cerrar_quitadas = d.pop("cerrar_quitadas")
         restringidos = [c for c in d if c in SERVICIO + HONORARIOS]
         if restringidos and not administra:
             return Response({"error": "Las asignaciones, obligaciones y honorarios los cambia la gerencia o el administrador."},
@@ -123,22 +125,31 @@ def detalle(request, pk):
                     errores[rol] = ["No es integrante de la firma."]
         if "obligaciones" in d:
             ids = set(d["obligaciones"])
-            obligaciones = list(Obligacion.objects.filter(pk__in=ids, responsabilidad__organizacion=org))
+            obligaciones = list(Obligacion.objects.filter(pk__in=ids, responsabilidad__organizacion=org)
+                                .select_related("responsabilidad"))
             if len(obligaciones) != len(ids):
                 errores["obligaciones"] = ["Hay obligaciones que no son de la firma."]
             d["obligaciones"] = obligaciones
         if errores:
             return Response(errores, status=400)
+        cambios = {"tareas_creadas": 0, "tareas_no_aplica": 0}
         with transaction.atomic():
             obligaciones = d.pop("obligaciones", None)
             for campo, valor in d.items():
                 setattr(f, campo, valor)
             f.save()
             if obligaciones is not None:
+                antes = set(f.obligaciones.all())
                 f.obligaciones.set(obligaciones)
+                agregadas = [o for o in obligaciones if o not in antes]
+                quitadas = [o for o in antes if o not in set(obligaciones)]
+                cambios["tareas_creadas"] = len(S.crear_tareas_vigentes(f, agregadas, hoy))
+                if quitadas and cerrar_quitadas:
+                    cambios["tareas_no_aplica"] = len(S.cerrar_no_procedentes(e, quitadas))
             if reasignar:
                 cambio = {rol: d[rol] for rol in ("analista", "revisor") if rol in d}
                 if cambio:
                     _abiertas(e).update(**cambio)
         f = FichaCliente.objects.select_related("analista", "revisor").get(pk=f.pk)
+        return Response({**_json(e, f, administra, detalle=True, hoy=hoy), **cambios})
     return Response(_json(e, f, administra, detalle=True, hoy=hoy))
