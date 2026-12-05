@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, descargar } from "./api";
 
 const fecha = (v) => (v ? new Date(v.length <= 10 ? `${v}T00:00:00` : v).toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+const corta = (v) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).toLocaleDateString("es-CO", { day: "numeric", month: "short" }) : "—");
 const TIPOS = [["REU", "Reunión"], ["LLA", "Llamada"], ["WA", "WhatsApp"], ["COR", "Correo"], ["ENT", "Entrega de información"], ["NOV", "Novedad"], ["NOT", "Nota"]];
 const SUBCARPETAS = ["01 Legal", "02 Tributario", "03 Estados financieros", "04 Informes mensuales", "05 Laboral", "07 Gestión del cliente"];
 
@@ -293,7 +294,7 @@ export function RutinaMes({ id, setMensaje }) {
                   <tr key={x.id} className={x.atrasado ? "rojo" : ""}>
                     <td><input type="checkbox" checked={x.recibido} onChange={() => marcar(`/api/tareas/entregas/${x.id}/`, "recibido", !x.recibido)} /></td>
                     <td>{x.documento} <small className="sub">{x.frecuencia}</small></td>
-                    <td>{fecha(x.desde)} – {fecha(x.hasta)}{x.atrasado && <b> Atrasado</b>}</td>
+                    <td className="sin-salto">{x.desde === x.hasta ? corta(x.desde) : `${corta(x.desde)} – ${corta(x.hasta)}`}{x.atrasado && <b> Atrasado</b>}</td>
                     <td>{x.medio}</td>
                     <td>{x.avisos || "—"}</td>
                   </tr>

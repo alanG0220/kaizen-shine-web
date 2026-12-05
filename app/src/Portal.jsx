@@ -3,6 +3,7 @@ import { api, descargar } from "./api";
 import "./estilos/tareas.css";
 
 const fecha = (v) => (v ? new Date(v.length <= 10 ? `${v}T00:00:00` : v).toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+const corta = (v) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).toLocaleDateString("es-CO", { day: "numeric", month: "short" }) : "—");
 const pesos = (v) => (v == null || v === "" ? "—" : Number(v).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }));
 const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -70,7 +71,7 @@ export default function Portal() {
               {d.entregas.map((x) => (
                 <tr key={x.id} className={x.atrasado ? "rojo" : ""}>
                   <td>{x.documento} <small className="sub">{x.frecuencia}{x.medio ? ` · ${x.medio}` : ""}</small></td>
-                  <td>{fecha(x.desde)} – {fecha(x.hasta)}</td>
+                  <td className="sin-salto">{corta(x.desde)} – {corta(x.hasta)}</td>
                   <td>{x.recibido ? "✔ Recibido" : x.soportes ? `Enviado (${x.soportes}), en revisión` : x.atrasado ? <b>Atrasado</b> : "Pendiente"}</td>
                   <td>{!x.recibido && (
                     <label className="boton secundario">{subiendo === x.id ? "Subiendo…" : "Subir archivos"}

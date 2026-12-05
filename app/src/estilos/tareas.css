@@ -192,3 +192,11 @@ button.cerrar-detalle { background: transparent; color: var(--suave); border: 0;
 .portal-cliente { max-width: 960px; margin: 0 auto; }
 .portal-cliente .tarjeta { margin-bottom: 16px; }
 .portal-cliente .boton { display: inline-block; margin-top: 6px; }
+label.boton { display: inline-flex; align-items: center; cursor: pointer; padding: 8px 14px; border-radius: 8px; font-size: .9rem; font-weight: 600;
+  background: var(--primario); color: #fff; border: 1px solid var(--primario); }
+label.boton.secundario { background: transparent; color: var(--primario); border-color: var(--borde); }
+label.boton:hover { filter: brightness(1.05); }
+.detalle-tarea.ficha-cliente.ancha { width: min(760px, 62vw); }
+@media (max-width: 900px) { .detalle-tarea.ficha-cliente.ancha { width: 100vw; } }
+.sin-salto { white-space: nowrap; }
+.informe-mensual textarea, .seguimiento-cliente textarea, .manual-operativo textarea, .portal-cliente textarea { font: inherit; width: 100%; box-sizing: border-box; }
