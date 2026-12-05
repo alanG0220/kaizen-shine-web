@@ -12,7 +12,7 @@ const TABLAS = {
   responsables: { titulo: "Responsables", cols: [["cargo", "Cargo"], ["nombre", "Nombre"], ["funcion", "Función"]] },
   documentos: { titulo: "Documentos que entrega el cliente", cols: [["documento", "Documento"], ["frecuencia", "Frecuencia"], ["responsable", "Responsable"], ["medio", "Medio de entrega"]] },
   fechas: { titulo: "Fechas importantes", cols: [["actividad", "Actividad"], ["fecha", "Fecha"]] },
-  accesos: { titulo: "Accesos (sin contraseñas)", cols: [["plataforma", "Plataforma"], ["usuario", "Usuario"], ["responsable", "Responsable"]] },
+  accesos: { titulo: "Accesos (las claves están en Bitwarden)", cols: [["plataforma", "Plataforma"], ["usuario", "Usuario"], ["responsable", "Responsable"]] },
   indicadores: { titulo: "Indicadores", cols: [["indicador", "Indicador"], ["meta", "Meta"]] },
   cambios: { titulo: "Control de cambios", cols: [["version", "Versión"], ["fecha", "Fecha"], ["descripcion", "Descripción"], ["responsable", "Responsable"]] },
 };
@@ -213,12 +213,22 @@ export function Seguimiento({ id, integrantes, setMensaje }) {
   );
 }
 
-export function Carpeta({ url }) {
-  if (!url) return <p className="sub">Sin carpeta vinculada. Pegue el enlace de la carpeta de Drive del cliente en la pestaña Ficha (Contacto).</p>;
+export function Carpeta({ url, boveda }) {
   return (
     <div>
-      <p><a href={url} target="_blank" rel="noreferrer">Abrir la carpeta del cliente en Drive ↗</a></p>
-      <p className="ayuda">Estructura de la carpeta: {SUBCARPETAS.join(" · ")}. Los soportes (RUT, declaraciones, estados financieros, nómina) siguen en Drive; aquí se lleva la gestión.</p>
+      {url ? (
+        <>
+          <p><a href={url} target="_blank" rel="noreferrer">Abrir la carpeta del cliente en Drive ↗</a></p>
+          <p className="ayuda">Estructura de la carpeta: {SUBCARPETAS.join(" · ")}. Los soportes (RUT, declaraciones, estados financieros, nómina) siguen en Drive; aquí se lleva la gestión.</p>
+        </>
+      ) : <p className="sub">Sin carpeta vinculada. Pegue el enlace de la carpeta de Drive del cliente en la pestaña Ficha (Contacto).</p>}
+      {boveda !== null && boveda !== undefined && (
+        <>
+          <h4>🔐 Claves del cliente</h4>
+          {boveda ? <p><a href={boveda} target="_blank" rel="noreferrer">Abrir sus claves en Bitwarden ↗</a> <small className="sub">(pide su clave maestra)</small></p>
+            : <p className="sub">Sin enlace. Cree la carpeta del cliente en Bitwarden y pegue su enlace en la pestaña Ficha.</p>}
+        </>
+      )}
     </div>
   );
 }

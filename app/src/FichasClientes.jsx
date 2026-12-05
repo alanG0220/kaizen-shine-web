@@ -116,7 +116,7 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
     setForm({
       tipo_persona: r.tipo_persona, regimen: r.regimen, analista: r.analista?.id ?? "", revisor: r.revisor?.id ?? "",
       obligaciones: new Set(r.obligaciones), correo_avisos: r.correo_avisos, contacto: r.contacto,
-      observaciones: r.observaciones, carpeta_drive: r.carpeta_drive || "", honorario_mensual: r.honorario_mensual ?? "", cobro: r.cobro ?? "", factura: r.factura ?? "",
+      observaciones: r.observaciones, carpeta_drive: r.carpeta_drive || "", boveda_url: r.boveda_url || "", honorario_mensual: r.honorario_mensual ?? "", cobro: r.cobro ?? "", factura: r.factura ?? "",
     });
   };
   useEffect(() => {
@@ -136,6 +136,7 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
   async function guardar(e) {
     e.preventDefault();
     const cuerpo = { correo_avisos: form.correo_avisos, contacto: form.contacto, observaciones: form.observaciones, carpeta_drive: form.carpeta_drive };
+    if (f.ve_boveda) cuerpo.boveda_url = form.boveda_url;
     if (administra) {
       Object.assign(cuerpo, {
         tipo_persona: form.tipo_persona, regimen: form.regimen,
@@ -178,7 +179,7 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
       {pestana === "manual" && <ManualOperativo id={id} setMensaje={setMensaje} />}
       {pestana === "seguimiento" && <Seguimiento id={id} integrantes={datos.integrantes} setMensaje={setMensaje} />}
       {pestana === "informe" && <InformeMensual id={id} administra={administra} setMensaje={setMensaje} />}
-      {pestana === "carpeta" && <Carpeta url={f.carpeta_drive} />}
+      {pestana === "carpeta" && <Carpeta url={f.carpeta_drive} boveda={f.ve_boveda ? f.boveda_url : null} />}
       {pestana === "ficha" && <>
       <form onSubmit={guardar} className="formulario-ficha">
         <h4>Equipo</h4>
@@ -214,6 +215,13 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
           <input type="url" value={form.carpeta_drive} onChange={cambia("carpeta_drive")} placeholder="https://drive.google.com/drive/folders/…" />
           {error("carpeta_drive")}
         </label>
+        {f.ve_boveda && (
+          <label>Claves del cliente en Bitwarden (solo usted lo ve)
+            <input type="url" value={form.boveda_url} onChange={cambia("boveda_url")} placeholder="https://vault.bitwarden.com/#/vault?folderId=…" />
+            {error("boveda_url")}
+            <small className="ayuda">Pegue el enlace de la carpeta del cliente en Bitwarden. Nunca escriba aquí una contraseña.</small>
+          </label>
+        )}
 
         <h4>Obligaciones</h4>
         <p className="ayuda">Con estas se generan las tareas de cada periodo. Al marcar una, se crean ya las tareas de los periodos que siguen vigentes.</p>

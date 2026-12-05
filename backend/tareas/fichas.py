@@ -20,6 +20,7 @@ from .api import PERMISOS, _persona, organizacion, puede_administrar
 from .models import FichaCliente, Integrante, Obligacion, Tarea
 
 CONTACTO = ("correo_avisos", "contacto", "observaciones", "carpeta_drive")
+BOVEDA = ("boveda_url",)  # solo el administrador de la firma (o la plataforma)
 SERVICIO = ("tipo_persona", "regimen", "analista", "revisor", "obligaciones")
 HONORARIOS = ("honorario_mensual", "cobro", "factura")
 
@@ -37,6 +38,16 @@ def _empresa(request, pk):
 
 def _abiertas(empresa):
     return Tarea.objects.filter(empresa=empresa, entregado=False).exclude(estado__in=Tarea.CIERRAN)
+
+
+def _es_admin(request):
+    from empresas.models import es_admin_org, es_plataforma
+
+    return es_plataforma(request.user) or es_admin_org(request.user)
+
+
+def _boveda(request, f):
+    return {"boveda_url": f.boveda_url, "ve_boveda": True} if _es_admin(request) else {"ve_boveda": False}
 
 
 def _json(e, f, administra, detalle=False, hoy=None):
@@ -96,6 +107,14 @@ class CambioFicha(serializers.Serializer):
     cobro = serializers.CharField(max_length=20, allow_blank=True, required=False)
     factura = serializers.CharField(max_length=120, allow_blank=True, required=False)
     carpeta_drive = serializers.URLField(max_length=500, allow_blank=True, required=False)
+    boveda_url = serializers.URLField(max_length=500, allow_blank=True, required=False)
+
+    def validate_boveda_url(self, v):
+        from urllib.parse import urlparse
+
+        if v and (urlparse(v).scheme != "https" or not (urlparse(v).hostname or "").endswith(("bitwarden.com", "bitwarden.eu"))):
+            raise serializers.ValidationError("Pegue el enlace de la carpeta en Bitwarden (https://vault.bitwarden.com/…).")
+        return v
     reasignar_abiertas = serializers.BooleanField(default=False)
     cerrar_quitadas = serializers.BooleanField(default=True)
 
@@ -115,6 +134,8 @@ def detalle(request, pk):
         d = s.validated_data
         reasignar = d.pop("reasignar_abiertas")
         cerrar_quitadas = d.pop("cerrar_quitadas")
+        if any(c in d for c in BOVEDA) and not _es_admin(request):
+            return Response({"error": "El enlace a las claves solo lo maneja el administrador."}, status=403)
         restringidos = [c for c in d if c in SERVICIO + HONORARIOS]
         if restringidos and not administra:
             return Response({"error": "Las asignaciones, obligaciones y honorarios los cambia la gerencia o el administrador."},
@@ -153,5 +174,5 @@ def detalle(request, pk):
                 if cambio:
                     _abiertas(e).update(**cambio)
         f = FichaCliente.objects.select_related("analista", "revisor").get(pk=f.pk)
-        return Response({**_json(e, f, administra, detalle=True, hoy=hoy), **cambios})
-    return Response(_json(e, f, administra, detalle=True, hoy=hoy))
+        return Response({**_json(e, f, administra, detalle=True, hoy=hoy), **cambios, **_boveda(request, f)})
+    return Response({**_json(e, f, administra, detalle=True, hoy=hoy), **_boveda(request, f)})
