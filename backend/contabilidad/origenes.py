@@ -20,6 +20,7 @@ class Asiento:
     clase: str
     descripcion: str
     lineas: list
+    error: str = ""  # lo que falta para poder contabilizarlo (queda pendiente con este mensaje)
 
 
 def _venta(pk):
@@ -66,7 +67,14 @@ def _causacion(pk):
                    f"{d.get_tipo_display()} {d.prefijo}{d.numero} {nombre}".strip(), lineas)
 
 
-CARGADORES = {"pos.venta": _venta, "nomina.periodo": _periodo_nomina, "inventario.orden": _produccion,
+def _documento_fe(pk):
+    """Factura de venta, nota crédito o nota débito electrónica aceptada por la DIAN (las del POS van con la venta)."""
+    from facturacion_electronica.contable import asiento_documento
+
+    return asiento_documento(pk, Asiento)
+
+
+CARGADORES = {"fe.documento": _documento_fe, "pos.venta": _venta, "nomina.periodo": _periodo_nomina, "inventario.orden": _produccion,
               "documentos.causacion": _causacion}
 
 
@@ -87,6 +95,8 @@ def publicar(origen, usuario=None):
     if not lleva_contabilidad(a.empresa):
         return None
     try:
+        if a.error:
+            raise ErrorContable(a.error)
         with transaction.atomic():
             return contabilizar(a.empresa, a.fecha, a.clase, a.lineas, a.descripcion, origen=origen, usuario=usuario)
     except ErrorContable as e:

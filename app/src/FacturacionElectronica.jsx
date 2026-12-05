@@ -11,6 +11,7 @@ export default function FacturacionElectronica({ empresa }) {
   const [mensaje, setMensaje] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const [notaDe, setNotaDe] = useState(null); // factura sobre la que se hace una nota
+  const [facturando, setFacturando] = useState(false);
   const cargar = () => api("/api/fe/").then(setR).catch((e) => setMensaje({ error: e.message }));
   useEffect(() => { cargar(); }, []);
   if (!r) return <p className="vacio">{mensaje?.error || "Cargando…"}</p>;
@@ -64,8 +65,14 @@ export default function FacturacionElectronica({ empresa }) {
 
       <Resoluciones r={r} puede={puede} ocupado={ocupado} accion={accion} />
 
+      {puede && <CuentasFE setMensaje={setMensaje} />}
+
       <div className="tarjeta">
-        <h4>Documentos enviados</h4>
+        <div className="barra"><h4>Documentos enviados</h4>
+          {r.faltantes.length === 0 && <button disabled={ocupado} onClick={() => setFacturando(true)}>+ Factura de venta</button>}</div>
+        {facturando && <NuevaFactura ocupado={ocupado} cerrar={() => setFacturando(false)}
+          emitir={(cuerpo) => accion(() => api("/api/fe/facturas/", { method: "POST", body: JSON.stringify(cuerpo) }),
+            (x) => (setFacturando(false), `Factura ${x.numero}: ${x.estado_nombre.toLowerCase()}.${x.estado === "ACE" ? " Si la empresa lleva la contabilidad en Kaizen, ya quedó contabilizada." : ""}`))} />}
         {r.documentos.length === 0 ? <p className="sub">Aún no hay documentos.</p> : (
           <table className="tabla-fe">
             <thead><tr><th>Número</th><th>Fecha</th><th>Adquirente</th><th>Total</th><th>Estado</th><th /></tr></thead>
@@ -259,6 +266,136 @@ function Resoluciones({ r, puede, ocupado, accion }) {
           ))}</tbody>
         </table>
       )}
+    </div>
+  );
+}
+
+const VACIA = { descripcion: "", cantidad: "1", precio: "", iva: "19", inc: "0" };
+
+/** Factura electrónica de venta: cliente, líneas con IVA o impoconsumo, contado o crédito. */
+function NuevaFactura({ ocupado, cerrar, emitir }) {
+  const [cliente, setCliente] = useState(null);
+  const [q, setQ] = useState("");
+  const [ops, setOps] = useState([]);
+  const [nuevo, setNuevo] = useState(null);
+  const [lineas, setLineas] = useState([{ ...VACIA }]);
+  const [f, setF] = useState({ forma_pago: "1", medio_pago: "10", vence: "", nota: "" });
+  const [error, setError] = useState(null);
+  const buscar = (t) => {
+    setQ(t);
+    if (t.length < 2) return setOps([]);
+    api(`/api/fe/clientes/?q=${encodeURIComponent(t)}`).then(setOps).catch(() => {});
+  };
+  const crear = () => api("/api/fe/clientes/", { method: "POST", body: JSON.stringify(nuevo) })
+    .then((t) => (setCliente(t), setNuevo(null), setQ(`${t.nit} ${t.nombre}`))).catch((e) => setError(e.message));
+  const cambiar = (i, k) => (e) => setLineas(lineas.map((l, j) => (j === i ? { ...l, [k]: e.target.value } : l)));
+  const n = (v) => Number(v || 0);
+  const tot = lineas.reduce((t, l) => {
+    const base = n(l.cantidad) * n(l.precio);
+    return { base: t.base + base, iva: t.iva + base * n(l.iva) / 100, inc: t.inc + base * n(l.inc) / 100 };
+  }, { base: 0, iva: 0, inc: 0 });
+  const enviar = (e) => {
+    e.preventDefault();
+    setError(null);
+    if (!cliente) return setError("Elija o cree el cliente.");
+    emitir({ tercero: cliente.id, ...f, lineas: lineas.filter((l) => l.precio !== "").map((l) => ({ ...l, cantidad: n(l.cantidad), precio: n(l.precio), iva: n(l.iva), inc: n(l.inc) })) });
+  };
+  return (
+    <form className="nueva-factura" onSubmit={enviar}>
+      <h5>Nueva factura electrónica de venta</h5>
+      <div className="busca-cliente">
+        <label>Cliente
+          <input value={q} onChange={(e) => (buscar(e.target.value), setCliente(null))} placeholder="NIT, cédula o nombre" />
+        </label>
+        {ops.length > 0 && !cliente && <ul>{ops.map((t) => <li key={t.id} onMouseDown={() => (setCliente(t), setQ(`${t.nit} ${t.nombre}`), setOps([]))}><b>{t.nit}</b> {t.nombre}</li>)}</ul>}
+        {!cliente && !nuevo && <button type="button" className="enlace" onClick={() => setNuevo({ nit: q.replace(/\D/g, ""), nombre: "", tipo_persona: "1", correo: "", direccion: "", municipio: "" })}>+ Cliente nuevo</button>}
+      </div>
+      {nuevo && (
+        <div className="rejilla-fe">
+          <label>Tipo <select value={nuevo.tipo_persona} onChange={(e) => setNuevo({ ...nuevo, tipo_persona: e.target.value })}><option value="1">Persona jurídica (NIT)</option><option value="2">Persona natural (cédula)</option></select></label>
+          <label>NIT o cédula (sin DV) <input value={nuevo.nit} onChange={(e) => setNuevo({ ...nuevo, nit: e.target.value })} /></label>
+          <label>Nombre o razón social <input value={nuevo.nombre} onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} /></label>
+          <label>Correo (recibe la factura) <input type="email" value={nuevo.correo} onChange={(e) => setNuevo({ ...nuevo, correo: e.target.value })} /></label>
+          <label>Dirección <input value={nuevo.direccion} onChange={(e) => setNuevo({ ...nuevo, direccion: e.target.value })} /></label>
+          <label>Municipio (código DANE) <input value={nuevo.municipio} placeholder="11001" onChange={(e) => setNuevo({ ...nuevo, municipio: e.target.value })} /></label>
+          <div className="acciones"><button type="button" className="secundario" onClick={() => setNuevo(null)}>Cancelar</button><button type="button" onClick={crear}>Crear cliente</button></div>
+        </div>
+      )}
+      <table className="tabla-fe lineas-fe">
+        <thead><tr><th>Descripción</th><th>Cant.</th><th>Precio unitario sin impuestos</th><th>IVA %</th><th>INC %</th><th className="num">Subtotal</th><th /></tr></thead>
+        <tbody>{lineas.map((l, i) => (
+          <tr key={i}>
+            <td><input required value={l.descripcion} onChange={cambiar(i, "descripcion")} /></td>
+            <td><input type="number" min="0.01" step="any" value={l.cantidad} onChange={cambiar(i, "cantidad")} /></td>
+            <td><input type="number" min="0" step="any" required value={l.precio} onChange={cambiar(i, "precio")} /></td>
+            <td><select value={l.iva} onChange={cambiar(i, "iva")}>{["0", "5", "19"].map((x) => <option key={x}>{x}</option>)}</select></td>
+            <td><select value={l.inc} onChange={cambiar(i, "inc")}>{["0", "4", "8", "16"].map((x) => <option key={x}>{x}</option>)}</select></td>
+            <td className="num">{pesos(n(l.cantidad) * n(l.precio))}</td>
+            <td>{lineas.length > 1 && <button type="button" className="enlace" onClick={() => setLineas(lineas.filter((_, j) => j !== i))}>Quitar</button>}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+      <button type="button" className="secundario" onClick={() => setLineas([...lineas, { ...VACIA }])}>+ Línea</button>
+      <div className="rejilla-fe">
+        <label>Forma de pago <select value={f.forma_pago} onChange={(e) => setF({ ...f, forma_pago: e.target.value })}><option value="1">Contado</option><option value="2">Crédito</option></select></label>
+        {f.forma_pago === "2" && <label>Vence <input type="date" required value={f.vence} onChange={(e) => setF({ ...f, vence: e.target.value })} /></label>}
+        <label>Medio de pago <select value={f.medio_pago} onChange={(e) => setF({ ...f, medio_pago: e.target.value })}>
+          <option value="10">Efectivo</option><option value="42">Consignación bancaria</option><option value="47">Transferencia</option>
+          <option value="48">Tarjeta crédito</option><option value="49">Tarjeta débito</option><option value="ZZZ">Otro</option></select></label>
+        <label className="ancho">Nota <input value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} /></label>
+      </div>
+      <p className="totales-fe">Base {pesos(tot.base)} · IVA {pesos(tot.iva)} · INC {pesos(tot.inc)} · <b>Total {pesos(tot.base + tot.iva + tot.inc)}</b></p>
+      {error && <p className="error">{error}</p>}
+      <div className="acciones"><button type="button" className="secundario" onClick={cerrar}>Cancelar</button>
+        <button disabled={ocupado}>{ocupado ? "Enviando a la DIAN…" : "Emitir factura"}</button></div>
+    </form>
+  );
+}
+
+const NOMBRES_CUENTAS = { cuenta_ingresos: "Ingresos (41)", cuenta_devoluciones: "Devoluciones en ventas (4175)", cuenta_cartera: "Clientes, crédito (1305)",
+  cuenta_contado: "Caja o banco, contado (11)", cuenta_iva: "IVA generado (2408)", cuenta_inc: "Impoconsumo generado" };
+
+/** Cuentas con las que se contabilizan las facturas de venta y sus notas. */
+function CuentasFE({ setMensaje }) {
+  const [d, setD] = useState(null);
+  const [abierta, setAbierta] = useState(false);
+  const [cambios, setCambios] = useState({});
+  useEffect(() => { if (abierta) api("/api/fe/cuentas/").then(setD).catch((e) => setMensaje({ error: e.message })); }, [abierta]); // eslint-disable-line react-hooks/exhaustive-deps
+  const guardar = (datos) => api("/api/fe/cuentas/", { method: "POST", body: JSON.stringify(datos) })
+    .then((x) => (setD(x), setCambios({}), setMensaje({ ok: "Cuentas contables guardadas." }))).catch((e) => setMensaje({ error: e.message }));
+  const faltan = d && Object.values(d).some((c) => !c.id);
+  return (
+    <div className="tarjeta">
+      <div className="barra"><h4>Cuentas contables de las facturas</h4>
+        <button className="secundario" onClick={() => setAbierta(!abierta)}>{abierta ? "Ocultar" : "Configurar"}</button></div>
+      <p className="ayuda">Si la empresa lleva la contabilidad en Kaizen, cada factura y nota aceptada por la DIAN se contabiliza sola con estas cuentas
+        (las ventas del POS se contabilizan con su propia configuración).</p>
+      {abierta && d && <>
+        <table className="tabla-fe"><tbody>{Object.entries(NOMBRES_CUENTAS).map(([k, n]) => (
+          <tr key={k}><td>{n}</td><td>{d[k].texto || <span className="sub">Sin cuenta</span>}</td>
+            <td><BuscaCuentaFE alElegir={(c) => setCambios({ ...cambios, [k]: c })} />{cambios[k] && <small className="sub">→ {cambios[k].texto}</small>}</td></tr>
+        ))}</tbody></table>
+        <div className="acciones">
+          {faltan && <button type="button" className="secundario" onClick={() => guardar(Object.fromEntries(Object.entries(d).filter(([, c]) => !c.id && c.sugerida_id).map(([k, c]) => [k, c.sugerida_id])))}>Usar las sugeridas en las vacías</button>}
+          <button type="button" disabled={!Object.keys(cambios).length} onClick={() => guardar(Object.fromEntries(Object.entries(cambios).map(([k, c]) => [k, c.id])))}>Guardar cambios</button>
+        </div>
+      </>}
+    </div>
+  );
+}
+
+function BuscaCuentaFE({ alElegir }) {
+  const [q, setQ] = useState("");
+  const [ops, setOps] = useState([]);
+  const buscar = (t) => {
+    setQ(t);
+    if (!t) return setOps([]);
+    api(`/api/contabilidad/cuentas/?q=${encodeURIComponent(t)}&movimiento=1`).then((r) => setOps(r.cuentas.slice(0, 10))).catch(() => setOps([]));
+  };
+  return (
+    <div className="busca-cliente">
+      <input value={q} onChange={(e) => buscar(e.target.value)} placeholder="Cambiar: código o nombre" />
+      {ops.length > 0 && <ul>{ops.map((c) => <li key={c.id} onMouseDown={() => (alElegir({ id: c.id, texto: `${c.codigo} ${c.nombre}` }), setQ(`${c.codigo} ${c.nombre}`), setOps([]))}><b>{c.codigo}</b> {c.nombre}</li>)}</ul>}
     </div>
   );
 }

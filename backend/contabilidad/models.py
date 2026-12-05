@@ -14,6 +14,7 @@ class Clase(models.TextChoices):
     MANUAL = "MAN", "Comprobante contable"
     CAUSACION = "CAU", "Causación de compras"
     POS = "POS", "Venta POS"
+    FACTURACION = "FAC", "Facturación de venta"
     NOMINA = "NOM", "Nómina"
     PRODUCCION = "PRO", "Producción e inventario"
     SALDOS_INICIALES = "INI", "Saldos iniciales"

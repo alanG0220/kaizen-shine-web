@@ -231,3 +231,110 @@ def xml(request, pk):
     r = HttpResponse(d.xml_firmado, content_type="application/xml")
     r["Content-Disposition"] = f'attachment; filename="{d.nombre_archivo}.xml"'
     return r
+
+
+# --------------------------------------------------------------------------- facturas de venta y cuentas contables
+CUENTAS_FE = ("cuenta_ingresos", "cuenta_devoluciones", "cuenta_cartera", "cuenta_contado", "cuenta_iva", "cuenta_inc")
+
+
+def _cuentas_json(e, c):
+    from .contable import sugerir_cuentas
+
+    sug = sugerir_cuentas(e)
+    texto = lambda x: f"{x.codigo} {x.nombre}" if x else ""  # noqa: E731
+    return {k: {"id": getattr(c, f"{k}_id"), "texto": texto(getattr(c, k)), "sugerida": texto(sug[k]),
+                "sugerida_id": sug[k].id if sug[k] else None} for k in CUENTAS_FE}
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+def cuentas(request):
+    """Cuentas con las que se contabilizan las facturas de venta y sus notas. POST {campo: id de cuenta | null}."""
+    from empresas.models import CuentaPUC
+
+    e, c = _config(request, ("ADM", "CON") if request.method == "POST" else ("ADM", "CON", "AUX"))
+    if request.method == "POST":
+        for k in CUENTAS_FE:
+            if k not in request.data:
+                continue
+            v = request.data[k]
+            cuenta = CuentaPUC.objects.filter(empresa=e, pk=v, movimiento=True, activa=True).first() if v else None
+            if v and cuenta is None:
+                return Response({k: ["La cuenta no existe, no es de movimiento o está inactiva."]}, status=400)
+            setattr(c, k, cuenta)
+        c.save()
+    return Response(_cuentas_json(e, c))
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def factura(request):
+    """Emite una factura electrónica de venta:
+    {tercero, lineas: [{descripcion, cantidad, precio (sin impuestos), iva, inc, codigo}], forma_pago: 1 contado | 2 crédito,
+     medio_pago, vence (AAAA-MM-DD, crédito), nota, resolucion (opcional)}."""
+    from terceros.models import Tercero
+
+    from .contable import parte_tercero
+    from .models import TipoDocumentoElectronico
+
+    e, c = _config(request, ("ADM", "CON", "AUX"))
+    d = request.data
+    t = Tercero.objects.filter(pk=d.get("tercero")).first()
+    if t is None:
+        return Response({"error": "Elija el cliente (tercero)."}, status=400)
+    forma = str(d.get("forma_pago", "1"))
+    if forma not in ("1", "2"):
+        return Response({"error": "La forma de pago es 1 (contado) o 2 (crédito)."}, status=400)
+    vence = str(d.get("vence") or "")
+    if forma == "2":
+        try:
+            if date.fromisoformat(vence) < date.today():
+                return Response({"error": "El vencimiento no puede ser anterior a hoy."}, status=400)
+        except ValueError:
+            return Response({"error": "Indique la fecha de vencimiento de la factura a crédito."}, status=400)
+    rs = c.resoluciones.filter(tipo_documento=TipoDocumentoElectronico.FACTURA_VENTA, activa=True,
+                               vigencia_desde__lte=date.today(), vigencia_hasta__gte=date.today())
+    r = rs.filter(pk=d.get("resolucion")).first() if d.get("resolucion") else rs.order_by("-vigencia_hasta").first()
+    if r is None:
+        return Response({"error": "No hay una resolución de facturación electrónica vigente."}, status=400)
+    try:
+        lineas = _lineas(d.get("lineas"))
+        if not lineas:
+            return Response({"error": "Agregue al menos una línea."}, status=400)
+        doc = E.emitir_factura(e, r, parte_tercero(t), lineas, forma_pago=forma, medio_pago=str(d.get("medio_pago") or "10")[:3],
+                               vence=vence if forma == "2" else "", nota=str(d.get("nota", ""))[:500],
+                               origen=f"fe.manual:{request.user.id}")
+    except E.ErrorEmision as err:
+        return Response({"error": str(err)}, status=400)
+    return Response(_doc_json(doc), status=201)
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+def clientes(request):
+    """GET ?q=: busca clientes (terceros) por NIT o nombre. POST: crea uno con lo mínimo para facturarle."""
+    from django.db.models import Q
+
+    from empresas.plataforma import digito_verificacion
+    from terceros.models import Tercero
+
+    _config(request, ("ADM", "CON", "AUX"))
+    if request.method == "GET":
+        q = request.query_params.get("q", "").strip()
+        if len(q) < 2:
+            return Response([])
+        qs = Tercero.objects.filter(Q(nit__startswith=q) | Q(nombre__icontains=q)).order_by("nombre")[:20]
+        return Response([{"id": t.id, "nit": t.nit, "dv": t.dv, "nombre": t.nombre, "correo": t.correo} for t in qs])
+    d = request.data
+    nit = "".join(ch for ch in str(d.get("nit", "")) if ch.isdigit())
+    nombre = " ".join(str(d.get("nombre", "")).split())
+    if not nit or not nombre:
+        return Response({"error": "Indique el NIT o cédula y el nombre del cliente."}, status=400)
+    if Tercero.objects.filter(nit=nit).exists():
+        return Response({"error": "Ese cliente ya existe: búsquelo por su NIT."}, status=400)
+    juridica = str(d.get("tipo_persona", "1")) == "1"
+    t = Tercero.objects.create(nit=nit, dv=digito_verificacion(nit) if juridica else "", nombre=nombre[:250],
+                               tipo_persona="1" if juridica else "2", correo=str(d.get("correo", ""))[:254],
+                               direccion=str(d.get("direccion", ""))[:200], municipio=str(d.get("municipio", ""))[:10],
+                               telefono=str(d.get("telefono", ""))[:50])
+    return Response({"id": t.id, "nit": t.nit, "dv": t.dv, "nombre": t.nombre, "correo": t.correo}, status=201)

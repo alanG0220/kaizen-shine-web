@@ -262,7 +262,14 @@ def transmitir(doc: DocumentoElectronico, cert=None):
     except S.ErrorDIAN as e:
         doc.estado, doc.errores = DocumentoElectronico.Estado.ERROR, str(e)[:4000]
     doc.save()
+    _contabilizar(doc)
     return doc
+
+
+def _contabilizar(doc):
+    from ..contable import al_cambiar_estado
+
+    al_cambiar_estado(doc)
 
 
 def _guardar_respuesta(doc, r: S.Respuesta):
@@ -285,6 +292,7 @@ def consultar(doc: DocumentoElectronico):
         doc.estado = DocumentoElectronico.Estado.ACEPTADO if r.valido else DocumentoElectronico.Estado.RECHAZADO
     _guardar_respuesta(doc, r)
     doc.save()
+    _contabilizar(doc)
     return doc
 
 
