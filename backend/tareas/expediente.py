@@ -9,9 +9,9 @@ solo quedan la plataforma, el usuario y el responsable; la clave va en un gestor
 import io
 import re
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 
-from django.db import transaction
+from django.db import models, transaction
 from django.utils import timezone
 from lxml import etree
 from rest_framework.decorators import api_view, parser_classes, permission_classes
@@ -303,3 +303,93 @@ def carpetas(request):
         f.save(update_fields=["carpeta_drive"])
         vinculadas.append(e.razon_social)
     return Response({"vinculadas": vinculadas, "sin_cliente": sin_cliente})
+
+
+# --- Rutina mensual y entregas del cliente (desde el manual) -----------------------------------
+
+def _paso_json(p):
+    return {"id": p.id, "procedimiento": p.procedimiento, "actividad": p.actividad, "responsable": p.responsable,
+            "evidencia": p.evidencia, "hecho": p.hecho, "hecho_en": p.hecho_en,
+            "hecho_por": (p.hecho_por.get_full_name() or p.hecho_por.get_username()) if p.hecho_por_id else ""}
+
+
+def _entrega_json(e, hoy):
+    return {"id": e.id, "documento": e.documento, "frecuencia": e.get_frecuencia_display(), "medio": e.medio, "desde": e.desde,
+            "hasta": e.hasta, "esperado": e.esperado, "recibido": e.recibido, "recibido_en": e.recibido_en, "avisos": e.avisos,
+            "atrasado": not e.recibido and e.esperado <= hoy}
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+@parser_classes([JSONParser])
+def rutina(request, pk):
+    """GET ?periodo=AAAA-MM: los pasos del mes (se crean desde el manual al abrir) y las entregas del cliente.
+    POST {periodo}: regenera los pasos desde el manual actual, conservando los hechos."""
+    from . import rutina as R
+    from .models import EntregaCliente, PasoRutina
+
+    e = _empresa(request, pk)
+    f = _ficha(e)
+    try:
+        periodo = R.mes(request.data.get("periodo") if request.method == "POST" else request.query_params.get("periodo"))
+    except (ValueError, TypeError):
+        return Response({"periodo": ["Use AAAA-MM."]}, status=400)
+    R.generar_rutina(f, periodo, regenerar=request.method == "POST")
+    hoy = timezone.localdate()
+    R.asegurar_entregas(f, hoy)
+    fin = periodo.replace(day=28) + timedelta(days=4)
+    entregas = EntregaCliente.objects.filter(empresa=e).filter(
+        models.Q(desde__lt=fin, hasta__gte=periodo) | models.Q(recibido=False, esperado__lte=hoy))
+    return Response({
+        "periodo": f"{periodo:%Y-%m}", "tiene_manual": bool(f.manual), "avance": R.avance(e, periodo),
+        "pasos": [_paso_json(p) for p in PasoRutina.objects.filter(empresa=e, periodo=periodo).select_related("hecho_por").order_by("orden", "id")],
+        "entregas": [_entrega_json(x, hoy) for x in entregas.order_by("-desde", "documento")[:200]],
+        "documentos_sin_frecuencia": [str(d.get("documento")) for d in (f.manual or {}).get("documentos") or []
+                                      if d.get("documento") and not R.frecuencia(d.get("frecuencia"))],
+    })
+
+
+@api_view(["PATCH"])
+@permission_classes(PERMISOS)
+@parser_classes([JSONParser])
+def paso_hecho(request, pk):
+    from .models import PasoRutina
+
+    p = PasoRutina.objects.filter(pk=pk, empresa__organizacion=organizacion(request)).first()
+    if p is None:
+        raise NotFound()
+    p.hecho = bool(request.data.get("hecho", True))
+    p.hecho_por, p.hecho_en = (request.user, timezone.now()) if p.hecho else (None, None)
+    p.save(update_fields=["hecho", "hecho_por", "hecho_en"])
+    return Response(_paso_json(p))
+
+
+@api_view(["PATCH"])
+@permission_classes(PERMISOS)
+@parser_classes([JSONParser])
+def entrega_recibida(request, pk):
+    from .models import EntregaCliente
+
+    x = EntregaCliente.objects.filter(pk=pk, empresa__organizacion=organizacion(request)).first()
+    if x is None:
+        raise NotFound()
+    x.recibido = bool(request.data.get("recibido", True))
+    x.recibido_por, x.recibido_en = (request.user, timezone.now()) if x.recibido else (None, None)
+    x.save(update_fields=["recibido", "recibido_por", "recibido_en"])
+    return Response(_entrega_json(x, timezone.localdate()))
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+@parser_classes([JSONParser])
+def recordatorios(request):
+    """GET: a quién se le recordaría hoy la información pendiente. POST {empresas?}: enviar (gerencia/administrador)."""
+    from . import rutina as R
+
+    org = organizacion(request)
+    if request.method == "GET":
+        return Response(R.vista_previa(org))
+    if not puede_administrar(request, org):
+        return Response({"error": "Lo hace la gerencia o el administrador."}, status=403)
+    solo = request.data.get("empresas")
+    return Response(R.recordar(org, solo=set(map(int, solo)) if isinstance(solo, list) else None))

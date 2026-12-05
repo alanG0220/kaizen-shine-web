@@ -181,3 +181,8 @@ button.cerrar-detalle { background: transparent; color: var(--suave); border: 0;
   .no-imprimir, .cerrar-detalle { display: none !important; }
   .ficha-cliente { position: static !important; width: auto !important; box-shadow: none !important; }
 }
+.barra-avance { height: 6px; background: var(--borde, #e5e5e5); border-radius: 3px; overflow: hidden; margin-bottom: 8px; }
+.barra-avance i { display: block; height: 100%; background: #2e9d5b; }
+.paso-rutina { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; margin: 4px 0 4px 8px; }
+.paso-rutina small { grid-column: 2; }
+.tabla-manual tr.rojo td { color: #b42318; }

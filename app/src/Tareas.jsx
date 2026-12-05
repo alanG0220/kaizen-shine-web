@@ -551,6 +551,7 @@ function Equipo({ resumen, ver, alCambiar, setMensaje }) {
       {resumen.sin_analista && <p className="alerta">Hay {resumen.sin_analista.pendientes} tareas pendientes sin analista asignado.</p>}
 
       {resumen.administra && <Avisos setMensaje={setMensaje} alCambiar={alCambiar} />}
+      {resumen.administra && <RecordatoriosEntregas setMensaje={setMensaje} />}
       {resumen.administra && <Responsabilidades setMensaje={setMensaje} alCambiar={alCambiar} />}
       {resumen.administra && (
         <div className="configurar">
@@ -680,6 +681,64 @@ function Avisos({ setMensaje, alCambiar }) {
           </table>
           <button disabled={!elegidos.size || enviando} onClick={mandar}>
             {enviando ? "Enviando…" : `Enviar ${elegidos.size} ${elegidos.size === 1 ? "aviso" : "avisos"}`}
+          </button>
+        </>
+      ))}
+    </div>
+  );
+}
+
+function RecordatoriosEntregas({ setMensaje }) {
+  const [previa, setPrevia] = useState(null);
+  const [elegidos, setElegidos] = useState(new Set());
+  const [enviando, setEnviando] = useState(false);
+  async function ver() {
+    try {
+      const p = await api("/api/tareas/entregas/recordatorios/");
+      setPrevia(p);
+      setElegidos(new Set(p.filter((c) => c.correo).map((c) => c.empresa_id)));
+    } catch (e) {
+      setMensaje({ error: e.message });
+    }
+  }
+  async function mandar() {
+    setEnviando(true);
+    try {
+      const r = await post("/api/tareas/entregas/recordatorios/", { empresas: [...elegidos] });
+      setMensaje({ ok: `Recordatorios enviados: ${r.enviados} clientes (${r.documentos} documentos).`
+        + (r.fallidos.length ? ` No se pudieron enviar: ${r.fallidos.join(", ")}.` : "") });
+      setPrevia(null);
+    } catch (e) {
+      setMensaje({ error: e.message });
+    } finally {
+      setEnviando(false);
+    }
+  }
+  const alternar = (id) => {
+    const s = new Set(elegidos);
+    s.has(id) ? s.delete(id) : s.add(id);
+    setElegidos(s);
+  };
+  return (
+    <div className="tarjeta avisos-clientes">
+      <h4>📥 Información pendiente de los clientes</h4>
+      <p className="ayuda">Según el manual operativo de cada cliente (documentos con frecuencia diaria, semanal, quincenal o mensual). Se recuerda cuando pasó la fecha esperada y no se ha marcado «Recibido» en la rutina del cliente: hasta 3 veces, cada 3 días. También corre a diario en el servidor.</p>
+      <button className="secundario" onClick={ver}>Ver a quién se le recuerda</button>
+      {previa && (previa.length === 0 ? <p className="sub">Nadie tiene información atrasada.</p> : (
+        <>
+          <table className="tabla-avisos">
+            <tbody>
+              {previa.map((c) => (
+                <tr key={c.empresa_id} className={c.correo ? "" : "sin-correo"}>
+                  <td><input type="checkbox" disabled={!c.correo} checked={elegidos.has(c.empresa_id)} onChange={() => alternar(c.empresa_id)} /></td>
+                  <td><b>{c.cliente}</b><br /><small className="sub">{c.correo || "Sin correo para avisos: agréguelo en la ficha del cliente"}</small></td>
+                  <td className="sub">{c.documentos.map((d) => `${d.documento} (${fechaCorta(d.desde)}–${fechaCorta(d.hasta)})`).join(" · ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button disabled={!elegidos.size || enviando} onClick={mandar}>
+            {enviando ? "Enviando…" : `Enviar ${elegidos.size} ${elegidos.size === 1 ? "recordatorio" : "recordatorios"}`}
           </button>
         </>
       ))}
