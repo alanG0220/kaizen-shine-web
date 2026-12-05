@@ -270,7 +270,8 @@ function Resoluciones({ r, puede, ocupado, accion }) {
   );
 }
 
-const VACIA = { descripcion: "", cantidad: "1", precio: "", iva: "19", inc: "0" };
+const VACIA = { descripcion: "", cantidad: "1", precio: "", iva: "0", inc: "0" };
+const num = (v) => String(Number(v));
 
 /** Factura electrónica de venta: cliente, líneas con IVA o impoconsumo, contado o crédito. */
 function NuevaFactura({ ocupado, cerrar, emitir }) {
@@ -281,6 +282,11 @@ function NuevaFactura({ ocupado, cerrar, emitir }) {
   const [lineas, setLineas] = useState([{ ...VACIA }]);
   const [f, setF] = useState({ forma_pago: "1", medio_pago: "10", vence: "", nota: "" });
   const [error, setError] = useState(null);
+  const [tarifas, setTarifas] = useState(null); // las de la tabla nacional que rige hoy (no van escritas en la pantalla)
+  useEffect(() => { api("/api/tributario/tarifas/").then(setTarifas).catch(() => setTarifas({ iva: [], inc: [] })); }, []);
+  const opcionesIva = ["0", ...(tarifas?.iva || []).map((x) => num(x.tarifa)).filter((x) => x !== "0")];
+  const opcionesInc = ["0", ...(tarifas?.inc || []).map((x) => num(x.tarifa)).filter((x) => x !== "0")];
+  const nombre = (lista, v) => (tarifas?.[lista] || []).find((x) => num(x.tarifa) === v)?.nombre;
   const buscar = (t) => {
     setQ(t);
     if (t.length < 2) return setOps([]);
@@ -303,6 +309,9 @@ function NuevaFactura({ ocupado, cerrar, emitir }) {
   return (
     <form className="nueva-factura" onSubmit={enviar}>
       <h5>Nueva factura electrónica de venta</h5>
+      {tarifas && (tarifas.tabla
+        ? <p className={tarifas.validada ? "sub" : "alerta"}>Tarifas de IVA e impoconsumo de «{tarifas.tabla}»{tarifas.validada ? "" : " (en borrador: pida al contador validarla)"}.</p>
+        : <p className="alerta">No hay tabla nacional de tarifas vigente: solo se puede facturar sin impuestos hasta crearla.</p>)}
       <div className="busca-cliente">
         <label>Cliente
           <input value={q} onChange={(e) => (buscar(e.target.value), setCliente(null))} placeholder="NIT, cédula o nombre" />
@@ -328,8 +337,8 @@ function NuevaFactura({ ocupado, cerrar, emitir }) {
             <td><input required value={l.descripcion} onChange={cambiar(i, "descripcion")} /></td>
             <td><input type="number" min="0.01" step="any" value={l.cantidad} onChange={cambiar(i, "cantidad")} /></td>
             <td><input type="number" min="0" step="any" required value={l.precio} onChange={cambiar(i, "precio")} /></td>
-            <td><select value={l.iva} onChange={cambiar(i, "iva")}>{["0", "5", "19"].map((x) => <option key={x}>{x}</option>)}</select></td>
-            <td><select value={l.inc} onChange={cambiar(i, "inc")}>{["0", "4", "8", "16"].map((x) => <option key={x}>{x}</option>)}</select></td>
+            <td><select value={l.iva} onChange={cambiar(i, "iva")}>{opcionesIva.map((x) => <option key={x} value={x} title={nombre("iva", x)}>{x}{nombre("iva", x) ? ` · ${nombre("iva", x)}` : ""}</option>)}</select></td>
+            <td><select value={l.inc} onChange={cambiar(i, "inc")}>{opcionesInc.map((x) => <option key={x} value={x} title={nombre("inc", x)}>{x}{nombre("inc", x) ? ` · ${nombre("inc", x)}` : ""}</option>)}</select></td>
             <td className="num">{pesos(n(l.cantidad) * n(l.precio))}</td>
             <td>{lineas.length > 1 && <button type="button" className="enlace" onClick={() => setLineas(lineas.filter((_, j) => j !== i))}>Quitar</button>}</td>
           </tr>

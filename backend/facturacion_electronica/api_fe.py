@@ -266,6 +266,22 @@ def cuentas(request):
     return Response(_cuentas_json(e, c))
 
 
+def _tarifas_permitidas(lineas):
+    """Con una tabla nacional validada, solo se facturan las tarifas de IVA e impoconsumo que rigen hoy."""
+    from tributario.alarmas import tarifas_para_facturar
+
+    t = tarifas_para_facturar(date.today())
+    if not t["validada"] or not (t["iva"] or t["inc"]):
+        return None
+    iva, inc = {x["tarifa"] for x in t["iva"]}, {x["tarifa"] for x in t["inc"]}
+    for l in lineas:
+        if l.iva and l.iva not in iva:
+            return f"El IVA del {l.iva} % no está en las tarifas vigentes ({t['tabla']})."
+        if l.inc and l.inc not in inc:
+            return f"El impoconsumo del {l.inc} % no está en las tarifas vigentes ({t['tabla']})."
+    return None
+
+
 @api_view(["POST"])
 @permission_classes(PERMISOS)
 def factura(request):
@@ -301,6 +317,9 @@ def factura(request):
         lineas = _lineas(d.get("lineas"))
         if not lineas:
             return Response({"error": "Agregue al menos una línea."}, status=400)
+        error = _tarifas_permitidas(lineas)
+        if error:
+            return Response({"error": error}, status=400)
         doc = E.emitir_factura(e, r, parte_tercero(t), lineas, forma_pago=forma, medio_pago=str(d.get("medio_pago") or "10")[:3],
                                vence=vence if forma == "2" else "", nota=str(d.get("nota", ""))[:500],
                                origen=f"fe.manual:{request.user.id}")
