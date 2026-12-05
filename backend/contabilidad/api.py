@@ -1,5 +1,5 @@
 """API del libro contable (módulo Contabilidad), siempre sobre la empresa activa."""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db.models import Q, Sum
@@ -834,3 +834,45 @@ def certificados(request):
     return Response({"tipo": tipo, "nombre": CR.TIPOS[tipo]["nombre"], "desde": desde, "hasta": hasta,
                      "retenedor": CR.retenedor(e), "expedido": hoy, "terceros": filas,
                      "total": sum((f["retenido"] for f in filas), Decimal(0))})
+
+
+# --------------------------------------------------------------------------- liquidación de impuestos y conciliación
+def _tarifa(request, clave="tarifa"):
+    v = request.query_params.get(clave)
+    if v in (None, ""):
+        return None
+    try:
+        return Decimal(v.replace(",", "."))
+    except ArithmeticError:
+        raise serializers.ValidationError({"error": "Tarifa no válida."})
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def liquidacion_impuesto(request):
+    """?impuesto=fuente|iva|inc|reteica|ica|simple&desde&hasta[&tarifa] → renglones y valor a pagar según libros."""
+    from . import impuestos as IM
+
+    e = _empresa(request)
+    imp = request.query_params.get("impuesto", "fuente")
+    if imp not in IM.IMPUESTOS:
+        return _error("Impuesto no reconocido.")
+    hoy = date.today()
+    ini = hoy.replace(day=1) - timedelta(days=1)
+    desde = _fecha(request.query_params.get("desde"), ini.replace(day=1))
+    hasta = _fecha(request.query_params.get("hasta"), ini)
+    return Response(IM.liquidar(e, imp, desde, hasta, _tarifa(request)))
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def conciliacion_declaraciones(request):
+    """Control y auditoría: por impuesto y periodo, libros vs. declarado en la tarea, diferencia y acumulado del año."""
+    from . import impuestos as IM
+
+    e = _empresa(request)
+    try:
+        anio = int(request.query_params.get("anio") or date.today().year)
+    except ValueError:
+        return _error("Año no válido.")
+    return Response(IM.conciliacion(e, anio, {"ica": _tarifa(request, "tarifa_ica"), "simple": _tarifa(request, "tarifa_simple")}))
