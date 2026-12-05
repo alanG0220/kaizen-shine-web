@@ -18,6 +18,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .modulos import CATALOGO as CATALOGO_MODULOS
+from .modulos import CONTABILIDAD
+from .modulos import agregar as activar_modulos
+from .modulos import quitar as desactivar_modulos
 from .models import (Acceso, Empresa, ModuloEmpresa, Organizacion, PerfilUsuario, es_admin_org, es_plataforma,
                      organizacion_de)
 
@@ -170,6 +173,8 @@ def crear_empresa(request):
     if d.get("dv") and d["dv"] != calculado:
         return Response({"dv": [f"El dígito de verificación de ese NIT es {calculado}."]}, status=400)
     modulos, predeterminados = d.pop("modulos", []), d.pop("predeterminados")
+    if d.get("programa_contable") == Empresa.Programa.KAIZEN:
+        modulos = [*modulos, CONTABILIDAD]  # llevar la contabilidad en Kaizen es el módulo de contabilidad
     d["dv"] = calculado
     d["responsabilidades"] = ",".join(sorted({c.zfill(2) for c in d.pop("responsabilidades", [])}))
     d["datos_rut"] = _datos_rut(d.pop("datos_rut", None))
@@ -240,16 +245,8 @@ class EmpresaCambio(serializers.Serializer):
 
 def _cambiar_modulos(e, modulos):
     """Activa los módulos pedidos y desactiva los demás (quedan en el historial con su fecha de fin)."""
-    hoy = timezone.localdate()
-    pedidos = set(modulos)
-    for m in pedidos:
-        me, creado = ModuloEmpresa.objects.get_or_create(empresa=e, modulo=m)
-        if not creado and not me.activo:
-            me.activo, me.desde, me.hasta = True, hoy, None
-            me.save()
-    for me in e.modulos.filter(activo=True).exclude(modulo__in=pedidos):
-        me.activo, me.hasta = False, hoy
-        me.save()
+    activar_modulos(e, modulos)
+    desactivar_modulos(e, set(e.modulos.filter(activo=True).values_list("modulo", flat=True)) - set(modulos))
 
 
 @api_view(["PATCH"])
@@ -279,7 +276,33 @@ def editar_empresa(request, pk):
         from .puc import aplicar
 
         aplicar(e)
+        activar_modulos(e, [CONTABILIDAD])
     return Response(_empresa_json(e))
+
+
+class ModulosEnBloque(serializers.Serializer):
+    empresas = serializers.ListField(child=serializers.IntegerField(), min_length=1)
+    agregar = serializers.ListField(child=serializers.ChoiceField(choices=sorted(CODIGOS_MODULO)), required=False, default=list)
+    quitar = serializers.ListField(child=serializers.ChoiceField(choices=sorted(CODIGOS_MODULO)), required=False, default=list)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def modulos_en_bloque(request):
+    """Agrega o quita módulos a varias empresas a la vez (solo Kaizen)."""
+    if not es_plataforma(request.user):
+        return Response({"error": "Los módulos que contrata cada empresa los activa Kaizen."}, status=403)
+    s = ModulosEnBloque(data=request.data)
+    s.is_valid(raise_exception=True)
+    d = s.validated_data
+    if not d["agregar"] and not d["quitar"]:
+        return Response({"error": "Elija qué módulos agregar o quitar."}, status=400)
+    empresas = list(Empresa.objects.filter(pk__in=d["empresas"], organizacion__in=_organizaciones(request), es_plantilla=False))
+    with transaction.atomic():
+        for e in empresas:
+            activar_modulos(e, d["agregar"])
+            desactivar_modulos(e, set(d["quitar"]) - set(d["agregar"]))
+    return Response({"empresas": len(empresas)})
 
 
 # --------------------------------------------------------------------------- usuarios
