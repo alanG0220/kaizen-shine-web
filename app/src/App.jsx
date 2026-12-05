@@ -14,6 +14,7 @@ import Administracion from "./Administracion";
 import CRM from "./CRM";
 import Tablero from "./Tablero";
 import Cobros from "./Cobros";
+import Cocina from "./Cocina";
 import MiSuscripcion from "./MiSuscripcion";
 import AlarmasTributarias from "./AlarmasTributarias";
 import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Seguridad";
@@ -144,7 +145,7 @@ function Carga({ empresa, alTerminar }) {
 const PANTALLAS_MODULO = {
   CONT: ["documentos", "contabilidad"],
   FACT: ["fe"],
-  POS: ["caja", "auditoria-caja", "fe"],
+  POS: ["caja", "cocina", "auditoria-caja", "fe"],
   NOM: ["nomina"],
   COST: ["productos", "produccion"],
 };
@@ -223,6 +224,7 @@ export default function App() {
     { id: "productos", nombre: "Productos", modulo: "COST" },
     { id: "produccion", nombre: "Producción", modulo: "COST" },
     { id: "caja", nombre: "Caja", modulo: "POS" },
+    { id: "cocina", nombre: "Cocina", modulo: "POS" },
     ...(["Administrador", "Contador", "Auxiliar"].includes(empresa?.rol) && ["FACT", "POS", "CONT"].some((m) => modulos.includes(m))
       ? [{ id: "fe", nombre: "Facturación electrónica" }] : []),
     ...(["Administrador", "Contador"].includes(empresa?.rol)
@@ -261,7 +263,7 @@ export default function App() {
         <span className="usuario">{yo.nombre}{empresa?.rol && ` · ${empresa.rol}`}</span>
         <button className="secundario" onClick={async () => { await salir(); setSesion(false); setYo(null); }}>Salir</button>
       </header>
-      <main className={["tareas", "crm"].includes(vistaActual) ? "ancho-completo" : ""}>
+      <main className={["tareas", "crm", "cocina"].includes(vistaActual) ? "ancho-completo" : ""}>
         <AlarmasTributarias visible={yo.plataforma || yo.administrador || ["Administrador", "Contador"].includes(empresa?.rol)} />
         {vistaActual === "tareas" ? (
           <Tareas />
@@ -287,6 +289,8 @@ export default function App() {
           <Productividad key={empresa.id} empresa={empresa} />
         ) : vistaActual === "produccion" ? (
           <Produccion key={empresa.id} empresa={empresa} />
+        ) : vistaActual === "cocina" ? (
+          <Cocina key={empresa.id} />
         ) : vistaActual === "caja" ? (
           <Caja key={empresa.id} empresa={empresa} />
         ) : vistaActual === "auditoria-caja" ? (

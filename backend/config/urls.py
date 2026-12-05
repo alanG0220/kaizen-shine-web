@@ -138,6 +138,9 @@ urlpatterns = [
     path("api/pos/ventas/<int:pk>/cerrar/", pos_api.cerrar_venta),
     path("api/pos/impresoras/<int:pk>/cola/", pos_api.cola_impresion),
     path("api/pos/comandas/<int:pk>/impresa/", pos_api.comanda_impresa),
+    path("api/pos/cocina/", pos_api.panel_cocina),
+    path("api/pos/cocina/tiempos/", pos_api.tiempos_cocina),
+    path("api/pos/comandas/<int:pk>/avanzar/", pos_api.comanda_avanzar),
     path("api/", include(router.urls)),
     path("salud/", lambda r: JsonResponse({"ok": True})),
 ]

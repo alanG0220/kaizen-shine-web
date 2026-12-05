@@ -1,4 +1,7 @@
 """API del POS (módulo POS). Todo se limita a la empresa activa (X-Empresa)."""
+from datetime import timedelta
+
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
@@ -364,3 +367,73 @@ def sincronizar_plataforma(request, pk):
         return Response(PL.sincronizar(i, request.user))
     except S.ErrorPOS as e:
         return _error(e)
+
+
+# ---------------------------------------------------------------- panel de cocina (KDS)
+SIGUIENTE = {Comanda.Estado.PENDIENTE: Comanda.Estado.IMPRESA, Comanda.Estado.IMPRESA: Comanda.Estado.LISTA,
+             Comanda.Estado.LISTA: Comanda.Estado.ENTREGADA}
+
+
+def _comanda_json(c, ahora):
+    desde = c.creada
+    return {"id": c.id, "venta": c.venta_id, "mesa": c.venta.mesa or c.venta.get_canal_display(), "canal": c.venta.canal,
+            "canal_nombre": c.venta.get_canal_display(), "personas": c.venta.personas,
+            "mesero": (c.venta.mesero.get_full_name() or c.venta.mesero.get_username()) if c.venta.mesero_id else "",
+            "zona": c.impresora.nombre if c.impresora_id else "Sin zona", "zona_id": c.impresora_id,
+            "estado": c.estado, "estado_nombre": {"PEN": "Nueva", "IMP": "En preparación", "LIS": "Lista para entregar"}.get(c.estado, c.get_estado_display()),
+            "creada": c.creada, "minutos": int((ahora - desde).total_seconds() // 60),
+            "lineas": [{"cantidad": l.cantidad.normalize(), "descripcion": l.descripcion, "observaciones": l.observaciones,
+                        "selecciones": [s.opcion.nombre for s in l.selecciones.all()]} for l in c.lineas.all()]}
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def panel_cocina(request):
+    """Comandas activas (nuevas, en preparación y listas) de la empresa, de la más antigua a la más nueva.
+    ?punto=<id>&zona=<impresora> filtra; las listas se ocultan a los 30 minutos si nadie las marca entregadas."""
+    ahora = timezone.now()
+    qs = (Comanda.objects.filter(venta__punto_venta__empresa=empresa_activa(request))
+          .filter(Q(estado__in=[Comanda.Estado.PENDIENTE, Comanda.Estado.IMPRESA])
+                  | Q(estado=Comanda.Estado.LISTA, lista__gte=ahora - timedelta(minutes=30)))
+          .exclude(venta__estado=Venta.Estado.ANULADA)
+          .select_related("venta__mesero", "impresora").prefetch_related("lineas__selecciones__opcion").order_by("creada"))
+    if request.query_params.get("punto"):
+        qs = qs.filter(venta__punto_venta_id=request.query_params["punto"])
+    if request.query_params.get("zona"):
+        qs = qs.filter(impresora_id=request.query_params["zona"])
+    zonas = Impresora.objects.filter(punto_venta__empresa=empresa_activa(request), uso=Impresora.Uso.COMANDA, activa=True)
+    return Response({"ahora": ahora, "comandas": [_comanda_json(c, ahora) for c in qs[:200]],
+                     "zonas": [{"id": z.id, "nombre": z.nombre, "punto": z.punto_venta.nombre} for z in zonas.select_related("punto_venta")]})
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def comanda_avanzar(request, pk):
+    """Cocina: nueva → en preparación → lista. Mesero: lista → entregada. {"estado": opcional para devolver un paso}."""
+    c = _obj(Comanda, request, pk, "venta__punto_venta__empresa")
+    destino = request.data.get("estado") or SIGUIENTE.get(c.estado)
+    if destino not in Comanda.Estado.values:
+        return _error("La comanda ya fue entregada.")
+    ahora = timezone.now()
+    c.estado = destino
+    if destino == Comanda.Estado.IMPRESA and not c.impresa:
+        c.impresa = ahora
+    if destino == Comanda.Estado.LISTA:
+        c.lista = ahora
+    if destino == Comanda.Estado.ENTREGADA:
+        c.entregada = ahora
+    c.save()
+    return Response(_comanda_json(c, ahora))
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def tiempos_cocina(request):
+    """Tiempo promedio de preparación (de creada a lista) por zona en los últimos 7 días."""
+    desde = timezone.now() - timedelta(days=7)
+    filas = {}
+    for c in Comanda.objects.filter(venta__punto_venta__empresa=empresa_activa(request), lista__gte=desde).select_related("impresora"):
+        z = filas.setdefault(c.impresora.nombre if c.impresora_id else "Sin zona", [])
+        z.append((c.lista - c.creada).total_seconds() / 60)
+    return Response([{"zona": k, "comandas": len(v), "promedio_min": round(sum(v) / len(v), 1), "max_min": round(max(v), 1)}
+                     for k, v in sorted(filas.items())])
