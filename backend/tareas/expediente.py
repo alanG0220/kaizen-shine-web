@@ -393,3 +393,86 @@ def recordatorios(request):
         return Response({"error": "Lo hace la gerencia o el administrador."}, status=403)
     solo = request.data.get("empresas")
     return Response(R.recordar(org, solo=set(map(int, solo)) if isinstance(solo, list) else None))
+
+
+# --- Informe mensual al cliente --------------------------------------------------------------
+
+def _informe_json(inf, datos):
+    from .informe import html
+
+    return {"id": inf.id if inf else None, "periodo": datos["periodo"], "estado": inf.estado if inf else "BOR",
+            "observaciones": inf.observaciones if inf else "", "emitido_en": inf.emitido_en if inf else None,
+            "enviado_a": inf.enviado_a if inf else "", "enviado_en": inf.enviado_en if inf else None,
+            "datos": datos, "html": html(datos)}
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+@parser_classes([JSONParser])
+def informe(request, pk):
+    """GET ?periodo=AAAA-MM: el informe (borrador recalculado o el emitido, congelado).
+    POST {periodo, observaciones, accion: guardar | emitir | enviar | reabrir}."""
+    import json
+
+    from django.core.serializers.json import DjangoJSONEncoder
+
+    from . import informe as I
+    from . import rutina as R
+    from .models import InformeMensual
+
+    e = _empresa(request, pk)
+    datos_in = request.data if request.method == "POST" else request.query_params
+    try:
+        periodo = R.mes(datos_in.get("periodo"))
+    except (ValueError, TypeError):
+        return Response({"periodo": ["Use AAAA-MM."]}, status=400)
+    inf = InformeMensual.objects.filter(empresa=e, periodo=periodo).first()
+    if request.method == "GET":
+        if inf and inf.estado == InformeMensual.Estado.EMITIDO:
+            return Response(_informe_json(inf, inf.datos))
+        return Response(_informe_json(inf, I.calcular(e, periodo, inf.observaciones if inf else "")))
+
+    accion = datos_in.get("accion", "guardar")
+    if inf and inf.estado == InformeMensual.Estado.EMITIDO and accion not in ("enviar", "reabrir"):
+        return Response({"error": "El informe ya fue emitido. Reábralo para cambiarlo."}, status=400)
+    if accion == "reabrir":
+        if not inf or not puede_administrar(request, organizacion(request)):
+            return Response({"error": "Lo reabre la gerencia o el administrador."}, status=403)
+        inf.estado = InformeMensual.Estado.BORRADOR
+        inf.save(update_fields=["estado"])
+        return Response(_informe_json(inf, I.calcular(e, periodo, inf.observaciones)))
+    inf = inf or InformeMensual(empresa=e, periodo=periodo)
+    if inf.estado == InformeMensual.Estado.BORRADOR:
+        inf.observaciones = str(datos_in.get("observaciones", inf.observaciones) or "")[:5000]
+    if accion in ("emitir", "enviar") and inf.estado == InformeMensual.Estado.BORRADOR:
+        inf.datos = json.loads(json.dumps(I.calcular(e, periodo, inf.observaciones), cls=DjangoJSONEncoder))
+        inf.estado, inf.emitido_en, inf.emitido_por = InformeMensual.Estado.EMITIDO, timezone.now(), request.user
+    inf.save()
+    if accion == "enviar":
+        ficha = _ficha(e)
+        correo = (ficha.correo_avisos or "").strip()
+        if not correo:
+            return Response({"error": "El cliente no tiene correo para avisos en su ficha."}, status=400)
+        from config.correo import enviar_correo
+
+        responder = ficha.analista.correo if ficha.analista and ficha.analista.correo else None
+        texto = f"Informe mensual de {e.razon_social} — {I.nombre_mes(periodo)}. Ábralo en un cliente de correo que muestre HTML."
+        if not enviar_correo(correo, f"Kaizen · Informe de {I.nombre_mes(periodo)} — {e.razon_social}", I.html(inf.datos), texto,
+                             responder_a=responder, idempotencia=f"informe-{inf.id}-{timezone.now():%Y%m%d%H%M}"):
+            return Response({"error": "No se pudo enviar el correo. Intente más tarde."}, status=502)
+        inf.enviado_a, inf.enviado_en = correo, timezone.now()
+        inf.save(update_fields=["enviado_a", "enviado_en"])
+        SeguimientoCliente.objects.create(empresa=e, tipo=SeguimientoCliente.Tipo.CORREO, usuario=request.user,
+                                          texto=f"Informe mensual de {I.nombre_mes(periodo)} enviado a {correo}.", cumplido=True)
+    datos = inf.datos if inf.estado == InformeMensual.Estado.EMITIDO else I.calcular(e, periodo, inf.observaciones)
+    return Response(_informe_json(inf, datos))
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def informes(request, pk):
+    from .models import InformeMensual
+
+    e = _empresa(request, pk)
+    return Response([{"id": i.id, "periodo": f"{i.periodo:%Y-%m}", "estado": i.get_estado_display(), "emitido_en": i.emitido_en,
+                      "enviado_a": i.enviado_a, "enviado_en": i.enviado_en} for i in InformeMensual.objects.filter(empresa=e)[:36]])

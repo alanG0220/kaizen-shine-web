@@ -282,3 +282,25 @@ class EntregaCliente(models.Model):
     class Meta:
         ordering = ["-desde", "documento"]
         constraints = [models.UniqueConstraint(fields=["empresa", "documento", "desde"], name="entrega_unica_por_ventana")]
+
+
+class InformeMensual(models.Model):
+    """Informe mensual al cliente. En borrador se calcula al abrirlo; al emitirlo queda congelado (lo que se le envió)."""
+
+    class Estado(models.TextChoices):
+        BORRADOR = "BOR", "Borrador"
+        EMITIDO = "EMI", "Emitido"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="informes_mensuales")
+    periodo = models.DateField(help_text="Primer día del mes.")
+    estado = models.CharField(max_length=3, choices=Estado.choices, default=Estado.BORRADOR)
+    observaciones = models.TextField("Comentarios del analista para el cliente", blank=True)
+    datos = models.JSONField(default=dict, blank=True)
+    emitido_en = models.DateTimeField(null=True, blank=True)
+    emitido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    enviado_a = models.CharField(max_length=254, blank=True)
+    enviado_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-periodo"]
+        constraints = [models.UniqueConstraint(fields=["empresa", "periodo"], name="informe_mensual_unico")]
