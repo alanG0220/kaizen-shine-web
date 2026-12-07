@@ -52,7 +52,7 @@ function Login({ alEntrar }) {
     return (
       <main className="login">
         <div className="tarjeta">
-          <div className="login-logo"><img src="/logo-kaizen-claro.png" alt="Kaizen BG" width="480" height="343" /></div>
+          <div className="login-logo"><img src="/logo-kaizen-3d.webp" alt="Kaizen BG S.A.S." width="1122" height="679" /></div>
           {paso.segundo_factor === "verificar" ? (
             <VerificarSegundoFactor desafio={paso.desafio} alEntrar={() => alEntrar()} volver={() => (setPaso(null), setClave(""))} />
           ) : (
@@ -68,7 +68,7 @@ function Login({ alEntrar }) {
   return (
     <main className="login">
       <form onSubmit={enviar} className="tarjeta">
-        <div className="login-logo"><img src="/logo-kaizen-claro.png" alt="Kaizen BG" width="480" height="343" /></div>
+        <div className="login-logo"><img src="/logo-kaizen-3d.webp" alt="Kaizen BG S.A.S." width="1122" height="679" /></div>
         <h1>Plataforma Kaizen</h1>
         <p className="sub">Ingresa con tu usuario de Kaizen</p>
         <label>
@@ -247,7 +247,7 @@ export default function App() {
   return (
     <>
       <header>
-        <img src="/logo-kaizen-claro.png" alt="Kaizen" className="logo" width="480" height="343" />
+        <img src="/logo-kaizen-metal.svg" alt="Kaizen BG S.A.S." className="logo" width="1095" height="650" />
         {yo.organizacion && <small>{yo.organizacion}</small>}
         {yo.selector ? (yo.empresas.length > 0 &&
           <select value={empresaId} onChange={(e) => setEmpresaId(e.target.value)}>
