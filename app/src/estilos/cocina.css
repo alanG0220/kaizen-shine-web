@@ -1,0 +1,15 @@
+.cocina .barra-cocina { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 10px; }
+.cocina .barra-cocina input { width: 56px; }
+.columnas-cocina { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 900px) { .columnas-cocina { grid-template-columns: 1fr; } }
+.col-cocina { background: #eef3f8; border-radius: 10px; padding: 10px; min-height: 200px; }
+.col-cocina h3 { margin: 0 0 10px; } .col-cocina h3 small { color: var(--suave); font-weight: normal; }
+.ticket { background: #fff; border-radius: 10px; padding: 12px; margin-bottom: 10px; border-top: 8px solid #2e7d32; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.ticket.amarillo { border-top-color: #e0a100; } .ticket.rojo { border-top-color: var(--error); background: #fff5f5; }
+.ticket.lista { border-top-color: var(--primario); }
+.ticket .cabeza { display: flex; justify-content: space-between; font-size: 1.2rem; }
+.ticket ul { list-style: none; padding: 0; margin: 8px 0; font-size: 1.05rem; }
+.ticket li { padding: 4px 0; border-bottom: 1px dashed var(--borde); }
+.ticket .sel { color: var(--suave); font-size: .9rem; margin-left: 18px; }
+.ticket .obs { color: var(--error); font-weight: 600; margin-left: 18px; }
+.ticket button { width: 100%; padding: 10px; font-size: 1rem; }

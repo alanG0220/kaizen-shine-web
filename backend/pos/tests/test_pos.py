@@ -406,6 +406,24 @@ class POSApiTest(TestCase):
                         {"pagos": [{"forma": "EFE", "valor": "20000", "forma_pago": self.fp_efectivo.id}]}, format="json")
         self.assertEqual((r.data["estado"], r.data["cambio"]), ("ENV", D("4010.00")))
 
+    def test_panel_de_cocina(self):
+        punto = self.punto.id
+        self.c.post("/api/pos/turnos/abrir/", {"punto": punto}, format="json")
+        v = self.c.post("/api/pos/ventas/", {"punto": punto, "mesa": "Mesa 7"}, format="json").data
+        self.c.post(f"/api/pos/ventas/{v['id']}/agregar/", {"item": self.gyoza.id, "opciones": [self.o_caja.id]}, format="json")
+        self.c.post(f"/api/pos/ventas/{v['id']}/comandas/")
+        d = self.c.get(f"/api/pos/cocina/?zona={self.caliente.id}").data
+        self.assertEqual((len(d["comandas"]), d["comandas"][0]["mesa"], d["comandas"][0]["estado_nombre"]), (1, "Mesa 7", "Nueva"))
+        self.assertEqual(d["comandas"][0]["lineas"][0]["selecciones"], ["Caja"])
+        self.assertIn("Cocina caliente", [z["nombre"] for z in d["zonas"]])
+        cid = d["comandas"][0]["id"]
+        self.assertEqual(self.c.post(f"/api/pos/comandas/{cid}/avanzar/").data["estado"], "IMP")
+        self.assertEqual(self.c.post(f"/api/pos/comandas/{cid}/avanzar/").data["estado"], "LIS")
+        self.assertEqual(self.c.get("/api/pos/cocina/tiempos/").data[0]["comandas"], 1)
+        self.assertEqual(self.c.post(f"/api/pos/comandas/{cid}/avanzar/").data["estado"], "ENT")
+        self.assertEqual(self.c.get("/api/pos/cocina/").data["comandas"], [])
+        self.assertIn("entregada", self.c.post(f"/api/pos/comandas/{cid}/avanzar/").data["error"])
+
     def test_estado_de_caja_y_quitar_linea(self):
         punto = self.punto.id
         e = self.c.get(f"/api/pos/puntos/{punto}/estado/").data
