@@ -129,6 +129,8 @@ class FichaCliente(models.Model):
     cobro = models.CharField(max_length=20, blank=True, help_text="Mensual o anual.")
     factura = models.CharField("Quién factura", max_length=120, blank=True)
     carpeta_drive = models.URLField("Carpeta del cliente en Drive", max_length=500, blank=True)
+    boveda_url = models.URLField("Carpeta de claves del cliente en Bitwarden", max_length=500, blank=True,
+                                 help_text="Solo el enlace. Las contraseñas viven en Bitwarden, nunca en Kaizen.")
     manual = models.JSONField("Manual operativo del cliente", default=dict, blank=True,
                               help_text="Información general, responsables, documentos, procedimientos, particularidades, fechas, "
                                         "accesos (sin contraseñas), observaciones, indicadores y control de cambios.")

@@ -102,3 +102,24 @@ class ExpedienteTest(TestCase):
         wb.save(b)
         r = self.c.post("/api/tareas/clientes/carpetas/", {"archivo": SimpleUploadedFile("c.xlsx", b.getvalue())}, format="multipart")
         self.assertEqual(r.data["vinculadas"], ["Cliente Ficticio SAS"])
+
+
+class BovedaTest(TestCase):
+    def setUp(self):
+        self.org = P.org("Firma Boveda")
+        self.e = P.empresa(self.org, "900777111", "Boveda Ficticia SAS")
+        P.usuario("admin-bov", self.org, admin_org=True)
+        ger = P.usuario("gerente-bov", self.org)
+        Integrante.objects.create(organizacion=self.org, nombre="Gerente", rol=Integrante.Rol.GERENTE, usuario=ger)
+        self.admin = P.cliente("admin-bov", self.e)
+        self.gerente = P.cliente("gerente-bov", self.e)
+
+    def test_solo_el_administrador_y_solo_enlaces_de_bitwarden(self):
+        url = f"/api/tareas/clientes/{self.e.id}/"
+        self.assertEqual(self.admin.patch(url, {"boveda_url": "https://drive.google.com/x"}, format="json").status_code, 400)
+        self.assertEqual(self.admin.patch(url, {"boveda_url": "mi-clave-123"}, format="json").status_code, 400)
+        r = self.admin.patch(url, {"boveda_url": "https://vault.bitwarden.com/#/vault?folderId=abc"}, format="json")
+        self.assertEqual((r.status_code, r.data["boveda_url"]), (200, "https://vault.bitwarden.com/#/vault?folderId=abc"))
+        d = self.gerente.get(url).data
+        self.assertEqual((d["ve_boveda"], "boveda_url" in d), (False, False))
+        self.assertEqual(self.gerente.patch(url, {"boveda_url": ""}, format="json").status_code, 403)
