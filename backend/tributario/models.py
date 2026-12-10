@@ -166,3 +166,59 @@ class TarifaICA(models.Model):
 
     def __str__(self):
         return f"{self.codigo_actividad} {self.descripcion} ({self.tarifa_por_mil}‰)"
+
+
+class TarifaImpuesto(models.Model):
+    """Tarifas de IVA e impoconsumo que se pueden facturar en la vigencia de la tabla nacional.
+
+    Así la factura no trae los porcentajes escritos en el código: cuando una reforma cambia una tarifa se crea la
+    nueva versión de la tabla con su fecha y, al validarla, las facturas desde esa fecha usan las nuevas.
+    """
+
+    class Impuesto(models.TextChoices):
+        IVA = "IVA", "IVA"
+        INC = "INC", "Impuesto nacional al consumo"
+
+    tabla = models.ForeignKey(TablaTarifas, on_delete=models.CASCADE, related_name="tarifas_impuesto")
+    impuesto = models.CharField(max_length=3, choices=Impuesto.choices)
+    tarifa = models.DecimalField("Tarifa (%)", max_digits=5, decimal_places=2)
+    nombre = models.CharField(max_length=120, help_text="Ej. «General», «Restaurantes y bares», «Exento».")
+    norma = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["impuesto", "tarifa"]
+        constraints = [models.UniqueConstraint(fields=["tabla", "impuesto", "tarifa"], name="tarifa_impuesto_unica")]
+
+    def __str__(self):
+        return f"{self.impuesto} {self.tarifa}% {self.nombre}"
+
+
+class NovedadNormativa(models.Model):
+    """Reformas, decretos o fallos que pueden cambiar tarifas: se siguen hasta que se reflejan en las tablas."""
+
+    class Estado(models.TextChoices):
+        PROYECTO = "PRO", "Proyecto en trámite"
+        APROBADA = "APR", "Aprobada, pendiente de entrar en vigencia"
+        VIGENTE = "VIG", "Vigente"
+        DESCARTADA = "DES", "Archivada, caída o suspendida"
+
+    titulo = models.CharField(max_length=200)
+    norma = models.CharField("Norma o proyecto", max_length=200)
+    estado = models.CharField(max_length=3, choices=Estado.choices, default=Estado.PROYECTO)
+    impuestos = models.CharField("Impuestos que afecta", max_length=200, help_text="IVA, INC, retención, ICA…")
+    vigencia_desde = models.DateField("Desde cuándo aplicaría", null=True, blank=True)
+    resumen = models.TextField(blank=True)
+    enlace = models.URLField(blank=True)
+    tablas_actualizadas = models.BooleanField(
+        default=False, help_text="Marcar cuando las tablas de tarifas ya reflejan el cambio (apaga la alarma).")
+    creada = models.DateTimeField(auto_now_add=True)
+    actualizada = models.DateTimeField(auto_now=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["tablas_actualizadas", "vigencia_desde"]
+        verbose_name = "novedad normativa"
+        verbose_name_plural = "novedades normativas"
+
+    def __str__(self):
+        return self.titulo

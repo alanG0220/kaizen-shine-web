@@ -16,6 +16,7 @@ from publico.api import contacto
 from documentos import api
 from tareas import catalogo as tareas_catalogo
 from tareas import fichas as tareas_fichas
+from tributario import api as tributario_api
 from empresas import plataforma
 
 admin.site.site_header = "Kaizen Causación — Administración"
@@ -56,6 +57,10 @@ urlpatterns = [
     path("api/auth/2fa/activar/", seguridad_api.activar),
     path("api/auth/2fa/desactivar/", seguridad_api.desactivar),
     path("api/seguridad/respaldo/", seguridad_api.descargar_respaldo),
+    path("api/tributario/alarmas/", tributario_api.alarmas),
+    path("api/tributario/novedades/", tributario_api.novedades),
+    path("api/tributario/novedades/<int:pk>/", tributario_api.novedad),
+    path("api/tributario/tarifas/", tributario_api.tarifas),
     path("api/seguridad/respaldos/", seguridad_api.respaldos_automaticos),
     path("api/seguridad/respaldos/<str:nombre>/", seguridad_api.descargar_automatico),
     path("api/interno/respaldos/", seguridad_api.ejecutar_respaldos),

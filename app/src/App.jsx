@@ -10,6 +10,7 @@ import Productividad from "./Productividad";
 import Caja from "./Caja";
 import FacturacionElectronica from "./FacturacionElectronica";
 import Contabilidad from "./Contabilidad";
+import AlarmasTributarias from "./AlarmasTributarias";
 import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Seguridad";
 import Produccion from "./Produccion";
 import AuditoriaCaja from "./InformeCaja";
@@ -250,6 +251,7 @@ export default function App() {
         <button className="secundario" onClick={async () => { await salir(); setSesion(false); setYo(null); }}>Salir</button>
       </header>
       <main className={vistaActual === "tareas" ? "ancho-completo" : ""}>
+        <AlarmasTributarias visible={yo.plataforma || yo.administrador || ["Administrador", "Contador"].includes(empresa?.rol)} />
         {vistaActual === "tareas" ? (
           <Tareas />
         ) : vistaActual === "seguridad" ? (

@@ -6,7 +6,7 @@ from import_export.admin import ImportExportMixin
 from import_export.widgets import ForeignKeyWidget
 from simple_history.admin import SimpleHistoryAdmin
 
-from .models import ConceptoRetencion, Municipio, TablaTarifas, TarifaICA
+from .models import ConceptoRetencion, Municipio, NovedadNormativa, TablaTarifas, TarifaICA, TarifaImpuesto
 from .servicios import nueva_version, validar
 
 
@@ -80,13 +80,18 @@ class TarifaICAInline(admin.TabularInline):
     extra = 0
 
 
+
+class TarifaImpuestoEnLinea(admin.TabularInline):
+    model = TarifaImpuesto
+    extra = 0
+
 @admin.register(TablaTarifas)
 class TablaAdmin(ImportExportMixin, SimpleHistoryAdmin):
     resource_classes = [TablaRecurso]
     list_display = ("nombre", "alcance", "municipio", "vigente_desde", "vigente_hasta", "uvt", "estado", "validada_por")
     list_filter = ("alcance", "estado", "municipio")
     readonly_fields = ("estado", "validada_por", "validada_en")
-    inlines = [ConceptoInline, TarifaICAInline]
+    inlines = [ConceptoInline, TarifaICAInline, TarifaImpuestoEnLinea]
     actions = ["accion_nueva_version", "accion_validar"]
     fieldsets = (
         (None, {"fields": ("nombre", "alcance", "municipio", ("vigente_desde", "vigente_hasta"), "norma", "notas")}),
@@ -111,3 +116,9 @@ class TablaAdmin(ImportExportMixin, SimpleHistoryAdmin):
                 self.message_user(request, f"'{t}' validada y en uso.", messages.SUCCESS)
             except Exception as e:  # noqa: BLE001
                 self.message_user(request, f"'{t.nombre}': {e}", messages.ERROR)
+
+
+@admin.register(NovedadNormativa)
+class NovedadNormativaAdmin(SimpleHistoryAdmin):
+    list_display = ("titulo", "estado", "vigencia_desde", "tablas_actualizadas")
+    list_filter = ("estado", "tablas_actualizadas")

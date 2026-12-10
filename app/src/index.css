@@ -178,3 +178,9 @@ button.cuenta b { grid-column: 1 / -1; }
 .estado-turno.t-CER { background: #fffaeb; color: #b54708; }
 .estado-turno.t-REV { background: #eff8ff; color: #175cd3; }
 .estado-turno.t-CON { background: #ecfdf3; color: #067647; }
+
+.alarmas-trib { border: 1px solid #f0c36d; background: #fff8e6; border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
+.alarmas-trib.hay-altas { border-color: #e5a0a0; background: #fdf1f1; }
+.alarmas-trib button.enlace { background: none; border: 0; padding: 0; color: #1b4965; font-weight: 600; cursor: pointer; }
+.alarmas-trib ul { margin: 8px 0 0; padding-left: 0; list-style: none; display: grid; gap: 8px; }
+.alarmas-trib li p { margin: 2px 0 0; font-size: 13px; }

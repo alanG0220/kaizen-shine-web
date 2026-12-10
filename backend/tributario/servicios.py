@@ -63,6 +63,10 @@ def nueva_version(tabla: TablaTarifas, vigente_desde: date, nombre: str, norma: 
         t.pk = t.id = None
         t.tabla = nueva
         t.save()
+    for t in tabla.tarifas_impuesto.all():
+        t.pk = t.id = None
+        t.tabla = nueva
+        t.save()
     return nueva
 
 
