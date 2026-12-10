@@ -876,3 +876,59 @@ def conciliacion_declaraciones(request):
     except ValueError:
         return _error("Año no válido.")
     return Response(IM.conciliacion(e, anio, {"ica": _tarifa(request, "tarifa_ica"), "simple": _tarifa(request, "tarifa_simple")}))
+
+
+# --------------------------------------------------------------------------- exógena
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def exogena(request):
+    """?anio=2026 → resumen por formato; &formato=xlsx (y opcional &solo=1001) → Excel para el prevalidador."""
+    from . import exogena as EX
+
+    e = _empresa(request)
+    try:
+        anio = int(request.query_params.get("anio") or date.today().year - 1)
+    except ValueError:
+        return _error("Año no válido.")
+    if request.query_params.get("formato") == "xlsx":
+        solo = request.query_params.get("solo") or None
+        if solo and solo not in EX.FORMATOS:
+            return _error("Formato no reconocido.")
+        return _xlsx(EX.excel(e, anio, solo), f"exogena-{e.nit}-{anio}{'-' + solo if solo else ''}")
+    return Response(EX.resumen(e, anio))
+
+
+@api_view(["GET", "PUT"])
+@permission_classes(PERMISOS)
+def exogena_configuracion(request):
+    """Mapeo cuenta → formato y concepto, y topes de cuantías menores. PUT con «validar»: el contador la aprueba."""
+    from django.utils import timezone
+
+    from . import exogena as EX
+
+    e = _empresa(request, LEE if request.method == "GET" else APRUEBA)
+    c = EX.configuracion(e)
+    if request.method == "PUT":
+        d = request.data
+        if "mapeo" in d:
+            mapeo = []
+            for m in d["mapeo"] or []:
+                f, p, k = str(m.get("formato", "")), str(m.get("prefijo", "")).strip(), str(m.get("concepto", "")).strip()
+                if f not in EX.FORMATOS or not p.isdigit() or (EX.FORMATOS[f]["con_concepto"] and not k.isdigit()):
+                    return _error(f"Regla no válida: formato {f}, cuenta {p}, concepto {k}.")
+                mapeo.append({"formato": f, "prefijo": p, "concepto": k})
+            c.mapeo = mapeo
+        if "topes" in d:
+            try:
+                c.topes = {f: int(Decimal(str(v))) for f, v in (d["topes"] or {}).items() if f in EX.FORMATOS}
+            except ArithmeticError:
+                return _error("Topes no válidos.")
+        if d.get("restablecer"):
+            c.mapeo = []
+            c.save()
+            c = EX.configuracion(e)
+        c.validada_por, c.validada_en = (request.user, timezone.now()) if d.get("validar") else (None, None)
+        c.save()
+    return Response({"mapeo": c.mapeo, "topes": c.topes, "validada_en": c.validada_en,
+                     "validada_por": c.validada_por.get_username() if c.validada_por_id else "",
+                     "formatos": [{"formato": f, "nombre": v["nombre"], "con_concepto": v["con_concepto"]} for f, v in EX.FORMATOS.items()]})

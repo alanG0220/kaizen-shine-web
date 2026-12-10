@@ -289,3 +289,17 @@ class LineaExtracto(models.Model):
 
     class Meta:
         ordering = ["fecha", "id"]
+
+
+class ConfiguracionExogena(models.Model):
+    """
+    Qué cuenta va a qué formato y concepto de la exógena, y los topes de cuantías menores. Viene con valores sugeridos
+    que el contador valida (los conceptos y topes cambian con las resoluciones de la DIAN y de Hacienda de Bogotá).
+    """
+
+    empresa = models.OneToOneField("empresas.Empresa", on_delete=models.CASCADE, related_name="exogena")
+    mapeo = models.JSONField(default=list, blank=True, help_text="[{formato, prefijo, concepto}] — gana el prefijo más largo")
+    topes = models.JSONField(default=dict, blank=True, help_text="{formato: valor}: por debajo se agrupa en cuantías menores")
+    validada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    validada_en = models.DateTimeField(null=True, blank=True)
+    actualizada = models.DateTimeField(auto_now=True)
