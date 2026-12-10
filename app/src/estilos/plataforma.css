@@ -34,3 +34,7 @@
 .form-plataforma .rut-resumen dd { margin: 0; }
 .form-plataforma .responsabilidades { display: flex; flex-wrap: wrap; gap: 6px; }
 .form-plataforma .responsabilidades .chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--fondo-suave, #f1f5f9); }
+.modulos-bloque { border: 1px solid #2c6e91; background: #f4f7fa; border-radius: 8px; padding: 12px; margin: 10px 0; display: grid; gap: 8px; }
+.modulos-bloque .campo-si { display: inline-flex; margin-right: 12px; }
+.modulos-bloque .acciones, .editar-modulos .acciones { display: flex; gap: 8px; justify-content: flex-end; }
+.editar-modulos { display: grid; gap: 4px; }

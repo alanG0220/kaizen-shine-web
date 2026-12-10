@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.utils import timezone
 
+from empresas import modulos
 from empresas.models import Empresa
 
 from . import servicios as S
@@ -179,6 +180,14 @@ def importar_control(organizacion, hojas, hoy=None):
         empresa.agente_retencion = _si(f.get("Agente de retención"))
         empresa.activa = _txt(f.get("Estado")).lower() in ("", "activo")
         empresa.save()
+        # Módulos según los servicios de la hoja (solo agrega: no quita lo que ya tenga contratado)
+        servicios = []
+        if _si(f.get("Contabilidad mensual")) or empresa.programa_contable == Empresa.Programa.KAIZEN:
+            servicios.append(modulos.CONTABILIDAD)
+        if _si(f.get("Liquidación de nómina")) or _si(f.get("Nómina electrónica")):
+            servicios.append(modulos.NOMINA)
+        if modulos.agregar(empresa, servicios):
+            r["modulos_activados"] = r.get("modulos_activados", 0) + 1
         ficha, _ = FichaCliente.objects.update_or_create(empresa=empresa, defaults={
             "tipo_persona": _txt(f.get("Tipo"))[:20], "regimen": _txt(f.get("Régimen"))[:20],
             "analista": persona(f.get("Analista responsable")), "revisor": persona(f.get("Revisor")),
