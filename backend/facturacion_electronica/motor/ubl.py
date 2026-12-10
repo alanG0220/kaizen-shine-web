@@ -369,11 +369,19 @@ def leer_adquirente(xml_bytes):
 
 
 def leer_lineas(xml_bytes):
-    """Líneas de la factura (para anularla completa con una nota crédito)."""
+    """Líneas de una factura, nota crédito o nota débito (para anular la factura o contabilizar el documento)."""
     raiz = etree.fromstring(xml_bytes)
     lineas = []
-    for il in raiz.findall("cac:InvoiceLine", NS_LECTURA):
-        cantidad = il.find("cbc:InvoicedQuantity", NS_LECTURA)
+    for nodo, campo in (("cac:InvoiceLine", "cbc:InvoicedQuantity"), ("cac:CreditNoteLine", "cbc:CreditedQuantity"),
+                        ("cac:DebitNoteLine", "cbc:DebitedQuantity")):
+        lineas += _lineas_de(raiz.findall(nodo, NS_LECTURA), campo)
+    return lineas
+
+
+def _lineas_de(nodos, campo_cantidad):
+    lineas = []
+    for il in nodos:
+        cantidad = il.find(campo_cantidad, NS_LECTURA)
         pct = {sub.findtext("cac:TaxCategory/cac:TaxScheme/cbc:ID", namespaces=NS_LECTURA):
                Decimal(sub.findtext("cac:TaxCategory/cbc:Percent", namespaces=NS_LECTURA) or "0")
                for sub in il.findall("cac:TaxTotal/cac:TaxSubtotal", NS_LECTURA)}

@@ -66,6 +66,20 @@ class ConfiguracionEmisor(models.Model):
     pin_cifrado = models.TextField(blank=True)
     certificado_cifrado = models.TextField(blank=True, help_text="Archivo .p12 de firma digital, cifrado.")
     clave_certificado_cifrada = models.TextField(blank=True)
+    # Contabilización de las facturas de venta y sus notas (si la empresa lleva la contabilidad en Kaizen)
+    cuenta_ingresos = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+                                        verbose_name="Cuenta de ingresos (41)")
+    cuenta_devoluciones = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True,
+                                            related_name="+", verbose_name="Devoluciones en ventas (4175)",
+                                            help_text="Vacía: las notas crédito se llevan a la cuenta de ingresos.")
+    cuenta_cartera = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+                                       verbose_name="Clientes, ventas a crédito (1305)")
+    cuenta_contado = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+                                       verbose_name="Caja o banco, ventas de contado (11)")
+    cuenta_iva = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+                                   verbose_name="IVA generado (2408)")
+    cuenta_inc = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+                                   verbose_name="Impoconsumo generado (2408 / 2495)")
     certificado_titular = models.CharField(max_length=300, blank=True)
     certificado_vence = models.DateField(null=True, blank=True)
     history = HistoricalRecords()
