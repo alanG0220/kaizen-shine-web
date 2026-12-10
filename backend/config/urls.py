@@ -15,6 +15,7 @@ from tareas import api as tareas_api
 from publico.api import contacto
 from documentos import api
 from tareas import catalogo as tareas_catalogo
+from tareas import expediente as tareas_expediente
 from tareas import fichas as tareas_fichas
 from tributario import api as tributario_api
 from terceros.api_importar import importar as terceros_importar
@@ -109,6 +110,11 @@ urlpatterns = [
     path("api/tareas/obligaciones/", tareas_catalogo.obligaciones),
     path("api/tareas/obligaciones/<int:pk>/", tareas_catalogo.obligacion),
     path("api/tareas/clientes/<int:pk>/", tareas_fichas.detalle),
+    path("api/tareas/clientes/<int:pk>/manual/", tareas_expediente.manual),
+    path("api/tareas/clientes/<int:pk>/manual/importar/", tareas_expediente.importar_manual),
+    path("api/tareas/clientes/<int:pk>/seguimiento/", tareas_expediente.seguimiento),
+    path("api/tareas/seguimiento/<int:pk>/", tareas_expediente.seguimiento_cumplido),
+    path("api/tareas/clientes/carpetas/", tareas_expediente.carpetas),
     path("api/tareas/<int:pk>/", tareas_api.cambiar),
     path("api/tareas/<int:pk>/revisar/", tareas_api.revisar),
     path("api/tareas/<int:pk>/comentarios/", tareas_api.comentarios),
