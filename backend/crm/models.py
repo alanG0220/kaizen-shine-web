@@ -35,7 +35,7 @@ class Prospecto(models.Model):
     correo = models.EmailField(blank=True)
     ciudad = models.CharField(max_length=100, blank=True)
     sector = models.CharField(max_length=100, blank=True, help_text="Restaurante, tienda, servicios…")
-    sistema_actual = models.CharField(max_length=100, blank=True, help_text="SIIGO, World Office, Intuipos, Excel…")
+    sistema_actual = models.CharField(max_length=100, blank=True, help_text="Programa contable o POS que usa hoy")
     origen = models.CharField(max_length=3, choices=Origen.choices, default=Origen.OTRO)
     modulos = models.JSONField(default=list, blank=True, help_text="Códigos de los módulos que le interesan")
     empresas = models.PositiveIntegerField("Número de empresas o puntos", default=1)
