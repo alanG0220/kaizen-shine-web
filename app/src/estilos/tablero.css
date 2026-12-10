@@ -1,0 +1,18 @@
+.tablero-inicio h2 small { font-weight: normal; color: var(--suave); font-size: .9rem; }
+.rejilla-inicio { display: grid; grid-template-columns: 280px 1fr; gap: 14px; align-items: start; }
+@media (max-width: 900px) { .rejilla-inicio { grid-template-columns: 1fr; } }
+.recordatorios ul { list-style: none; padding: 0; margin: 0; }
+.recordatorios li { padding: 6px 0; border-bottom: 1px solid var(--borde); }
+.recordatorios li b { display: inline-block; min-width: 28px; }
+.recordatorios .n-alta b { color: var(--error); }
+.principal { display: flex; flex-direction: column; gap: 14px; }
+.kpis-inicio { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.kpi { display: flex; flex-direction: column; gap: 3px; padding: 12px; }
+.kpi b { font-size: 1.25rem; }
+.kpi.saldo b { font-size: 1.05rem; }
+.cambio { color: var(--suave); } .cambio.bien { color: #1a7f37; } .cambio.mal { color: var(--error); }
+.grafica { width: 100%; height: auto; }
+.grafica text { font-size: 11px; fill: var(--suave); }
+.barra-ingreso { fill: var(--primario); } .barra-gasto { fill: #e0a458; }
+.leyenda span { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: middle; }
+.leyenda .l-ingreso { background: var(--primario); } .leyenda .l-gasto { background: #e0a458; }
