@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, descargar } from "./api";
+import { ConciliacionDeclaraciones } from "./Impuestos";
 import "./estilos/administracion.css";
 
 /**
@@ -7,6 +8,7 @@ import "./estilos/administracion.css";
  * y las cargas masivas: terceros, artículos, recetas, saldos, carta, tablas tributarias y novedades normativas.
  */
 const SECCIONES = [
+  ["declaraciones", "Declaraciones (control)"],
   ["cargas", "Cargas masivas"],
   ["tablas", "Tablas tributarias"],
   ["novedades", "Reformas y novedades"],
@@ -26,6 +28,7 @@ export default function Administracion({ empresa, yo, ir }) {
         ))}
       </div>
       {mensaje && <p className={mensaje.error ? "error" : "ok"}>{mensaje.texto}</p>}
+      {vista === "declaraciones" && <ConciliacionDeclaraciones empresa={empresa} />}
       {vista === "cargas" && <Cargas empresa={empresa} yo={yo} ir={ir} setMensaje={setMensaje} />}
       {vista === "tablas" && <Tablas setMensaje={setMensaje} />}
       {vista === "novedades" && <Novedades yo={yo} setMensaje={setMensaje} />}
