@@ -29,12 +29,19 @@ class SincronizacionDIANTest(TestCase):
         r = self.sincronizar()
         self.assertEqual(r.status_code, 202)
         self.assertEqual(r.data["estado"], "OK")
-        self.assertEqual((r.data["listados"], r.data["descargados"], r.data["nuevos"]), (2, 1, 1))
+        self.assertEqual((r.data["listados"], r.data["descargados"], r.data["nuevos"]), (2, 1, 2))
         self.assertEqual(r.data["pendientes_sin_xml"], 1)
         doc = Documento.objects.get(cufe="cufe-ejemplo-0001")
         self.assertTrue(doc.tiene_xml and doc.en_listado_dian)
         self.assertEqual(doc.lineas.count(), 2)
-        self.assertEqual(Documento.objects.get(cufe="cufe-sin-xml").motivo_pendiente, "Falta XML")
+        sin = Documento.objects.get(cufe="cufe-sin-xml")
+        self.assertEqual((sin.estado, sin.subtotal, sin.iva, sin.forma_pago), ("IMP", 50000, 9500, "2"))
+
+    @override_settings(DIAN_CLIENTE="documentos.dian.falso.ClienteDIANSoloListado")
+    def test_solo_listado_como_el_portal(self):
+        r = self.sincronizar()
+        self.assertEqual((r.data["estado"], r.data["listados"], r.data["descargados"], r.data["errores"]), ("OK", 2, 0, ""))
+        self.assertEqual(Documento.objects.filter(empresa=self.madrid, tiene_xml=False, estado="IMP").count(), 2)
 
     def test_segunda_vez_no_duplica_ni_vuelve_a_descargar(self):
         self.sincronizar()
@@ -76,3 +83,73 @@ class SincronizacionDIANTest(TestCase):
         r = P.cliente("aux", self.madrid).get("/api/dian/sincronizar/")
         self.assertEqual(len(r.data), 1)
         self.assertNotIn("token", r.data[0])
+
+
+@override_settings(MEDIA_ROOT="/tmp/kaizen-test-media", DIAN_SINCRONO=True, DIAN_PAUSA_SEG=0)
+class PortalDIANTest(TestCase):
+    """El cliente real contra respuestas simuladas del portal (sin internet)."""
+
+    ENLACE = "https://catalogo-vpfe.dian.gov.co/User/AuthToken?pk=10910094|1023923499&rk=901000111&token=abc-secreto-123"
+
+    def test_enlace_valido_y_errores_sin_token(self):
+        from documentos.dian.cliente import TokenInvalido, leer_enlace
+
+        self.assertEqual(leer_enlace(self.ENLACE)[1:], ("901000111", "abc-secreto-123"))
+        for malo in ("abc-secreto-123", "https://otro-sitio.co/User/AuthToken?rk=1&token=abc-secreto-123",
+                     "http://catalogo-vpfe.dian.gov.co/User/AuthToken?rk=1&token=abc-secreto-123"):
+            with self.assertRaises(TokenInvalido) as e:
+                leer_enlace(malo)
+            self.assertNotIn("abc-secreto-123", str(e.exception))
+
+    def test_exporta_y_lee_el_listado(self):
+        from datetime import date
+        from unittest import mock
+
+        from documentos.dian.cliente import ClienteDIANPortal
+        from documentos.tests.test_lector import listado_completo
+
+        excel = listado_completo(["Factura electrónica", "cufe-p", "7", "FE", "Crédito", "01-12-2026", "900555444",
+                                  "PROVEEDOR FICTICIO SAS", "901000111", 1900, 0, 0, 0, 0, 11900, "Aprobado", "Recibido"])
+        pagina = ('<form action="/Document/Export" method="post"><input name="__RequestVerificationToken" value="x1">'
+                  '<input name="Type" value="0"><input name="AmountAdmin" value="150000"><input name="GroupCode" value="0">'
+                  '</form><table id="tableExport"><tbody>{}</tbody></table>')
+        fila = ('<tr><td>10-12-2026</td><td>u</td><td>Desde 01-12-2026 Hasta 10-12-2026</td><td>Recibidos</td>'
+                '<td>Excel</td><td>1</td><td></td><td><a href="/Document/DescargarArchivo?pk=1&rk=2">d</a></td></tr>')
+        respuestas = []
+
+        def pedir(metodo, url, **kw):
+            r = mock.Mock(status_code=200, history=[], headers={"content-type": "text/html"})
+            r.url = url if "AuthToken" not in url else "https://catalogo-vpfe.dian.gov.co/"
+            respuestas.append((metodo, url.split("?")[0], kw.get("data")))
+            if "DescargarArchivo" in url:
+                r.headers = {"content-type": "application/octet-stream"}
+                r.content, r.text = excel, ""
+            else:
+                n_get_export = sum(1 for m, u, _ in respuestas if m == "GET" and u.endswith("/Document/Export"))
+                r.text = pagina.format(fila if n_get_export >= 3 else "")  # el archivo aparece en la 2.ª consulta
+            return r
+
+        c = ClienteDIANPortal(self.ENLACE, "901000111")
+        c.ESPERA_SEG = 0
+        with mock.patch("requests.Session.request", side_effect=pedir):
+            docs = c.listar_recibidos(date(2026, 12, 1), date(2026, 12, 10))
+        self.assertEqual([d.cufe for d in docs], ["cufe-p"])
+        self.assertEqual(docs[0].como_fila()["forma_pago"], "Crédito")
+        post = next(d for m, u, d in respuestas if m == "POST")
+        self.assertEqual((post["GroupCode"], post["StartDate"], post["EndDate"], post["__RequestVerificationToken"]),
+                         ("2", "12/1/2026 12:00:00 AM", "12/10/2026 11:59:59 PM", "x1"))
+        self.assertFalse(any("Received" in u or "DownloadZipFiles" in u for _, u, _ in respuestas))  # no toca lo protegido
+
+    def test_token_de_otra_empresa_y_desafio(self):
+        from datetime import date
+        from unittest import mock
+
+        from documentos.dian.cliente import ClienteDIANPortal, ErrorDIAN, VerificacionHumana
+
+        with self.assertRaises(ErrorDIAN) as e:
+            ClienteDIANPortal(self.ENLACE, "901992668").listar_recibidos(date(2026, 12, 1), date(2026, 12, 2))
+        self.assertIn("901000111", str(e.exception))
+        r = mock.Mock(status_code=403, history=[], headers={"content-type": "text/html"}, text="cf-chl-")
+        r.url = "https://catalogo-vpfe.dian.gov.co/User/AuthToken"
+        with mock.patch("requests.Session.request", return_value=r), self.assertRaises(VerificacionHumana):
+            ClienteDIANPortal(self.ENLACE, "901000111").listar_recibidos(date(2026, 12, 1), date(2026, 12, 2))

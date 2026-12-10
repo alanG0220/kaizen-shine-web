@@ -92,6 +92,7 @@ class ResultadoLote:
     enviados: int = 0
     rechazados: int = 0
     omitidos: list = field(default_factory=list)
+    avisos: list = field(default_factory=list)
 
 
 def _vigentes(doc):
@@ -104,8 +105,8 @@ def validar(doc, tipo):
         return "solo aplica a facturas de venta"
     if doc.forma_pago != "2":
         return "no es a crédito (RADIAN aplica a facturas a crédito)"
-    if not doc.tiene_xml:
-        return "falta el XML"
+    # Sin XML también se puede: el evento solo usa el CUFE, el número, el emisor y la forma de pago, que trae
+    # el listado de la DIAN. Para el recibo y la aceptación se avisa (ver enviar_lote).
     hechos = _vigentes(doc)
     if tipo in hechos:
         return "ya enviado"
@@ -143,6 +144,9 @@ def enviar_lote(empresa, documentos, tipos, usuario, recibido_por="", motivo_rec
                 if motivo != "ya enviado":
                     break  # no seguir con los siguientes eventos de esta factura
                 continue
+            if not doc.tiene_xml and tipo in (T.RECIBO_BIEN, T.ACEPTACION):
+                r.avisos.append(f"{doc.prefijo}{doc.numero} · {T(tipo).label}: enviado sin XML (solo con el listado); "
+                                "confirme que recibió el bien o el servicio y que la factura está correcta.")
             with transaction.atomic():
                 ev = EventoRADIAN.objects.create(
                     documento=doc, tipo=tipo, creado_por=usuario, lote=r.lote,

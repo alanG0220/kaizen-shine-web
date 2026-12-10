@@ -131,6 +131,9 @@ def cargar(request):
     return Response(r.__dict__)
 
 
+MAX_SINCRONIZACIONES_DIA = 4
+
+
 class SincronizarEntrada(serializers.Serializer):
     token = serializers.CharField(write_only=True, trim_whitespace=True, min_length=8, max_length=500)
     desde = serializers.DateField()
@@ -174,6 +177,13 @@ def sincronizar_dian(request):
         return Response({"error": "; ".join(str(m) for v in e.errors.values() for m in v)}, status=400)
     if SincronizacionDIAN.objects.filter(empresa=empresa, estado__in=["PEN", "EJE"]).exists():
         return Response({"error": "Ya hay una sincronización en curso para esta empresa."}, status=409)
+    from django.utils import timezone
+
+    hechas = SincronizacionDIAN.objects.filter(empresa=empresa, estado="OK", iniciada__date=timezone.localdate()).count()
+    if hechas >= MAX_SINCRONIZACIONES_DIA:
+        return Response({"error": f"Ya se hicieron {hechas} sincronizaciones hoy para esta empresa: es el máximo diario "
+                                  "para no saturar el portal de la DIAN. Si necesita más, suba el listado en «Cargar archivos»."},
+                        status=429)
     sinc = SincronizacionDIAN.objects.create(
         empresa=empresa, usuario=request.user, desde=e.validated_data["desde"], hasta=e.validated_data["hasta"]
     )

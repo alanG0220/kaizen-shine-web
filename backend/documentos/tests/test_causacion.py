@@ -204,3 +204,47 @@ class BandejaApiTest(TestCase):
         otra = P.empresa(self.org, "901000333")
         P.usuario("aux2", self.org, accesos=[(otra, "AUX")])
         self.assertEqual(P.cliente("aux2", otra).get(f"/api/documentos/{self.d.id}/causacion/").status_code, 404)
+
+
+class CausacionConListadoTest(CausacionTest):
+    """Documentos que solo vienen en el listado de la DIAN (sin XML)."""
+
+    def documento_listado(self, base=D("100000"), iva=D("19000"), inc=D("0")):
+        self.n += 1
+        return Documento.objects.create(
+            empresa=self.emp, sede=self.sede, tercero=self.prov, cufe=f"lst-{self.n}", prefijo="FE", numero=str(self.n),
+            fecha=date(2026, 8, 10), subtotal=base, iva=iva, inc=inc, total=base + iva + inc, forma_pago="2",
+            tiene_xml=False, en_listado_dian=True)
+
+    def test_gasto_se_causa_a_nivel_de_cuenta(self):
+        d = self.documento_listado(base=D("200000"), iva=D("10000"))  # 5 %
+        Impuesto.objects.create(empresa=self.emp, tipo="IVA", nombre="IVA 5%", porcentaje=5,
+                                cuenta=CuentaPUC.objects.create(empresa=self.emp, codigo="24081002", nombre="IVA 5%"))
+        ReglaTercero.objects.create(empresa=self.emp, tercero=self.prov, cuenta=self.gasto)
+        c = causar(d, self.contador)
+        m = self.movs(c)
+        self.assertEqual(m[("GAS", "51950501")], (D("200000"), 0))
+        self.assertEqual(m[("IVA", "24081002")], (D("10000"), 0))  # tarifa deducida del listado
+        self.assertIn("listado de la DIAN", c.avisos)
+        t = c.movimientos.all()
+        self.assertEqual(sum(x.debito for x in t), sum(x.credito for x in t))
+
+    def test_inventario_pide_el_xml(self):
+        inv = CuentaPUC.objects.create(empresa=self.emp, codigo="14050501", nombre="Materias primas")
+        ReglaTercero.objects.create(empresa=self.emp, tercero=self.prov, cuenta=inv)
+        d = self.documento_listado()
+        with self.assertRaises(NoSePuedeAprobar) as e:
+            causar(d, self.contador)
+        self.assertIn("inventario", str(e.exception))
+        r = causar_pendientes(self.emp, self.contador)
+        self.assertEqual((r["causados"], r["pendientes"]), (0, 1))
+        d.refresh_from_db()
+        self.assertEqual((d.estado, d.motivo_pendiente[:20]), ("PEN", "Compra de inventario"))
+
+    def test_no_se_corrige_a_inventario_sin_xml(self):
+        d = self.documento_listado()
+        c = causar(d, self.contador)
+        gasto = c.movimientos.get(clase="GAS")
+        inv = CuentaPUC.objects.create(empresa=self.emp, codigo="14350501", nombre="Mercancías")
+        with self.assertRaises(NoSePuedeAprobar):
+            aprobar(d, self.contador, cambios={gasto.id: inv.id})
