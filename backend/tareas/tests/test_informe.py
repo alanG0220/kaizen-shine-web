@@ -59,7 +59,7 @@ class InformeTest(TestCase):
         ing = CuentaPUC.objects.get(empresa=self.e, codigo="414015")
         S.contabilizar(self.e, date(2026, 11, 20), Clase.MANUAL, [S.Linea(cuenta=caja, debito=D(5)), S.Linea(cuenta=ing, credito=D(5))], "tarde")
         d = self.c.get(url + "?periodo=2026-11").data
-        self.assertEqual((d["estado"], d["datos"]["contable"]["mes"]["ingresos"]), ("EMI", "1000"))
+        self.assertEqual((d["estado"], D(d["datos"]["contable"]["mes"]["ingresos"])), ("EMI", D(1000)))
         self.assertIn("Buen mes de ventas.", d["html"])
         self.assertEqual(self.c.post(url, {"periodo": "2026-11", "observaciones": "x"}, format="json").status_code, 400)
         with mock.patch("config.correo.enviar_correo", return_value=True) as enviar:

@@ -164,7 +164,7 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
   const error = (c) => errores[c] && <small className="error">{[].concat(errores[c]).join(" ")}</small>;
 
   return (
-    <aside className="detalle-tarea ficha-cliente">
+    <aside className={`detalle-tarea ficha-cliente${pestana === "ficha" ? "" : " ancha"}`}>
       <div className="cabeza-detalle">
         <div><h3>{f.cliente}</h3><span className="sub">NIT {f.nit}{f.dv ? `-${f.dv}` : ""}</span></div>
         <button className="cerrar-detalle" onClick={cerrar} title="Cerrar">✕</button>

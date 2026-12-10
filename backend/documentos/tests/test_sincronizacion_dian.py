@@ -1,5 +1,6 @@
 import logging
 
+from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 
 from config import pruebas as P
@@ -66,7 +67,7 @@ class SincronizacionDIANTest(TestCase):
 
     def test_rango_maximo_y_una_a_la_vez(self):
         self.assertEqual(self.sincronizar(desde="2026-01-01", hasta="2026-11-30").status_code, 400)
-        SincronizacionDIAN.objects.create(empresa=self.madrid, usuario_id=1, desde="2026-11-01",
+        SincronizacionDIAN.objects.create(empresa=self.madrid, usuario=User.objects.first(), desde="2026-11-01",
                                           hasta="2026-11-30", estado="EJE")
         self.assertEqual(self.sincronizar().status_code, 409)
 

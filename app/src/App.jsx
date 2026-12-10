@@ -21,6 +21,7 @@ import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Segur
 import Produccion from "./Produccion";
 import AuditoriaCaja from "./InformeCaja";
 import Tareas from "./Tareas";
+import Portal from "./Portal";
 
 const pesos = (v) =>
   Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
@@ -217,6 +218,7 @@ export default function App() {
   // Venta por módulos: solo se muestra lo que la empresa tiene contratado.
   const modulos = empresa?.modulos || [];
   const pestanas = [
+    ...(yo.cliente ? [{ id: "portal", nombre: "Mi portal" }] : []),
     ...(empresa ? [{ id: "inicio", nombre: "Inicio" }] : []),
     ...(!yo.cliente ? [{ id: "tareas", nombre: "Tareas" }] : []),
     { id: "documentos", nombre: "Causación", modulo: "CONT" },
@@ -239,7 +241,8 @@ export default function App() {
     ...(yo.administrador && !yo.plataforma ? [{ id: "suscripcion", nombre: "Mi suscripción" }] : []),
     { id: "seguridad", nombre: "Seguridad" },
   ].filter((p) => !p.modulo || modulos.includes(p.modulo));
-  const vistaActual = pestanas.some((p) => p.id === vista) ? vista : pestanas[0].id;
+  const inicial = yo.cliente && vista === "inicio" ? "portal" : vista;  // el cliente entra a su portal
+  const vistaActual = pestanas.some((p) => p.id === inicial) ? inicial : pestanas[0].id;
 
   return (
     <>
@@ -263,10 +266,12 @@ export default function App() {
         <span className="usuario">{yo.nombre}{empresa?.rol && ` · ${empresa.rol}`}</span>
         <button className="secundario" onClick={async () => { await salir(); setSesion(false); setYo(null); }}>Salir</button>
       </header>
-      <main className={["tareas", "crm", "cocina"].includes(vistaActual) ? "ancho-completo" : ""}>
+      <main className={["tareas", "crm", "cocina", "portal"].includes(vistaActual) ? "ancho-completo" : ""}>
         <AlarmasTributarias visible={yo.plataforma || yo.administrador || ["Administrador", "Contador"].includes(empresa?.rol)} />
         {vistaActual === "tareas" ? (
           <Tareas />
+        ) : vistaActual === "portal" ? (
+          <Portal />
         ) : vistaActual === "seguridad" ? (
           <Seguridad empresa={empresa} yo={yo} />
         ) : vistaActual === "plataforma" ? (

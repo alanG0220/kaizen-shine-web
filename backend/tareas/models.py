@@ -9,6 +9,7 @@ Todo queda medible: cumplimiento a tiempo, vencidas y carga por analista.
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 from simple_history.models import HistoricalRecords
 
 
@@ -304,3 +305,27 @@ class InformeMensual(models.Model):
     class Meta:
         ordering = ["-periodo"]
         constraints = [models.UniqueConstraint(fields=["empresa", "periodo"], name="informe_mensual_unico")]
+
+
+def _ruta_soporte(instancia, nombre):
+    import uuid
+
+    extension = nombre.rsplit(".", 1)[-1].lower() if "." in nombre else "bin"
+    return f"soportes/{instancia.empresa_id}/{timezone.now():%Y/%m}/{uuid.uuid4().hex}.{extension}"
+
+
+class SoporteCliente(models.Model):
+    """Archivo que el cliente sube desde su portal (facturas, extractos, cierres de caja…). Se guarda privado."""
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="soportes")
+    entrega = models.ForeignKey(EntregaCliente, on_delete=models.SET_NULL, null=True, blank=True, related_name="soportes")
+    archivo = models.FileField(upload_to=_ruta_soporte, max_length=300)
+    nombre = models.CharField("Nombre original", max_length=200)
+    tamano = models.PositiveIntegerField(default=0)
+    descripcion = models.CharField(max_length=300, blank=True)
+    subido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    creado = models.DateTimeField(auto_now_add=True)
+    revisado = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-creado"]
