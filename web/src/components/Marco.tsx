@@ -2,16 +2,12 @@ import { useEffect, useState } from "react";
 import { LogIn, Mail, MapPin, Menu, Phone, X } from "lucide-react";
 import { APP_URL, EMPRESA, whatsappLink } from "../config";
 
-/** Logo oficial de Kaizen. `claro` = trazos claros para fondos oscuros (encabezado y pie). */
+/** Logo de Kaizen. `claro` (fondos oscuros): el metálico en vector; si no, la versión plana para fondos claros. */
 export function Logo({ claro = true, className = "h-14 md:h-[68px]" }: { claro?: boolean; className?: string }) {
-  return (
-    <img
-      src={claro ? "/logo-kaizen-claro.png" : "/logo-kaizen-oscuro.png"}
-      alt="Kaizen BG S.A.S."
-      className={`w-auto ${className}`}
-      width={480}
-      height={343}
-    />
+  return claro ? (
+    <img src="/logo-kaizen-metal.svg" alt="Kaizen BG S.A.S." className={`w-auto ${className}`} width={1095} height={650} />
+  ) : (
+    <img src="/logo-kaizen-oscuro.png" alt="Kaizen BG S.A.S." className={`w-auto ${className}`} width={480} height={343} />
   );
 }
 
@@ -52,7 +48,7 @@ export function Encabezado() {
           {abierto ? <X /> : <Menu />}
         </button>
       </div>
-      <div className="metal-linea h-px w-full opacity-70" aria-hidden="true" />
+      <div className="barra h-[3px] w-full" aria-hidden="true" />
       {abierto && (
         <nav className="border-t border-tinta-3 bg-tinta px-5 pb-5 lg:hidden" aria-label="Menú móvil">
           {ENLACES.map((l) => (
@@ -95,7 +91,7 @@ export function Redes({ className = "" }: { className?: string }) {
 export function Pie() {
   return (
     <footer className="bg-tinta text-hueso">
-      <div className="metal-linea h-px w-full opacity-70" aria-hidden="true" />
+      <div className="barra h-1 w-full" aria-hidden="true" />
       <div className="contenedor grid gap-10 py-14 md:grid-cols-4">
         <div className="md:col-span-2">
           <Logo className="h-24" />

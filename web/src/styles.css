@@ -1,36 +1,39 @@
 @import "tailwindcss";
-@import "@fontsource/inter/400.css";
-@import "@fontsource/inter/500.css";
-@import "@fontsource/inter/600.css";
-@import "@fontsource/inter/700.css";
-@import "@fontsource/playfair-display/600.css";
-@import "@fontsource/playfair-display/700.css";
+@import "@fontsource/manrope/400.css";
+@import "@fontsource/manrope/500.css";
+@import "@fontsource/manrope/700.css";
+@import "@fontsource/sora/600.css";
+@import "@fontsource/sora/700.css";
 
-/* Identidad (manual de marca KAIZEN GB 2026): azul metalizado y gris/plata metálico sobre blanco, carbón profundo
-   para fondos oscuros. Sin rojo. */
+/* Identidad (manual de marca KAIZEN BG 2026, ver «Kaizen BG — Identidad de marca»): negro carbón, cromo y plata,
+   el azul metálico de la K del logo y un rojo ESCASO (un acento por vista y estados de alerta). */
 @theme {
-  --font-display: "Playfair Display", Georgia, serif;
-  --font-sans: "Inter", system-ui, sans-serif;
-  /* Carbón profundo y fondos oscuros */
-  --color-tinta: #0f1216;
-  --color-tinta-2: #0d1b2a;
-  --color-tinta-3: #1e293b;
-  /* Blancos */
-  --color-hueso: #f4f7fa;
-  --color-hueso-2: #ebf3f8;
-  /* Acento: azul acero (botones, etiquetas, foco) */
-  --color-acento: #2c6e91;
-  --color-acento-oscuro: #1b4965;
-  /* Azules metalizados */
-  --color-azul-profundo: #1b4965;
-  --color-azul: #2c6e91;
-  --color-azul-medio: #3b82ae;
-  --color-azul-claro: #7fb2d1;
-  --color-azul-brillo: #dce4ec;
-  /* Grises y plata */
-  --color-plata: #a7b0b7;
-  --color-gris: #6c757d;
-  --color-linea: #dce4ec;
+  --font-display: "Sora", "Manrope", system-ui, sans-serif;
+  --font-sans: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Negros de marca */
+  --color-tinta: #0b0f14;
+  --color-tinta-2: #151b23;
+  --color-tinta-3: #2a3440;
+  /* Fondos claros */
+  --color-hueso: #f3f5f7;
+  --color-hueso-2: #e6eaee;
+  /* Acento: azul de la K (botones, etiquetas, foco); 5.9:1 sobre hueso */
+  --color-acento: #0368a8;
+  --color-acento-oscuro: #014f80;
+  /* Azules metálicos */
+  --color-azul-profundo: #014f80;
+  --color-azul: #0368a8;
+  --color-azul-medio: #1e8bd3;
+  --color-azul-claro: #8cc8ee;
+  --color-azul-brillo: #e3eff8;
+  /* Cromo, acero y plata */
+  --color-cromo: #f7f9f8;
+  --color-plata: #c7ced6;
+  --color-acero: #4a5563;
+  --color-gris: #4a5563;
+  --color-linea: #d5dbe1;
+  /* Rojo de marca: escaso */
+  --color-rojo: #b8122b;
 }
 
 @layer base {
@@ -44,10 +47,16 @@
 @utility contenedor { @apply mx-auto w-full max-w-7xl px-5 md:px-8; }
 @utility etiqueta { @apply text-xs font-semibold uppercase tracking-[0.2em] text-acento; }
 @utility boton { @apply inline-flex items-center justify-center gap-2 rounded-md px-6 py-3 font-semibold transition; }
-@utility boton-primario { @apply boton bg-acento text-white hover:bg-acento-oscuro; }
+@utility boton-primario { @apply boton text-white hover:brightness-110; background-image: linear-gradient(180deg, #1e8bd3 0%, #0368a8 55%, #014f80 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 1px 2px rgba(11,15,20,.25); }
 @utility boton-borde { @apply boton border border-hueso/30 text-hueso hover:bg-hueso hover:text-tinta; }
 
-/* Azul metalizado y plata: degradados del logo (barra inferior azul / plata) */
-@utility metal { background-image: linear-gradient(135deg, #0d1b2a 0%, #1b4965 35%, #2c6e91 65%, #a7b0b7 100%); }
-@utility metal-texto { background-image: linear-gradient(135deg, #2c6e91 0%, #3b82ae 45%, #a7b0b7 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-@utility metal-linea { background-image: linear-gradient(90deg, transparent, #2c6e91 20%, #3b82ae 45%, #a7b0b7 60%, #dce4ec 75%, transparent); }
+/* Acabados metálicos del logo */
+/* Azul metálico (botones, íconos destacados) */
+@utility metal { background-image: linear-gradient(180deg, #1e8bd3 0%, #0368a8 55%, #014f80 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.35); }
+/* Cromo para palabras clave sobre fondo oscuro: la franja oscura del centro es la que lo hace leer como metal */
+@utility cromo { background-image: linear-gradient(180deg, #f7f9f8 0%, #c7ced6 38%, #6d6d6f 52%, #a4a5a7 68%, #f7f9f8 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* Azul metálico como texto, para cifras sobre fondo claro */
+@utility metal-texto { background-image: linear-gradient(180deg, #1e8bd3 0%, #0368a8 60%, #014f80 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* La barra azul-plata del logo: firma de la marca */
+@utility barra { background-image: linear-gradient(90deg, #014f80 0%, #1e8bd3 30%, #0368a8 64%, #a4a5a7 64.5%, #f7f9f8 82%, #6d6d6f 100%); }
+@utility metal-linea { background-image: linear-gradient(90deg, #014f80 0%, #1e8bd3 30%, #0368a8 64%, #a4a5a7 64.5%, #f7f9f8 82%, #6d6d6f 100%); }

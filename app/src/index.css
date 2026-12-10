@@ -1,12 +1,17 @@
 :root {
-  --fondo: #f4f7fa;
+  /* Identidad Kaizen BG 2026: carbón, cromo y plata, el azul de la K del logo y rojo escaso (alertas). */
+  --fondo: #f3f5f7;
   --tarjeta: #ffffff;
-  --texto: #0f1216;
-  --suave: #6c757d;
-  --borde: #dce4ec;
-  --primario: #2c6e91;
-  --error: #b42318;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --texto: #0b0f14;
+  --suave: #4a5563;
+  --borde: #d5dbe1;
+  --primario: #0368a8;
+  --error: #b8122b;
+  --carbon: #0b0f14;
+  --grafito: #151b23;
+  --metal: linear-gradient(180deg, #1e8bd3 0%, #0368a8 55%, #014f80 100%);
+  --barra: linear-gradient(90deg, #014f80 0%, #1e8bd3 30%, #0368a8 64%, #a4a5a7 64.5%, #f7f9f8 82%, #6d6d6f 100%);
+  font-family: "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--texto);
   background: var(--fondo);
 }
@@ -14,28 +19,30 @@
 body { margin: 0; }
 header {
   display: flex; gap: 16px; align-items: center; padding: 12px 24px;
-  background: #0f1216; color: #f4f7fa; border-bottom: 2px solid #1b4965;
+  background: var(--carbon); color: #f3f5f7; border-bottom: 3px solid transparent; border-image: var(--barra) 1;
 }
-header select { background: #0d1b2a; color: #f4f7fa; border-color: #1e293b; }
-header .tab { color: #a7b0b7; } header .tab.activa { background: #1b4965; color: #fff; }
-header .usuario, header small { color: #a7b0b7; }
-header button.secundario { color: #f4f7fa; border-color: #1e293b; }
-header .empresa-fija { background: #1b4965; }
+header select { background: var(--grafito); color: #f3f5f7; border-color: #2a3440; }
+header .tab { color: #9aa5b1; } header .tab.activa { background: var(--metal); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.3); }
+header .usuario, header small { color: #9aa5b1; }
+header button.secundario { color: #f3f5f7; border-color: #2a3440; }
+header .empresa-fija { background: var(--grafito); }
 header .usuario { margin-left: auto; color: var(--suave); font-size: 14px; }
 main { max-width: 1200px; margin: 24px auto; padding: 0 16px; display: grid; gap: 16px; }
 .tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 10px; padding: 20px; }
-h1 { font-size: 22px; margin: 0 0 4px; }
-h2 { font-size: 17px; margin: 0 0 12px; }
+h1 { font-family: "Sora", "Manrope", sans-serif; font-size: 22px; margin: 0 0 4px; letter-spacing: -.01em; }
+h2 { font-family: "Sora", "Manrope", sans-serif; font-size: 17px; margin: 0 0 12px; }
 .sub { color: var(--suave); margin: 0 0 20px; }
 label { display: grid; gap: 6px; font-size: 14px; margin-bottom: 14px; }
 input, select { font: inherit; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 6px; }
 button {
   font: inherit; padding: 9px 16px; border: 0; border-radius: 6px;
-  background: var(--primario); color: white; cursor: pointer;
+  background: var(--primario); background-image: var(--metal); color: white; cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.3);
 }
 button:disabled { opacity: 0.5; cursor: default; }
-button.secundario { background: transparent; color: var(--primario); border: 1px solid var(--borde); }
-.login { min-height: 100vh; display: grid; place-items: center; margin: 0; }
+button.secundario { background: transparent; background-image: none; box-shadow: none; color: var(--primario); border: 1px solid var(--borde); }
+.login { min-height: 100vh; display: grid; place-items: center; margin: 0; max-width: none;
+  background: radial-gradient(ellipse at 50% 30%, #121820 0%, #080b10 60%, #05080b 100%); }
 .login .tarjeta { width: 360px; }
 .login button { width: 100%; }
 .error { color: var(--error); font-size: 14px; }
@@ -69,9 +76,10 @@ header small { color: var(--suave); }
 .empresa-fija { padding: 8px 12px; background: #eef2f6; border-radius: 6px; font-weight: 500; }
 .sinc { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 12px; align-items: end; margin-bottom: 12px; } .sinc label { margin: 0; }
 
-header .logo { height: 40px; width: auto; }
-.login-logo { background: #0f1216; border-radius: 8px; padding: 16px; margin: -4px -4px 18px; text-align: center; }
-.login-logo img { height: 72px; width: auto; }
+header .logo { height: 44px; width: auto; }
+.login-logo { background: var(--carbon); border-radius: 10px; padding: 18px 12px 14px; margin: -4px -4px 18px; text-align: center; }
+.login-logo img { width: 100%; max-width: 300px; height: auto; }
+.login-logo::after { content: ""; display: block; height: 3px; margin-top: 12px; background: var(--barra); border-radius: 2px; }
 /* Venta por módulos */
 .modulos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 12px; }
 .modulo { border: 1px solid #dde3ea; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 6px; opacity: .65; }

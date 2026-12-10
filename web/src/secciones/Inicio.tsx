@@ -3,13 +3,14 @@ import {
   FileCheck2, Gauge, HeartHandshake, Hotel, Layers, MessageCircle, Package, Receipt, RefreshCw,
   Sparkles, Target, TrendingUp, Users, UtensilsCrossed, Wallet, Wine,
 } from "lucide-react";
-import fondo from "../assets/hero-bg.webp";
+import logo3d from "../assets/logo-kaizen-3d.webp";
 import { APP_URL, whatsappLink } from "../config";
 
 function Titulo({ etiqueta, titulo, texto, oscuro = false }: { etiqueta: string; titulo: string; texto?: string; oscuro?: boolean }) {
   return (
     <div className="mx-auto max-w-3xl text-center">
-      <p className={`etiqueta ${oscuro ? "!text-azul-brillo" : ""}`}>{etiqueta}</p>
+      <div className="barra mx-auto mb-4 h-1 w-20 rounded-full" aria-hidden="true" />
+      <p className={`etiqueta ${oscuro ? "!text-azul-claro" : ""}`}>{etiqueta}</p>
       <h2 className={`mt-3 text-3xl font-bold md:text-5xl ${oscuro ? "text-hueso" : ""}`}>{titulo}</h2>
       {texto && <p className={`mt-4 md:text-lg ${oscuro ? "text-hueso/80" : "text-gris"}`}>{texto}</p>}
     </div>
@@ -19,17 +20,16 @@ function Titulo({ etiqueta, titulo, texto, oscuro = false }: { etiqueta: string;
 export function Portada() {
   return (
     <section id="inicio" className="relative overflow-hidden bg-tinta text-hueso">
-      <img src={fondo} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover opacity-50" fetchPriority="high" />
-      <div className="absolute inset-0 bg-gradient-to-r from-tinta via-tinta/90 to-tinta/30" aria-hidden="true" />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_left,rgba(36,108,180,0.35),transparent_60%)]" aria-hidden="true" />
-      <div className="contenedor relative py-24 md:py-36">
-        <div className="max-w-3xl">
-          <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-acento/40 bg-acento/10 px-4 py-1.5 text-xs font-medium uppercase tracking-wider text-hueso/90">
-            <span className="h-1.5 w-1.5 rounded-full bg-acento" /> Consultoría contable y financiera · Bogotá
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_72%_45%,#121820_0%,#080b10_55%,#05080b_100%)]" aria-hidden="true" />
+      <div className="contenedor relative grid items-center gap-10 py-16 md:py-24 lg:grid-cols-[1fr_1.15fr]">
+        <div>
+          <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-plata/30 bg-white/5 px-4 py-1.5 text-xs font-medium uppercase tracking-wider text-hueso/90">
+            <span className="h-1.5 w-1.5 rounded-full bg-rojo" /> Consultoría contable y financiera · Bogotá
           </p>
-          <h1 className="text-4xl leading-[1.08] font-bold sm:text-5xl md:text-6xl lg:text-7xl">
-            Más de <span className="metal-texto">20 años</span> impulsando la eficiencia financiera de las empresas.
+          <h1 className="text-4xl leading-[1.06] font-bold sm:text-5xl md:text-6xl">
+            Más de <span className="cromo">20 años</span> impulsando la eficiencia financiera de las empresas.
           </h1>
+          <div className="barra mt-7 h-[5px] w-44 rounded-full" aria-hidden="true" />
           <p className="mt-6 max-w-2xl text-lg text-hueso/75 md:text-xl">
             Contabilidad, auditoría y control de costos, ahora con plataforma propia: sus facturas de la DIAN causadas y sus costos al día.
           </p>
@@ -40,6 +40,7 @@ export function Portada() {
             </a>
           </div>
         </div>
+        <img src={logo3d} alt="Kaizen BG S.A.S." width={1122} height={679} fetchPriority="high" className="mx-auto w-full max-w-[640px]" />
       </div>
     </section>
   );
@@ -78,6 +79,7 @@ export function Nosotros() {
     <section id="nosotros" className="py-20 md:py-28">
       <div className="contenedor grid items-center gap-12 lg:grid-cols-2">
         <div>
+          <div className="barra mb-4 h-1 w-20 rounded-full" aria-hidden="true" />
           <p className="etiqueta">Quiénes somos</p>
           <h2 className="mt-3 text-3xl font-bold md:text-5xl">Filosofía <span className="text-acento">Kaizen</span>: mejora continua aplicada a cada cifra.</h2>
           <p className="mt-6 text-gris md:text-lg">
@@ -146,15 +148,14 @@ const FUNCIONES = [
 
 export function Plataforma() {
   return (
-    <section id="plataforma" className="relative overflow-hidden bg-azul-profundo py-20 text-hueso md:py-28">
-      <div className="metal absolute inset-0 opacity-35" aria-hidden="true" />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(180,228,252,0.25),transparent_55%)]" aria-hidden="true" />
+    <section id="plataforma" className="relative overflow-hidden bg-tinta py-20 text-hueso md:py-28">
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(3,104,168,0.35),transparent_60%)]" aria-hidden="true" />
       <div className="contenedor relative">
         <Titulo oscuro etiqueta="Plataforma Kaizen" titulo="Tecnología propia al servicio de su contabilidad"
           texto="Nuestro equipo trabaja con una plataforma desarrollada por Kaizen. Usted recibe su información más rápido y con menos errores." />
         <div className="mt-14 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           {FUNCIONES.map((f) => (
-            <article key={f.t} className="rounded-xl border border-white/15 bg-white/8 p-6 backdrop-blur">
+            <article key={f.t} className="rounded-xl border border-plata/20 bg-tinta-2/80 p-6 backdrop-blur">
               <div className="metal mb-4 inline-flex h-11 w-11 items-center justify-center rounded-lg text-white shadow-md shadow-black/20"><f.i className="h-5 w-5" /></div>
               <h3 className="text-xl font-bold">{f.t}</h3>
               <p className="mt-2 text-sm text-hueso/80">{f.d}</p>
@@ -206,7 +207,7 @@ export function PorQue() {
         <Titulo etiqueta="¿Por qué elegirnos?" titulo="La diferencia Kaizen BG" />
         <div className="mt-14 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           {r.map((x) => (
-            <div key={x.t} className="flex gap-4 rounded-xl border border-linea bg-white p-6">
+            <div key={x.t} className={`flex gap-4 rounded-xl border bg-white p-6 ${x.t === "Mejora continua" ? "border-linea border-t-2 border-t-rojo" : "border-linea"}`}>
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-tinta text-azul-claro"><x.i className="h-5 w-5" /></div>
               <div><h3 className="text-lg font-bold">{x.t}</h3><p className="mt-1 text-sm text-gris">{x.d}</p></div>
             </div>

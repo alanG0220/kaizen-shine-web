@@ -35,6 +35,7 @@ export function Contacto() {
     <section id="contacto" className="py-20 md:py-28">
       <div className="contenedor">
         <div className="mx-auto max-w-3xl text-center">
+          <div className="barra mx-auto mb-4 h-1 w-20 rounded-full" aria-hidden="true" />
           <p className="etiqueta">Contacto</p>
           <h2 className="mt-3 text-3xl font-bold md:text-5xl">Hablemos de su empresa</h2>
           <p className="mt-4 text-gris md:text-lg">Asesoría inicial sin costo. Le respondemos en menos de 24 horas hábiles.</p>
