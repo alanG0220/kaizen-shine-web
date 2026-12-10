@@ -14,6 +14,7 @@ from seguridad import api as seguridad_api
 from tareas import api as tareas_api
 from publico.api import contacto
 from documentos import api
+from tareas import catalogo as tareas_catalogo
 from tareas import fichas as tareas_fichas
 from empresas import plataforma
 
@@ -90,6 +91,10 @@ urlpatterns = [
     path("api/tareas/calendario/", tareas_api.calendario),
     path("api/tareas/avisos/", tareas_api.avisos),
     path("api/tareas/clientes/", tareas_fichas.lista),
+    path("api/tareas/tableros/", tareas_catalogo.tableros),
+    path("api/tareas/tableros/<int:pk>/", tareas_catalogo.tablero),
+    path("api/tareas/obligaciones/", tareas_catalogo.obligaciones),
+    path("api/tareas/obligaciones/<int:pk>/", tareas_catalogo.obligacion),
     path("api/tareas/clientes/<int:pk>/", tareas_fichas.detalle),
     path("api/tareas/<int:pk>/", tareas_api.cambiar),
     path("api/tareas/<int:pk>/revisar/", tareas_api.revisar),

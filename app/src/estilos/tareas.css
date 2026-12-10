@@ -145,3 +145,14 @@ button.cerrar-detalle { background: transparent; color: var(--suave); border: 0;
 .tareas-ficha li { border-left: 3px solid #579bfc; padding-left: 8px; }
 .tareas-ficha li.rojo { border-color: #e2445c; }
 .tabla-fichas td:first-child small { white-space: nowrap; }
+
+/* Responsabilidades y obligaciones */
+.responsabilidades .barra-resp { display: flex; justify-content: space-between; align-items: center; }
+.responsabilidades fieldset { border: 1px solid var(--borde); border-radius: 8px; margin: 10px 0; padding: 6px 10px; }
+.responsabilidades fieldset.inactiva, .tabla-resp tr.inactiva { opacity: .55; }
+.responsabilidades legend { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.tabla-resp { width: 100%; border-collapse: collapse; }
+.tabla-resp td { padding: 4px 6px; border-top: 1px solid #edf1f5; }
+.fila-resp { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.fila-resp input[type="number"] { width: 64px; }
+.responsabilidades button.enlace { background: none; border: 0; color: #2c6e91; padding: 0; cursor: pointer; font-weight: 400; }
