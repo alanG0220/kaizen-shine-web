@@ -88,3 +88,28 @@ button.peligro { background: #e2445c; }
 .panel-activo .rejilla .ancho { grid-column: span 2; }
 .panel-activo .acciones { display: flex; gap: 8px; justify-content: flex-end; }
 .activos tr.descuadra td { color: #b42318; }
+
+/* Estados financieros y libros */
+.fila-tercero-balance td { color: var(--suave); font-size: 13px; }
+.fila-tercero-balance td:nth-child(2) { padding-left: 20px; }
+.hoja-ef { max-width: 900px; margin: 12px auto; background: #fff; padding: 20px 28px; border: 1px solid var(--borde); border-radius: 8px; }
+.hoja-ef h3, .hoja-ef h4 { text-align: center; margin: 4px 0; }
+.tabla-ef { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+.tabla-ef th { border-bottom: 2px solid #1b4965; padding: 6px; }
+.tabla-ef td { padding: 3px 6px; }
+.tabla-ef td:first-child { width: 70px; color: var(--suave); }
+.tabla-ef .num { text-align: right; white-space: nowrap; }
+.tabla-ef .ef-seccion td { background: #ebf3f8; font-weight: 700; color: #1b4965; padding-top: 8px; }
+.tabla-ef .ef-grupo td { font-weight: 600; }
+.tabla-ef .ef-cuenta td:nth-child(2) { padding-left: 18px; color: #3c4650; }
+.tabla-ef .ef-total td { border-top: 1px solid #a7b0b7; font-weight: 600; }
+.tabla-ef .ef-gran-total td { border-top: 2px solid #1b4965; border-bottom: 2px solid #1b4965; font-weight: 700; padding: 6px; }
+.firmas-ef { display: flex; justify-content: space-between; gap: 24px; margin-top: 60px; }
+.firmas-ef div { flex: 1; text-align: center; }
+.firmas-ef span { display: block; border-top: 1px solid #0f1216; margin-bottom: 4px; }
+.bloque-diario { margin-bottom: 14px; }
+@media print {
+  header, .vistas, .no-imprimir, .pendientes, .alerta { display: none !important; }
+  .hoja-ef { border: 0; padding: 0; max-width: none; }
+  .tarjeta { box-shadow: none; border: 0; }
+}
