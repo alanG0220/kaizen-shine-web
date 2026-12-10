@@ -38,7 +38,7 @@ export default function Contabilidad({ empresa, inicial }) {
       <div className="vistas">
         {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
           ["estados", "Estados financieros"], ["libros", "Libros"],
-          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["ventas-pos", "Ventas otros POS"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
+          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["ventas-pos", "Ventas otros POS"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
           ...(r.puede_aprobar ? [["cierre", "Cierre de meses"], ["arranque", "Arranque"]] : [])]
           .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null))}>{n}</button>)}
       </div>
@@ -50,6 +50,7 @@ export default function Contabilidad({ empresa, inicial }) {
       {vista === "auxiliar" && <Auxiliar setMensaje={setMensaje} />}
       {(vista === "cxc" || vista === "cxp") && <Cartera key={vista} tipo={vista.toUpperCase()} setMensaje={setMensaje} />}
       {vista === "recaudos" && <Recaudos puede={r.puede_aprobar} setMensaje={setMensaje} />}
+      {vista === "conciliacion" && <Conciliacion puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "ventas-pos" && <VentasOtrosPOS puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "estados" && <EstadosFinancieros setMensaje={setMensaje} />}
       {vista === "libros" && <Libros setMensaje={setMensaje} />}
@@ -872,6 +873,119 @@ function Recaudos({ puede, setMensaje }) {
       )}
       <p className="ayuda">En el POS, cada forma de pago y cada plataforma usa estas cuentas (Configuración POS → formas de pago y plataformas). En la factura electrónica,
         el contado con tarjeta va a «Ventas con tarjeta» si está configurada en Facturación electrónica → Cuentas contables.</p>
+    </div>
+  );
+}
+
+// ============================================================================ conciliación bancaria
+function Conciliacion({ puede, setMensaje }) {
+  const [d, setD] = useState(null);
+  const [abierto, setAbierto] = useState(null);
+  const [f, setF] = useState({ cuenta: "", desde: "", hasta: "", saldo_final: "" });
+  const [archivo, setArchivo] = useState(null);
+  const cargar = () => api("/api/contabilidad/conciliacion/").then(setD).catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => { cargar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d) return <p className="vacio">Cargando…</p>;
+  if (abierto) return <ExtractoDetalle inicial={abierto} puede={puede} setMensaje={setMensaje} cerrar={() => (setAbierto(null), cargar())} />;
+  const subir = (e) => {
+    e.preventDefault();
+    const fd = new FormData();
+    Object.entries(f).forEach(([k, v]) => fd.append(k, v));
+    fd.append("archivo", archivo);
+    api("/api/contabilidad/conciliacion/", { method: "POST", body: fd })
+      .then((x) => (setMensaje({ ok: `Extracto cargado: ${x.lineas} movimientos, ${x.cruzadas} cruzados solos${x.fuera_del_periodo ? `, ${x.fuera_del_periodo} fuera del periodo` : ""}.` }), setAbierto(x)))
+      .catch((x) => setMensaje({ error: x.message }));
+  };
+  const c = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  return (
+    <div className="tarjeta">
+      <h4>Conciliación bancaria</h4>
+      <p className="sub">Suba el extracto del banco en Excel o CSV (Bancolombia, Davivienda, Bogotá, BBVA, Nequi…). Se cruza solo contra la contabilidad;
+        lo que el banco cobró o abonó y falta en libros (4x1000, comisiones, intereses, retenciones) se registra con un clic.</p>
+      {puede && (d.bancos.length === 0 ? <p className="ayuda">No hay cuentas de bancos (1110/1120) de movimiento. Créelas en Plan de cuentas.</p> : (
+        <form className="rejilla" onSubmit={subir}>
+          <label>Cuenta de bancos <select value={f.cuenta} onChange={c("cuenta")} required>
+            <option value="">Elija…</option>{d.bancos.map((b) => <option key={b.id} value={b.id}>{b.codigo} {b.nombre}</option>)}</select></label>
+          <label>Desde <input type="date" value={f.desde} onChange={c("desde")} required /></label>
+          <label>Hasta <input type="date" value={f.hasta} onChange={c("hasta")} required /></label>
+          <label>Saldo final del extracto (si el archivo no lo trae) <input type="number" step="0.01" value={f.saldo_final} onChange={c("saldo_final")} /></label>
+          <label>Extracto <input type="file" accept=".xlsx,.csv,.txt" onChange={(e) => setArchivo(e.target.files[0])} required /></label>
+          <div className="acciones"><button>Cargar y conciliar</button></div>
+        </form>
+      ))}
+      {d.extractos.length > 0 && (
+        <table className="tabla"><thead><tr><th>Cuenta</th><th>Periodo</th><th className="num">Saldo banco</th><th>Pendientes</th><th>Estado</th><th /></tr></thead>
+          <tbody>{d.extractos.map((x) => (
+            <tr key={x.id}><td>{x.cuenta}</td><td>{x.desde} a {x.hasta}</td><td className="num">{pesos(x.saldo_banco)}</td>
+              <td>{x.pendientes} de {x.lineas}</td><td>{x.estado_nombre}</td>
+              <td><button className="enlace" onClick={() => api(`/api/contabilidad/conciliacion/${x.id}/`).then(setAbierto)}>Abrir</button></td></tr>
+          ))}</tbody></table>
+      )}
+    </div>
+  );
+}
+
+function ExtractoDetalle({ inicial, puede, setMensaje, cerrar }) {
+  const [x, setX] = useState(inicial);
+  const [cuentas, setCuentas] = useState({});
+  const ruta = `/api/contabilidad/conciliacion/${x.id}/`;
+  const accion = (a, datos = {}) => json(`${ruta}${a}/`, "POST", datos).then((r) => (setX(r), r)).catch((e) => (setMensaje({ error: e.message }), null));
+  const abierto = x.estado === "ABI" && puede;
+  const elegida = (p) => cuentas[p.id] || p.cuenta;
+  const notas = () => {
+    const partidas = x.pendientes_banco.filter((p) => elegida(p)).map((p) => ({ linea: p.id, cuenta: elegida(p).id }));
+    accion("notas", { partidas }).then((r) => r && setMensaje({ ok: `Registradas ${partidas.length} notas bancarias en ${r.comprobante}.` }));
+  };
+  const cuadra = Number(x.diferencia) === 0;
+  return (
+    <div className="tarjeta">
+      <button className="enlace" onClick={cerrar}>← Extractos</button>
+      <h4>{x.cuenta} · {x.desde} a {x.hasta} · {x.estado_nombre}</h4>
+      <table className="tabla resumen-conciliacion"><tbody>
+        <tr><td>Saldo en libros al {x.hasta}</td><td className="num">{pesos(x.saldo_libros)}</td></tr>
+        <tr><td>+ Movimientos del banco que faltan en libros</td><td className="num">{pesos(x.suma_pendientes_banco)}</td></tr>
+        <tr><td>− Movimientos de libros que el banco aún no registra</td><td className="num">{pesos(x.suma_pendientes_libros)}</td></tr>
+        <tr><td><b>= Saldo calculado</b></td><td className="num"><b>{pesos(x.saldo_calculado)}</b></td></tr>
+        <tr><td><b>Saldo según el banco</b></td><td className="num"><b>{pesos(x.saldo_banco)}</b></td></tr>
+        <tr><td><b>Diferencia sin explicar</b></td><td className={`num ${cuadra ? "" : "error"}`}><b>{pesos(x.diferencia)}</b></td></tr>
+      </tbody></table>
+      {abierto && <div className="acciones">
+        <button className="secundario" onClick={() => accion("automatico")}>Volver a cruzar automático</button>
+        <button disabled={!cuadra || x.pendientes_banco.length > 0} title={x.pendientes_banco.length ? "Registre o cruce primero los movimientos del banco" : ""}
+          onClick={() => accion("cerrar").then((r) => r && setMensaje({ ok: "Conciliación cerrada." }))}>Cerrar conciliación</button>
+      </div>}
+
+      <h5>Del banco, sin registrar en libros ({x.pendientes_banco.length})</h5>
+      {x.pendientes_banco.length === 0 ? <p className="sub">Nada pendiente.</p> : (
+        <>
+          <table className="tabla"><thead><tr><th>Fecha</th><th>Descripción</th><th className="num">Valor</th><th>Qué es</th><th>Contrapartida</th>{abierto && <th>Cruzar con libros</th>}</tr></thead>
+            <tbody>{x.pendientes_banco.map((p) => (
+              <tr key={p.id}><td>{p.fecha}</td><td>{p.descripcion}{p.referencia && <small> · {p.referencia}</small>}</td><td className="num">{pesos(p.valor)}</td>
+                <td>{p.clase || "—"}</td>
+                <td>{abierto ? <BuscaCuenta valor={elegida(p) && { texto: `${elegida(p).codigo} ${elegida(p).nombre}` }} alElegir={(c) => setCuentas({ ...cuentas, [p.id]: c })} /> : "—"}</td>
+                {abierto && <td><select value="" onChange={(e) => e.target.value && accion("cruzar", { linea: p.id, movimiento: e.target.value })}>
+                  <option value="">—</option>
+                  {x.pendientes_libros.filter((m) => Number(m.valor) === Number(p.valor)).map((m) => <option key={m.id} value={m.id}>{m.fecha} {m.comprobante} {m.descripcion}</option>)}
+                </select></td>}</tr>
+            ))}</tbody></table>
+          {abierto && <div className="acciones"><button onClick={notas}>Registrar en libros las que tienen contrapartida</button></div>}
+          <p className="ayuda">Se registran en un comprobante «NBA» (notas bancarias) contra la cuenta del banco y quedan conciliadas.</p>
+        </>
+      )}
+
+      <h5>De libros, que el banco aún no registra ({x.pendientes_libros.length})</h5>
+      {x.pendientes_libros.length === 0 ? <p className="sub">Nada pendiente.</p> : (
+        <table className="tabla"><thead><tr><th>Fecha</th><th>Comprobante</th><th>Descripción</th><th className="num">Valor</th></tr></thead>
+          <tbody>{x.pendientes_libros.map((m) => <tr key={m.id}><td>{m.fecha}</td><td>{m.comprobante}</td><td>{m.descripcion}</td><td className="num">{pesos(m.valor)}</td></tr>)}</tbody></table>
+      )}
+      <p className="ayuda">Cheques girados no cobrados y consignaciones en tránsito: pasan solos al siguiente extracto y se cruzan cuando el banco los registre.</p>
+
+      <details><summary>Conciliados ({x.conciliadas.length})</summary>
+        <table className="tabla"><tbody>{x.conciliadas.map((l) => (
+          <tr key={l.id}><td>{l.fecha}</td><td>{l.descripcion}</td><td className="num">{pesos(l.valor)}</td><td>{l.comprobante}{l.automatica ? " · automático" : ""}</td>
+            <td>{abierto && <button className="enlace" onClick={() => accion("cruzar", { linea: l.id, movimiento: null })}>Deshacer</button>}</td></tr>
+        ))}</tbody></table>
+      </details>
     </div>
   );
 }

@@ -22,6 +22,7 @@ class Clase(models.TextChoices):
     CIERRE = "CIE", "Cierre del ejercicio"
     ACTIVOS = "ACF", "Activos fijos (depreciación y bajas)"
     ABONOS = "ABO", "Abonos de tarjetas y plataformas"
+    BANCOS = "NBA", "Notas bancarias (conciliación)"
 
 
 class Periodo(models.Model):
@@ -246,3 +247,45 @@ class VentasExternas(models.Model):
 
     def __str__(self):
         return f"{self.empresa} · {self.get_sistema_display()}"
+
+
+class ExtractoBancario(models.Model):
+    """Extracto de una cuenta de bancos (1110/1120) de un periodo, para conciliarlo contra la contabilidad."""
+
+    class Estado(models.TextChoices):
+        ABIERTO = "ABI", "En conciliación"
+        CERRADO = "CER", "Conciliado"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="extractos")
+    cuenta = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, related_name="+")
+    desde = models.DateField()
+    hasta = models.DateField()
+    saldo_inicial = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
+    saldo_final = models.DecimalField("Saldo final según el banco", max_digits=18, decimal_places=2)
+    archivo = models.CharField(max_length=200, blank=True)
+    estado = models.CharField(max_length=3, choices=Estado.choices, default=Estado.ABIERTO)
+    creado = models.DateTimeField(auto_now_add=True)
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    cerrado = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-hasta"]
+        constraints = [models.UniqueConstraint(fields=["cuenta", "desde", "hasta"], name="extracto_unico_por_periodo")]
+
+    def __str__(self):
+        return f"{self.cuenta.codigo} {self.desde:%Y-%m-%d} a {self.hasta:%Y-%m-%d}"
+
+
+class LineaExtracto(models.Model):
+    """Un movimiento del extracto. Conciliada = cruzada con un movimiento contable de la cuenta (uno a uno)."""
+
+    extracto = models.ForeignKey(ExtractoBancario, on_delete=models.CASCADE, related_name="lineas")
+    fecha = models.DateField()
+    descripcion = models.CharField(max_length=300, blank=True)
+    referencia = models.CharField(max_length=80, blank=True)
+    valor = models.DecimalField(max_digits=18, decimal_places=2, help_text="Positivo: entra al banco; negativo: sale.")
+    movimiento = models.OneToOneField(Movimiento, on_delete=models.SET_NULL, null=True, blank=True, related_name="conciliacion")
+    automatica = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["fecha", "id"]
