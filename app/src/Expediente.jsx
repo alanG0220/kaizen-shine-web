@@ -221,3 +221,77 @@ export function Carpeta({ url }) {
     </div>
   );
 }
+
+export function RutinaMes({ id, setMensaje }) {
+  const [periodo, setPeriodo] = useState(new Date().toISOString().slice(0, 7));
+  const [d, setD] = useState(null);
+  const cargar = (p = periodo) => api(`/api/tareas/clientes/${id}/rutina/?periodo=${p}`).then(setD).catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => { cargar(); }, [id, periodo]);
+
+  async function marcar(ruta, campo, valor) {
+    try {
+      await api(ruta, { method: "PATCH", body: JSON.stringify({ [campo]: valor }) });
+      cargar();
+    } catch (e) {
+      setMensaje({ error: e.message });
+    }
+  }
+  async function regenerar() {
+    try {
+      setD(await api(`/api/tareas/clientes/${id}/rutina/`, { method: "POST", body: JSON.stringify({ periodo }) }));
+      setMensaje({ ok: "Rutina alineada con el manual actual (lo ya hecho se conserva)." });
+    } catch (e) {
+      setMensaje({ error: e.message });
+    }
+  }
+  if (!d) return <p className="sub">Cargando…</p>;
+  const grupos = d.pasos.reduce((g, p) => ((g[p.procedimiento] ||= []).push(p), g), {});
+
+  return (
+    <div className="rutina-mes">
+      <div className="acciones-manual">
+        <label>Mes <input type="month" value={periodo} onChange={(e) => setPeriodo(e.target.value)} /></label>
+        {d.tiene_manual && <button type="button" className="secundario" onClick={regenerar}>Actualizar desde el manual</button>}
+      </div>
+      {!d.tiene_manual ? <p className="sub">Primero importe o escriba el manual operativo del cliente: de sus procedimientos sale la rutina del mes y de sus documentos, los recordatorios.</p> : (
+        <>
+          <h4>Rutina del mes {d.avance.total > 0 && <small className="sub">— {d.avance.hechos} de {d.avance.total} ({d.avance.porcentaje}%)</small>}</h4>
+          {d.avance.total > 0 && <div className="barra-avance"><i style={{ width: `${d.avance.porcentaje}%` }} /></div>}
+          {Object.entries(grupos).map(([proc, pasos]) => (
+            <details key={proc} open={pasos.some((p) => !p.hecho)}>
+              <summary>{proc} <small className="sub">({pasos.filter((p) => p.hecho).length}/{pasos.length})</small></summary>
+              {pasos.map((p) => (
+                <label key={p.id} className="campo-bool paso-rutina">
+                  <input type="checkbox" checked={p.hecho} onChange={() => marcar(`/api/tareas/rutina/${p.id}/`, "hecho", !p.hecho)} />
+                  <span className={p.hecho ? "tachado" : ""}>{p.actividad}</span>
+                  <small className="sub">{[p.responsable, p.evidencia && `evidencia: ${p.evidencia}`, p.hecho && p.hecho_por && `✓ ${p.hecho_por}`].filter(Boolean).join(" · ")}</small>
+                </label>
+              ))}
+            </details>
+          ))}
+          {d.avance.total === 0 && <p className="sub">El manual no tiene procedimientos con pasos.</p>}
+
+          <h4>Información que entrega el cliente</h4>
+          <p className="ayuda">Marque «Recibido» cuando llegue. Lo atrasado se le recuerda al cliente por correo (hasta 3 veces, cada 3 días).</p>
+          {d.entregas.length === 0 ? <p className="sub">Sin documentos periódicos en el manual.</p> : (
+            <table className="tabla-manual">
+              <thead><tr><th>Recibido</th><th>Documento</th><th>Periodo</th><th>Medio</th><th>Recordatorios</th></tr></thead>
+              <tbody>
+                {d.entregas.map((x) => (
+                  <tr key={x.id} className={x.atrasado ? "rojo" : ""}>
+                    <td><input type="checkbox" checked={x.recibido} onChange={() => marcar(`/api/tareas/entregas/${x.id}/`, "recibido", !x.recibido)} /></td>
+                    <td>{x.documento} <small className="sub">{x.frecuencia}</small></td>
+                    <td>{fecha(x.desde)} – {fecha(x.hasta)}{x.atrasado && <b> Atrasado</b>}</td>
+                    <td>{x.medio}</td>
+                    <td>{x.avisos || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {d.documentos_sin_frecuencia.length > 0 && <p className="sub">Sin recordatorio automático (frecuencia ocasional u otra): {d.documentos_sin_frecuencia.join(", ")}.</p>}
+        </>
+      )}
+    </div>
+  );
+}

@@ -236,3 +236,49 @@ class SeguimientoCliente(models.Model):
 
     class Meta:
         ordering = ["-creado"]
+
+
+class PasoRutina(models.Model):
+    """Un paso de un procedimiento del manual operativo, para hacer en un mes concreto (la rutina mensual del cliente)."""
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="rutina")
+    periodo = models.DateField(help_text="Primer día del mes.")
+    procedimiento = models.CharField(max_length=200)
+    orden = models.PositiveSmallIntegerField(default=0)
+    actividad = models.CharField(max_length=500)
+    responsable = models.CharField(max_length=120, blank=True)
+    evidencia = models.CharField(max_length=200, blank=True)
+    hecho = models.BooleanField(default=False)
+    hecho_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    hecho_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["periodo", "id"]
+        indexes = [models.Index(fields=["empresa", "periodo"])]
+
+
+class EntregaCliente(models.Model):
+    """Un documento que el cliente debe entregar en una ventana de tiempo (según la frecuencia del manual)."""
+
+    class Frecuencia(models.TextChoices):
+        DIARIA = "D", "Diaria"
+        SEMANAL = "S", "Semanal"
+        QUINCENAL = "Q", "Quincenal"
+        MENSUAL = "M", "Mensual"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="entregas")
+    documento = models.CharField(max_length=200)
+    frecuencia = models.CharField(max_length=1, choices=Frecuencia.choices)
+    medio = models.CharField(max_length=120, blank=True)
+    desde = models.DateField()
+    hasta = models.DateField()
+    esperado = models.DateField(help_text="Desde esta fecha se le recuerda al cliente si no ha entregado.")
+    recibido = models.BooleanField(default=False)
+    recibido_en = models.DateTimeField(null=True, blank=True)
+    recibido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    avisos = models.PositiveSmallIntegerField(default=0)
+    ultimo_aviso = models.DateField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-desde", "documento"]
+        constraints = [models.UniqueConstraint(fields=["empresa", "documento", "desde"], name="entrega_unica_por_ventana")]
