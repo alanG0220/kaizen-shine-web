@@ -156,3 +156,7 @@ urlpatterns += rutas_fe
 from contabilidad.urls import urlpatterns as rutas_contabilidad  # noqa: E402
 
 urlpatterns += rutas_contabilidad
+
+from crm.urls import urlpatterns as rutas_crm  # noqa: E402
+
+urlpatterns += rutas_crm
