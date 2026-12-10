@@ -76,9 +76,11 @@ def asiento_documento(pk, Asiento):
     e = doc.empresa
     c = e.config_fe
     tipo = {TipoDocumentoElectronico.FACTURA_VENTA: "FV", TipoDocumentoElectronico.NOTA_CREDITO: "NC",
-            TipoDocumentoElectronico.NOTA_DEBITO: "ND"}.get(doc.tipo)
+            TipoDocumentoElectronico.NOTA_DEBITO: "ND", TipoDocumentoElectronico.DOCUMENTO_SOPORTE: "DS"}.get(doc.tipo)
     if tipo is None:
         raise ValueError("Tipo de documento sin contabilización.")
+    if tipo == "DS":
+        return asiento_soporte(doc, Asiento)
     numero = f"{doc.prefijo}{doc.numero}"
     factura = doc if tipo == "FV" else doc.referencia
     cruce = f"{factura.prefijo}{factura.numero}" if factura else numero
@@ -118,6 +120,40 @@ def asiento_documento(pk, Asiento):
         for l in lineas:
             l.debito, l.credito = l.credito, l.debito
     return Asiento(e, fecha, Clase.FACTURACION, descripcion, lineas)
+
+
+def asiento_soporte(doc, Asiento):
+    """
+    Documento soporte (compra a un no obligado): débito al gasto o costo (y al IVA descontable si lo hay); crédito a la
+    retención en la fuente practicada y a la cuenta por pagar al vendedor por la diferencia.
+    """
+    from django.utils import timezone
+
+    from contabilidad.models import Clase
+    from contabilidad.servicios import Linea
+    from empresas.models import CuentaPUC
+
+    e, k = doc.empresa, doc.contable or {}
+    cuenta = lambda clave: CuentaPUC.objects.filter(empresa=e, pk=k.get(clave), movimiento=True, activa=True).first() if k.get(clave) else None  # noqa: E731
+    base, iva, _ = valores(doc.xml_firmado)
+    retencion = Decimal(str(k.get("retefuente") or 0))
+    numero = f"{doc.prefijo}{doc.numero}"
+    fecha = timezone.localtime(doc.fecha).date()
+    descripcion = f"Documento soporte {numero} · {doc.adquirente_nombre}"[:300]
+    gasto, por_pagar, cta_ret, cta_iva = cuenta("gasto"), cuenta("por_pagar"), cuenta("cuenta_retefuente"), cuenta("cuenta_iva")
+    falta = [n for n, v in (("la cuenta de gasto o costo", gasto), ("la cuenta por pagar", por_pagar),
+                            ("la cuenta de retención en la fuente", cta_ret if retencion else True),
+                            ("la cuenta de IVA descontable", cta_iva if iva else True)) if not v]
+    if falta:
+        return Asiento(e, fecha, Clase.CAUSACION, descripcion, [], error="Falta " + ", ".join(falta) + " del documento soporte.")
+    tercero = tercero_de(doc)
+    lineas = [Linea(cuenta=gasto, debito=base, tercero=tercero, documento=numero, descripcion=descripcion)]
+    if iva:
+        lineas.append(Linea(cuenta=cta_iva, debito=iva, tercero=tercero, documento=numero, descripcion=f"IVA {descripcion}"))
+    if retencion:
+        lineas.append(Linea(cuenta=cta_ret, credito=retencion, tercero=tercero, documento=numero, descripcion=f"Retención {descripcion}"))
+    lineas.append(Linea(cuenta=por_pagar, credito=base + iva - retencion, tercero=tercero, documento=numero, descripcion=descripcion))
+    return Asiento(e, fecha, Clase.CAUSACION, descripcion, lineas)
 
 
 def al_cambiar_estado(doc):

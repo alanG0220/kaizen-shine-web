@@ -15,5 +15,6 @@ urlpatterns = [
     path("api/fe/conceptos/", api.conceptos),
     path("api/fe/cuentas/", api.cuentas),
     path("api/fe/facturas/", api.factura),
+    path("api/fe/documentos-soporte/", api.documento_soporte),
     path("api/fe/clientes/", api.clientes),
 ]

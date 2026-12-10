@@ -55,3 +55,19 @@ def cude_evento(numero, fecha, hora, nit_genera, nit_recibe, codigo_respuesta, i
     NitFE = quien genera el evento; DocAdq = quien lo recibe; ID y DocumentTypeCode = la factura referenciada.
     """
     return sha384(f"{numero}{fecha}{hora}{nit_genera}{nit_recibe}{codigo_respuesta}{id_documento}{tipo_documento}{pin_software}")
+
+
+def cuds(numero, fecha, hora, valor, iva, total, doc_vendedor, nit_adquirente, pin_software, ambiente):
+    """
+    Documento soporte en adquisiciones a no obligados (Res. 167 de 2021, anexo 1.1):
+    SHA-384(NumDS + FecDS + HorDS + ValDS + CodImp(01) + ValImp + ValTol + NumSNO + NITABS + Software-PIN + TipoAmbie).
+    NumSNO = documento del vendedor no obligado; NITABS = NIT de la empresa que compra (quien emite el documento).
+    """
+    return sha384(f"{numero}{fecha}{hora}{dos(valor)}01{dos(iva)}{dos(total)}{doc_vendedor}{nit_adquirente}{pin_software}{ambiente}")
+
+
+def texto_qr_ds(numero, fecha, hora, doc_vendedor, nit_adquirente, valor, iva, total, codigo, ambiente):
+    return "\n".join([
+        f"NumDS: {numero}", f"FecDS: {fecha}", f"HorDS: {hora}", f"NumSNO: {doc_vendedor}", f"DocABS: {nit_adquirente}",
+        f"ValDS: {dos(valor)}", f"ValIva: {dos(iva)}", f"ValTolDS: {dos(total)}", f"CUDS: {codigo}",
+        f"QRCode: {URL_QR[ambiente]}{codigo}"])

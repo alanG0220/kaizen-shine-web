@@ -12,6 +12,8 @@ export default function FacturacionElectronica({ empresa }) {
   const [ocupado, setOcupado] = useState(false);
   const [notaDe, setNotaDe] = useState(null); // factura sobre la que se hace una nota
   const [facturando, setFacturando] = useState(false);
+  const [soporte, setSoporte] = useState(false);
+  const vende = ["FACT", "POS"].some((m) => (empresa.modulos || []).includes(m));
   const cargar = () => api("/api/fe/").then(setR).catch((e) => setMensaje({ error: e.message }));
   useEffect(() => { cargar(); }, []);
   if (!r) return <p className="vacio">{mensaje?.error || "Cargando…"}</p>;
@@ -69,7 +71,13 @@ export default function FacturacionElectronica({ empresa }) {
 
       <div className="tarjeta">
         <div className="barra"><h4>Documentos enviados</h4>
-          {r.faltantes.length === 0 && <button disabled={ocupado} onClick={() => setFacturando(true)}>+ Factura de venta</button>}</div>
+          <div className="acciones">
+            {r.faltantes.length === 0 && vende && <button disabled={ocupado} onClick={() => setFacturando(true)}>+ Factura de venta</button>}
+            {r.faltantes.length === 0 && <button className="secundario" disabled={ocupado} onClick={() => setSoporte(true)}>+ Documento soporte</button>}
+          </div></div>
+        {soporte && <NuevoSoporte ocupado={ocupado} cerrar={() => setSoporte(false)}
+          emitir={(cuerpo) => accion(() => api("/api/fe/documentos-soporte/", { method: "POST", body: JSON.stringify(cuerpo) }),
+            (x) => (setSoporte(false), `Documento soporte ${x.numero}: ${x.estado_nombre.toLowerCase()}.${x.estado === "ACE" ? " Si la empresa lleva la contabilidad en Kaizen, ya quedó causado." : ""}`))} />}
         {facturando && <NuevaFactura ocupado={ocupado} cerrar={() => setFacturando(false)}
           emitir={(cuerpo) => accion(() => api("/api/fe/facturas/", { method: "POST", body: JSON.stringify(cuerpo) }),
             (x) => (setFacturando(false), `Factura ${x.numero}: ${x.estado_nombre.toLowerCase()}.${x.estado === "ACE" ? " Si la empresa lleva la contabilidad en Kaizen, ya quedó contabilizada." : ""}`))} />}
@@ -406,5 +414,60 @@ function BuscaCuentaFE({ alElegir }) {
       <input value={q} onChange={(e) => buscar(e.target.value)} placeholder="Cambiar: código o nombre" />
       {ops.length > 0 && <ul>{ops.map((c) => <li key={c.id} onMouseDown={() => (alElegir({ id: c.id, texto: `${c.codigo} ${c.nombre}` }), setQ(`${c.codigo} ${c.nombre}`), setOps([]))}><b>{c.codigo}</b> {c.nombre}</li>)}</ul>}
     </div>
+  );
+}
+
+/** Compra a un no obligado a facturar (persona natural, no residente…): la empresa emite el documento soporte. */
+function NuevoSoporte({ ocupado, cerrar, emitir }) {
+  const [d, setD] = useState(null);
+  const [vendedor, setVendedor] = useState(null);
+  const [q, setQ] = useState("");
+  const [ops, setOps] = useState([]);
+  const [lineas, setLineas] = useState([{ descripcion: "", cantidad: "1", precio: "" }]);
+  const [f, setF] = useState({ retefuente: "", forma_pago: "1", medio_pago: "10", no_residente: false, nota: "" });
+  const [error, setError] = useState(null);
+  useEffect(() => { api("/api/fe/documentos-soporte/").then(setD).catch((e) => setError(e.message)); }, []);
+  const buscar = (t) => {
+    setQ(t);
+    if (t.length < 2) return setOps([]);
+    api(`/api/fe/clientes/?q=${encodeURIComponent(t)}`).then(setOps).catch(() => {});
+  };
+  const base = lineas.reduce((s, l) => s + Number(l.cantidad || 0) * Number(l.precio || 0), 0);
+  const cambiar = (i, k) => (e) => setLineas(lineas.map((l, j) => (j === i ? { ...l, [k]: e.target.value } : l)));
+  if (!d) return <p className="sub">{error || "Cargando…"}</p>;
+  const s = d.sugeridas;
+  const enviar = (e) => {
+    e.preventDefault();
+    if (!vendedor) return setError("Elija el vendedor.");
+    emitir({ tercero: vendedor.id, lineas, ...f, gasto: s.gasto?.id, por_pagar: s.por_pagar?.id,
+      cuenta_retefuente: f.retefuente ? s.cuenta_retefuente?.id : undefined });
+  };
+  return (
+    <form className="panel-activo" onSubmit={enviar}>
+      <h5>Documento soporte · compra a un no obligado a facturar</h5>
+      {error && <p className="error">{error}</p>}
+      {d.resoluciones.length === 0 && <p className="error">Primero registre en Resoluciones una de tipo «Documento soporte» (se solicita en MUISCA).</p>}
+      <label>Vendedor (NIT o cédula)
+        <input value={q} onChange={(e) => buscar(e.target.value)} placeholder="Buscar tercero" />
+        {ops.length > 0 && <ul className="busca-lista">{ops.map((t) => <li key={t.id} onMouseDown={() => (setVendedor(t), setQ(`${t.nit} ${t.nombre}`), setOps([]))}>{t.nit} {t.nombre}</li>)}</ul>}
+      </label>
+      {lineas.map((l, i) => (
+        <div key={i} className="rejilla">
+          <label>Descripción <input value={l.descripcion} onChange={cambiar(i, "descripcion")} required /></label>
+          <label>Cantidad <input type="number" min="0.01" step="0.01" value={l.cantidad} onChange={cambiar(i, "cantidad")} /></label>
+          <label>Valor unitario <input type="number" min="0" step="0.01" value={l.precio} onChange={cambiar(i, "precio")} required /></label>
+        </div>
+      ))}
+      <button type="button" className="enlace" onClick={() => setLineas([...lineas, { descripcion: "", cantidad: "1", precio: "" }])}>+ línea</button>
+      <div className="rejilla">
+        <label>Retención en la fuente practicada <input type="number" min="0" step="1" value={f.retefuente} onChange={(e) => setF({ ...f, retefuente: e.target.value })} /></label>
+        <label>Forma de pago <select value={f.forma_pago} onChange={(e) => setF({ ...f, forma_pago: e.target.value })}><option value="1">Contado</option><option value="2">Crédito</option></select></label>
+        <label><input type="checkbox" checked={f.no_residente} onChange={(e) => setF({ ...f, no_residente: e.target.checked })} /> Vendedor no residente en Colombia</label>
+      </div>
+      <p className="ayuda">Valor {base.toLocaleString("es-CO")} · se causa al gasto {s.gasto?.texto || "—"}, por pagar {s.por_pagar?.texto || "—"}
+        {f.retefuente ? `, retención ${s.cuenta_retefuente?.texto || "—"}` : ""}. Puede ajustar las cuentas luego con un comprobante.</p>
+      <div className="acciones"><button type="button" className="secundario" onClick={cerrar}>Cancelar</button>
+        <button disabled={ocupado || d.resoluciones.length === 0}>Firmar y enviar a la DIAN</button></div>
+    </form>
   );
 }
