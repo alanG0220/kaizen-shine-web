@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { Avatar } from "./Tareas";
-import { Carpeta, ManualOperativo, RutinaMes, Seguimiento } from "./Expediente";
+import { Carpeta, InformeMensual, ManualOperativo, RutinaMes, Seguimiento } from "./Expediente";
 
 const pesos = (v) => (v == null || v === "" ? "—" : Number(v).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }));
 const fechaCorta = (v) => (v ? new Date(`${v}T00:00:00`).toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) : "—");
@@ -170,13 +170,14 @@ function Ficha({ id, datos, resumen, cerrar, alGuardar, setMensaje }) {
         <button className="cerrar-detalle" onClick={cerrar} title="Cerrar">✕</button>
       </div>
       <nav className="pestanas-ficha no-imprimir">
-        {[["ficha", "Ficha"], ["rutina", "Rutina del mes"], ["manual", "Manual operativo"], ["seguimiento", "Seguimiento"], ["carpeta", "Carpeta"]].map(([k, n]) => (
+        {[["ficha", "Ficha"], ["rutina", "Rutina del mes"], ["manual", "Manual operativo"], ["seguimiento", "Seguimiento"], ["informe", "Informe mensual"], ["carpeta", "Carpeta"]].map(([k, n]) => (
           <button key={k} type="button" className={pestana === k ? "activa" : ""} onClick={() => setPestana(k)}>{n}</button>
         ))}
       </nav>
       {pestana === "rutina" && <RutinaMes id={id} setMensaje={setMensaje} />}
       {pestana === "manual" && <ManualOperativo id={id} setMensaje={setMensaje} />}
       {pestana === "seguimiento" && <Seguimiento id={id} integrantes={datos.integrantes} setMensaje={setMensaje} />}
+      {pestana === "informe" && <InformeMensual id={id} administra={administra} setMensaje={setMensaje} />}
       {pestana === "carpeta" && <Carpeta url={f.carpeta_drive} />}
       {pestana === "ficha" && <>
       <form onSubmit={guardar} className="formulario-ficha">

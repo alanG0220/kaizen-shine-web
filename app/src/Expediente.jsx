@@ -295,3 +295,84 @@ export function RutinaMes({ id, setMensaje }) {
     </div>
   );
 }
+
+function mesAnterior() {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() - 1);
+  return d.toISOString().slice(0, 7);
+}
+
+export function InformeMensual({ id, administra, setMensaje }) {
+  const [periodo, setPeriodo] = useState(mesAnterior());
+  const [d, setD] = useState(null);
+  const [obs, setObs] = useState("");
+  const [historial, setHistorial] = useState([]);
+  const [ocupado, setOcupado] = useState(false);
+  const llenar = (r) => { setD(r); setObs(r.observaciones || ""); };
+  const cargar = () => {
+    api(`/api/tareas/clientes/${id}/informe/?periodo=${periodo}`).then(llenar).catch((e) => setMensaje({ error: e.message }));
+    api(`/api/tareas/clientes/${id}/informes/`).then(setHistorial).catch(() => {});
+  };
+  useEffect(() => { cargar(); }, [id, periodo]);
+
+  async function accion(a, confirmar) {
+    if (confirmar && !window.confirm(confirmar)) return;
+    setOcupado(true);
+    try {
+      const r = await api(`/api/tareas/clientes/${id}/informe/`, { method: "POST", body: JSON.stringify({ periodo, observaciones: obs, accion: a }) });
+      llenar(r);
+      setMensaje({ ok: { guardar: "Comentarios guardados.", emitir: "Informe emitido: quedó congelado.", enviar: `Informe enviado a ${r.enviado_a}.`, reabrir: "Informe reabierto como borrador." }[a] });
+      api(`/api/tareas/clientes/${id}/informes/`).then(setHistorial).catch(() => {});
+    } catch (e) {
+      setMensaje({ error: e.message });
+    } finally {
+      setOcupado(false);
+    }
+  }
+  function imprimir() {
+    const w = window.open("", "_blank");
+    w.document.write(`<html><head><title>Informe ${d.datos.cliente} ${d.periodo}</title></head><body>${d.html}</body></html>`);
+    w.document.close();
+    w.focus();
+    w.print();
+  }
+  if (!d) return <p className="sub">Cargando…</p>;
+  const emitido = d.estado === "EMI";
+
+  return (
+    <div className="informe-mensual">
+      <div className="acciones-manual">
+        <label>Mes <input type="month" value={periodo} onChange={(e) => setPeriodo(e.target.value)} /></label>
+        <span className={`etiqueta ${emitido ? "verde" : ""}`}>{emitido ? `Emitido ${fecha(d.emitido_en)}` : "Borrador"}</span>
+        {d.enviado_en && <small className="sub">Enviado a {d.enviado_a} el {fecha(d.enviado_en)}</small>}
+      </div>
+      {!emitido && (
+        <label>Comentarios para el cliente (van al inicio del informe)
+          <textarea rows={4} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ej.: las ventas subieron 12 %; recuerde enviar los extractos antes del 5…" />
+        </label>
+      )}
+      <div className="acciones-manual">
+        {!emitido && <button type="button" className="secundario" disabled={ocupado} onClick={() => accion("guardar")}>Guardar comentarios</button>}
+        {!emitido && <button type="button" disabled={ocupado} onClick={() => accion("emitir", "Al emitirlo, el informe queda congelado con las cifras de hoy. ¿Emitir?")}>Emitir</button>}
+        <button type="button" disabled={ocupado} onClick={() => accion("enviar", emitido ? `¿Enviar el informe al correo del cliente?` : "Se emite (queda congelado) y se envía al correo del cliente. ¿Continuar?")}>
+          {d.enviado_en ? "Reenviar al cliente" : "Enviar al cliente"}
+        </button>
+        <button type="button" className="secundario" onClick={imprimir}>Imprimir / PDF</button>
+        {emitido && administra && <button type="button" className="secundario" disabled={ocupado} onClick={() => accion("reabrir", "Vuelve a borrador y se recalcula con las cifras actuales. ¿Reabrir?")}>Reabrir</button>}
+      </div>
+      {!d.datos.contable && <p className="ayuda">Este cliente no lleva la contabilidad en la plataforma: el informe trae impuestos, información recibida y compromisos. Los estados financieros adjúntelos desde su programa contable.</p>}
+      <div className="vista-informe" dangerouslySetInnerHTML={{ __html: d.html }} />
+      {historial.length > 0 && (
+        <>
+          <h4>Informes anteriores</h4>
+          <ul className="historial-informes">
+            {historial.map((h) => (
+              <li key={h.id}><button type="button" className="enlace" onClick={() => setPeriodo(h.periodo)}>{h.periodo}</button> · {h.estado}{h.enviado_en ? ` · enviado ${fecha(h.enviado_en)}` : ""}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}

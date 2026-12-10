@@ -119,6 +119,8 @@ urlpatterns = [
     path("api/tareas/rutina/<int:pk>/", tareas_expediente.paso_hecho),
     path("api/tareas/entregas/<int:pk>/", tareas_expediente.entrega_recibida),
     path("api/tareas/entregas/recordatorios/", tareas_expediente.recordatorios),
+    path("api/tareas/clientes/<int:pk>/informe/", tareas_expediente.informe),
+    path("api/tareas/clientes/<int:pk>/informes/", tareas_expediente.informes),
     path("api/tareas/<int:pk>/", tareas_api.cambiar),
     path("api/tareas/<int:pk>/revisar/", tareas_api.revisar),
     path("api/tareas/<int:pk>/comentarios/", tareas_api.comentarios),

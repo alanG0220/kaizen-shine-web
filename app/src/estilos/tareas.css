@@ -186,3 +186,6 @@ button.cerrar-detalle { background: transparent; color: var(--suave); border: 0;
 .paso-rutina { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; margin: 4px 0 4px 8px; }
 .paso-rutina small { grid-column: 2; }
 .tabla-manual tr.rojo td { color: #b42318; }
+.vista-informe { border: 1px solid var(--borde, #e5e5e5); border-radius: 8px; padding: 16px; background: #fff; color: #1d2430; margin: 10px 0; overflow-x: auto; }
+.etiqueta.verde { background: #e5f4e4; color: #1e6b33; padding: 2px 8px; border-radius: 10px; }
+.historial-informes { padding-left: 16px; }
