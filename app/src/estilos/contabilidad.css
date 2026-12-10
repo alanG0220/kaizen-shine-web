@@ -113,3 +113,9 @@ button.peligro { background: #e2445c; }
   .hoja-ef { border: 0; padding: 0; max-width: none; }
   .tarjeta { box-shadow: none; border: 0; }
 }
+.certificado { background: #fff; border: 1px solid var(--borde); border-radius: 8px; padding: 24px; margin: 12px 0; page-break-after: always; }
+.certificado h3 { text-align: center; }
+@media print {
+  header, nav, .vistas, .alarmas-trib, .no-imprimir { display: none !important; }
+  .certificado { border: 0; margin: 0; }
+}

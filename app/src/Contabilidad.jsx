@@ -38,7 +38,7 @@ export default function Contabilidad({ empresa, inicial }) {
       <div className="vistas">
         {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
           ["estados", "Estados financieros"], ["libros", "Libros"],
-          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["ventas-pos", "Ventas otros POS"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
+          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["certificados", "Certificados de retención"], ["ventas-pos", "Ventas otros POS"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
           ...(r.puede_aprobar ? [["cierre", "Cierre de meses"], ["arranque", "Arranque"]] : [])]
           .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null))}>{n}</button>)}
       </div>
@@ -50,6 +50,7 @@ export default function Contabilidad({ empresa, inicial }) {
       {vista === "auxiliar" && <Auxiliar setMensaje={setMensaje} />}
       {(vista === "cxc" || vista === "cxp") && <Cartera key={vista} tipo={vista.toUpperCase()} setMensaje={setMensaje} />}
       {vista === "recaudos" && <Recaudos puede={r.puede_aprobar} setMensaje={setMensaje} />}
+      {vista === "certificados" && <Certificados setMensaje={setMensaje} />}
       {vista === "conciliacion" && <Conciliacion puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "ventas-pos" && <VentasOtrosPOS puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "estados" && <EstadosFinancieros setMensaje={setMensaje} />}
@@ -873,6 +874,68 @@ function Recaudos({ puede, setMensaje }) {
       )}
       <p className="ayuda">En el POS, cada forma de pago y cada plataforma usa estas cuentas (Configuración POS → formas de pago y plataformas). En la factura electrónica,
         el contado con tarjeta va a «Ventas con tarjeta» si está configurada en Facturación electrónica → Cuentas contables.</p>
+    </div>
+  );
+}
+
+// ============================================================================ certificados de retención
+function Certificados({ setMensaje }) {
+  const anio = new Date().getFullYear() - 1;
+  const [f, setF] = useState({ tipo: "fuente", desde: `${anio}-01-01`, hasta: `${anio}-12-31` });
+  const [d, setD] = useState(null);
+  const [ver, setVer] = useState(null); // lista de terceros a imprimir
+  const consultar = () => api(`/api/contabilidad/certificados/?${new URLSearchParams(f)}`).then((r) => (setD(r), setVer(null)))
+    .catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => { consultar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const c = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  if (ver && d) return (
+    <div className="certificados-impresion">
+      <div className="acciones no-imprimir"><button className="secundario" onClick={() => setVer(null)}>← Volver</button><button onClick={() => window.print()}>Imprimir o guardar en PDF</button></div>
+      {ver.map((t) => <Certificado key={t.tercero_id} d={d} t={t} />)}
+    </div>
+  );
+  return (
+    <div className="tarjeta">
+      <h4>Certificados de retención para proveedores</h4>
+      <div className="rejilla">
+        <label>Tipo <select value={f.tipo} onChange={c("tipo")}><option value="fuente">Retención en la fuente</option>
+          <option value="iva">Retención de IVA</option><option value="ica">Retención de ICA</option></select></label>
+        <label>Desde <input type="date" value={f.desde} onChange={c("desde")} /></label>
+        <label>Hasta <input type="date" value={f.hasta} onChange={c("hasta")} /></label>
+        <div className="acciones"><button onClick={consultar}>Consultar</button></div>
+      </div>
+      <p className="ayuda">Salen de la contabilidad: lo acreditado a la 2365 (sin salarios ni autorretenciones), 2367 y 2368 con tercero, y la base que el mismo comprobante llevó al gasto, costo o activo.</p>
+      {d && (d.terceros.length === 0 ? <p className="sub">No hay retenciones con tercero en el periodo.</p> : (
+        <>
+          <div className="acciones"><button className="secundario" onClick={() => setVer(d.terceros)}>Ver todos ({d.terceros.length}) para imprimir</button></div>
+          <table className="tabla"><thead><tr><th>NIT</th><th>Tercero</th><th className="num">Base</th><th className="num">Retenido</th><th /></tr></thead>
+            <tbody>{d.terceros.map((t) => (
+              <tr key={t.tercero_id}><td>{t.nit}{t.dv && `-${t.dv}`}</td><td>{t.nombre}</td><td className="num">{pesos(t.base)}</td><td className="num">{pesos(t.retenido)}</td>
+                <td><button className="enlace" onClick={() => setVer([t])}>Certificado</button></td></tr>
+            ))}
+              <tr><td /><td><b>Total</b></td><td /><td className="num"><b>{pesos(d.total)}</b></td><td /></tr></tbody></table>
+        </>
+      ))}
+    </div>
+  );
+}
+
+function Certificado({ d, t }) {
+  const r = d.retenedor;
+  const anio = d.desde.slice(0, 4) === d.hasta.slice(0, 4) && d.desde.endsWith("01-01") && d.hasta.endsWith("12-31");
+  return (
+    <div className="certificado">
+      <h3>CERTIFICADO DE {d.nombre.toUpperCase()}</h3>
+      <p>{anio ? `Año gravable ${d.desde.slice(0, 4)}` : `Periodo del ${d.desde} al ${d.hasta}`}</p>
+      <p><b>Retenedor:</b> {r.nombre} · NIT {r.nit}{r.dv && `-${r.dv}`}{r.direccion && ` · ${r.direccion}`}{r.ciudad && ` · ${r.ciudad}`}</p>
+      <p><b>Retenido:</b> {t.nombre} · {t.nit.length >= 9 ? "NIT" : "C.C."} {t.nit}{t.dv && `-${t.dv}`}</p>
+      <table className="tabla"><thead><tr><th>Concepto</th><th className="num">Base</th><th className="num">Tarifa</th><th className="num">Valor retenido</th></tr></thead>
+        <tbody>{t.conceptos.map((c) => <tr key={c.concepto}><td>{c.concepto}</td><td className="num">{pesos(c.base)}</td>
+          <td className="num">{c.tarifa == null ? "—" : `${c.tarifa} %`}</td><td className="num">{pesos(c.retenido)}</td></tr>)}
+          <tr><td><b>Total</b></td><td className="num"><b>{pesos(t.base)}</b></td><td /><td className="num"><b>{pesos(t.retenido)}</b></td></tr></tbody></table>
+      <p>Los valores retenidos fueron declarados y consignados oportunamente{r.ciudad && ` en ${r.ciudad}`}.</p>
+      <p>Fecha de expedición: {d.expedido}</p>
+      <p className="sub">Documento expedido sin firma autógrafa (art. 10 del Decreto 836 de 1991).</p>
     </div>
   );
 }
