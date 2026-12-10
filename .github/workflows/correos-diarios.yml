@@ -1,0 +1,26 @@
+# Correos diarios a los clientes: avisos de vencimiento (próximos 7 días) y recordatorios de la información
+# pendiente según el manual operativo. Todos los días a las 7:00 a. m. de Colombia (12:00 UTC).
+# Usa el mismo secreto RESPALDO_TOKEN del respaldo nocturno (Settings → Secrets and variables → Actions),
+# con el mismo valor que la variable RESPALDO_TOKEN de kaizen-api en Render. No hay que crear otra clave.
+name: Correos diarios a clientes
+
+on:
+  schedule:
+    - cron: "0 12 * * *"
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Despertar el API (el plan gratuito de Render se duerme)
+        run: curl -s -o /dev/null --max-time 120 --retry 3 --retry-delay 20 https://api.kaizengbsas.com/salud/ || true
+      - name: Enviar avisos y recordatorios
+        env:
+          TOKEN: ${{ secrets.RESPALDO_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "Falta el secreto RESPALDO_TOKEN"; exit 1; fi
+          curl -fsS --max-time 600 -X POST -H "X-Tarea-Token: $TOKEN" https://api.kaizengbsas.com/api/interno/correos-diarios/
