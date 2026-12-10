@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
-import { api, enviar, pasoSegundoFactor } from "./api";
+import { api, descargar, enviar, pasoSegundoFactor } from "./api";
 import "./estilos/seguridad.css";
 
 /** QR + código para activar el segundo factor. Con `desafio` funciona antes de tener sesión (login). */
@@ -151,8 +151,34 @@ export default function Seguridad({ empresa, yo }) {
           <h3>Respaldo de {empresa.razon_social}</h3>
           <p className="sub">Descarga toda la información de la empresa (parametrización, documentos, ventas, inventario…) en un archivo. Guárdelo en un lugar seguro: contiene datos confidenciales.</p>
           <button className="secundario" onClick={respaldo}>Descargar respaldo</button>
+          <RespaldosNocturnos empresa={empresa} setMensaje={setMensaje} />
         </div>
       )}
     </section>
+  );
+}
+
+/** Respaldos que el servidor guarda solo cada noche (12:00 a. m.), cifrados: 30 días y el primero de cada mes por un año. */
+function RespaldosNocturnos({ empresa, setMensaje }) {
+  const [d, setD] = useState(null);
+  useEffect(() => { api("/api/seguridad/respaldos/").then(setD).catch(() => setD({ respaldos: [] })); }, [empresa.id]);
+  if (!d) return null;
+  return (
+    <div className="nocturnos">
+      <h4>Respaldos automáticos</h4>
+      <p className="sub">Cada noche a las 12:00 a. m. el servidor guarda un respaldo cifrado de la empresa. Se conservan los de los últimos
+        30 días y el primero de cada mes durante un año.{d.configurado === false && " (Todavía no está programado en el servidor.)"}</p>
+      {d.respaldos.length === 0 ? <p className="sub">Aún no hay respaldos automáticos.</p> : (
+        <ul className="lista-respaldos">
+          {d.respaldos.map((r) => (
+            <li key={r.nombre}>
+              {new Date(`${r.fecha}T00:00:00`).toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" })}
+              <button className="enlace" onClick={() => descargar(`/api/seguridad/respaldos/${r.nombre}/`, `respaldo-${empresa.nit || empresa.id}-${r.fecha}.json`)
+                .catch((e) => setMensaje({ error: e.message }))}>Descargar</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
