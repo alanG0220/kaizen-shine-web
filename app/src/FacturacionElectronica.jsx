@@ -362,7 +362,7 @@ function NuevaFactura({ ocupado, cerrar, emitir }) {
 }
 
 const NOMBRES_CUENTAS = { cuenta_ingresos: "Ingresos (41)", cuenta_devoluciones: "Devoluciones en ventas (4175)", cuenta_cartera: "Clientes, crédito (1305)",
-  cuenta_contado: "Caja o banco, contado (11)", cuenta_iva: "IVA generado (2408)", cuenta_inc: "Impoconsumo generado" };
+  cuenta_contado: "Caja o banco, contado (11)", cuenta_tarjeta: "Ventas con tarjeta, por cobrar a la franquicia (1305)", cuenta_iva: "IVA generado (2408)", cuenta_inc: "Impoconsumo generado" };
 
 /** Cuentas con las que se contabilizan las facturas de venta y sus notas. */
 function CuentasFE({ setMensaje }) {

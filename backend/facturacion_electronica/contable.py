@@ -23,6 +23,14 @@ NS = {"cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents
       "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"}
 
 
+TARJETA = ("48", "49")  # medios de pago DIAN: tarjeta crédito y débito
+
+
+def medio_de_pago(xml):
+    raiz = etree.fromstring(xml if isinstance(xml, bytes) else xml.encode("utf-8"))
+    return (raiz.findtext(".//cac:PaymentMeans/cbc:PaymentMeansCode", namespaces=NS) or "").strip()
+
+
 def forma_y_vence(xml):
     """('1' contado | '2' crédito, fecha de vencimiento o None) desde el XML."""
     raiz = etree.fromstring(xml if isinstance(xml, bytes) else xml.encode("utf-8"))
@@ -83,7 +91,9 @@ def asiento_documento(pk, Asiento):
     fecha = timezone.localtime(doc.fecha).date()
     nombre = {"FV": "Factura", "NC": "Nota crédito", "ND": "Nota débito"}[tipo]
     descripcion = f"{nombre} {numero} · {doc.adquirente_nombre}"[:300]
-    cuenta_pago = c.cuenta_cartera if forma == "2" else c.cuenta_contado
+    xml_pago = factura.xml_firmado if factura else doc.xml_firmado
+    con_tarjeta = forma == "1" and medio_de_pago(xml_pago) in TARJETA and c.cuenta_tarjeta_id
+    cuenta_pago = c.cuenta_cartera if forma == "2" else (c.cuenta_tarjeta if con_tarjeta else c.cuenta_contado)
     ingresos = (c.cuenta_devoluciones or c.cuenta_ingresos) if tipo == "NC" else c.cuenta_ingresos
     falta = [n for n, v in (("la cuenta de ingresos", ingresos),
                             ("la cuenta de clientes" if forma == "2" else "la cuenta de caja o banco", cuenta_pago),
@@ -121,13 +131,19 @@ def al_cambiar_estado(doc):
 
 # --------------------------------------------------------------------------- cuentas sugeridas
 SUGERIDAS = {"cuenta_ingresos": "4135", "cuenta_devoluciones": "4175", "cuenta_cartera": "130505",
-             "cuenta_contado": "110505", "cuenta_iva": "240805", "cuenta_inc": "240825"}
+             "cuenta_contado": "110505", "cuenta_tarjeta": "130505", "cuenta_iva": "240805", "cuenta_inc": "240825"}
 
 
 def sugerir_cuentas(empresa):
     from contabilidad.activos import cuenta_de_movimiento
 
-    return {campo: cuenta_de_movimiento(empresa, codigo) for campo, codigo in SUGERIDAS.items()}
+    from empresas.models import FormaPago
+
+    sug = {campo: cuenta_de_movimiento(empresa, codigo) for campo, codigo in SUGERIDAS.items()}
+    tarjeta = FormaPago.objects.filter(empresa=empresa, nombre="Tarjetas (datáfono)").select_related("cuenta").first()
+    if tarjeta and tarjeta.cuenta:
+        sug["cuenta_tarjeta"] = tarjeta.cuenta  # la auxiliar «Ventas con tarjeta» de la 1305
+    return sug
 
 
 def parte_tercero(t):

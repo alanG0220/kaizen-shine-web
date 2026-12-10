@@ -73,6 +73,14 @@ class FacturasVentaTest(TestCase):
         r = self.facturar(forma_pago="1")
         comp = Comprobante.objects.get(origen=f"fe.documento:{r.data['id']}")
         self.assertTrue(comp.movimientos.filter(cuenta__codigo__startswith="1105", debito=D("292000.00")).exists())
+        # Contado con tarjeta: queda por cobrar a la franquicia en la auxiliar de la 1305
+        self.api.post("/api/contabilidad/recaudos/preparar/", {}, format="json")
+        self.assertEqual(self.api.get("/api/fe/cuentas/").data["cuenta_tarjeta"]["sugerida"][:8], "13050501")
+        self.api.post("/api/fe/cuentas/", {"cuenta_tarjeta": self.api.get("/api/fe/cuentas/").data["cuenta_tarjeta"]["sugerida_id"]},
+                      format="json")
+        r = self.facturar(forma_pago="1", medio_pago="48")
+        comp = Comprobante.objects.get(origen=f"fe.documento:{r.data['id']}")
+        self.assertTrue(comp.movimientos.filter(cuenta__codigo="13050501", debito=D("292000.00")).exists())
         self.assertIn("vencimiento", self.facturar(forma_pago="2").data["error"])
         self.assertIn("cliente", self.api.post("/api/fe/facturas/", {"lineas": self.lineas}, format="json").data["error"])
         # Rechazada por la DIAN: no se contabiliza

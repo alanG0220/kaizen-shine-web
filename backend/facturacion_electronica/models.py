@@ -76,6 +76,9 @@ class ConfiguracionEmisor(models.Model):
                                        verbose_name="Clientes, ventas a crédito (1305)")
     cuenta_contado = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
                                        verbose_name="Caja o banco, ventas de contado (11)")
+    cuenta_tarjeta = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True,
+                                       related_name="+", verbose_name="Ventas con tarjeta (1305)",
+                                       help_text="Contado pagado con tarjeta: queda por cobrar a la franquicia hasta el abono.")
     cuenta_iva = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
                                    verbose_name="IVA generado (2408)")
     cuenta_inc = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",

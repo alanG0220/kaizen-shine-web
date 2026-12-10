@@ -38,7 +38,7 @@ export default function Contabilidad({ empresa }) {
       <div className="vistas">
         {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
           ["estados", "Estados financieros"], ["libros", "Libros"],
-          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
+          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
           ...(r.puede_aprobar ? [["cierre", "Cierre de meses"], ["arranque", "Arranque"]] : [])]
           .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null))}>{n}</button>)}
       </div>
@@ -49,6 +49,7 @@ export default function Contabilidad({ empresa }) {
       {vista === "balance" && <Balance setMensaje={setMensaje} irAuxiliar={(c) => (setVista("auxiliar"), setAux(c))} />}
       {vista === "auxiliar" && <Auxiliar setMensaje={setMensaje} />}
       {(vista === "cxc" || vista === "cxp") && <Cartera key={vista} tipo={vista.toUpperCase()} setMensaje={setMensaje} />}
+      {vista === "recaudos" && <Recaudos puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "estados" && <EstadosFinancieros setMensaje={setMensaje} />}
       {vista === "libros" && <Libros setMensaje={setMensaje} />}
       {vista === "activos" && <ActivosFijos puede={r.puede_aprobar} setMensaje={setMensaje} />}
@@ -814,6 +815,62 @@ function CuadreActivos({ cerrar, setMensaje }) {
             <td className="num">{pesos(f.registro)}</td><td className="num">{pesos(f.contabilidad)}</td><td className="num">{Number(f.diferencia) ? pesos(f.diferencia) : "✓"}</td></tr>)}</tbody></table>
       </>)}
       <div className="acciones"><button type="button" className="secundario" onClick={cerrar}>Cerrar</button></div>
+    </div>
+  );
+}
+
+// ============================================================================ tarjetas y plataformas
+/** Ventas con tarjeta, Rappi, DiDi…: por cobrar en auxiliares de la 1305 hasta que consignan; el abono las cruza. */
+function Recaudos({ puede, setMensaje }) {
+  const [d, setD] = useState(null);
+  const [f, setF] = useState(null);
+  const [banco, setBanco] = useState(null);
+  const cargar = () => api("/api/contabilidad/recaudos/").then(setD).catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => { cargar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d) return <p className="vacio">Cargando…</p>;
+  const n = (v) => Number(v || 0);
+  const neto = f ? n(f.bruto) - n(f.comision) - n(f.iva_comision) - n(f.retefuente) - n(f.reteiva) - n(f.reteica) : 0;
+  const preparar = () => json("/api/contabilidad/recaudos/preparar/", "POST", {})
+    .then((r) => (setD({ ...d, formas: r.formas }), setMensaje(r.errores.length ? { error: r.errores.join(" · ") } : { ok: r.creadas.length ? `Creadas: ${r.creadas.join(", ")}.` : "Ya estaban creadas." })))
+    .catch((e) => setMensaje({ error: e.message }));
+  const abonar = (e) => {
+    e.preventDefault();
+    json("/api/contabilidad/recaudos/abono/", "POST", { ...f, banco: banco?.id })
+      .then((r) => (setD({ ...d, formas: r.formas }), setF(null), setMensaje({ ok: `Abono registrado en ${r.comprobante}: llegaron $${pesos(r.neto)} al banco.` })))
+      .catch((x) => setMensaje({ error: x.message }));
+  };
+  const c = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  return (
+    <div className="tarjeta">
+      <div className="barra-cartera"><h4>Tarjetas y plataformas por cobrar</h4>
+        {puede && <button className="secundario" onClick={preparar}>Crear formas estándar (tarjetas, Rappi, DiDi, otras)</button>}</div>
+      {d.formas.length === 0 ? <p className="sub">No hay formas de pago con cuenta 1305. Créelas con el botón: cada una queda con su auxiliar (13050501 Ventas con tarjeta, 13050502 Ventas Rappi…).</p> : (
+        <table className="tabla"><thead><tr><th>Forma de cobro</th><th>Cuenta</th><th className="num">Por cobrar</th><th /></tr></thead>
+          <tbody>{d.formas.map((x) => (
+            <tr key={x.id}><td><b>{x.nombre}</b></td><td>{x.cuenta}</td><td className="num"><b>{pesos(x.por_cobrar)}</b></td>
+              <td>{puede && Number(x.por_cobrar) > 0 && <button className="enlace" onClick={() => setF({ forma: x.id, nombre: x.nombre, fecha: hoyISO(), bruto: x.por_cobrar, comision: "", iva_comision: "", retefuente: "", reteiva: "", reteica: "", referencia: "" })}>Registrar abono</button>}</td></tr>
+          ))}</tbody></table>
+      )}
+      {f && (
+        <form className="panel-activo" onSubmit={abonar}>
+          <h5>Abono de {f.nombre}</h5>
+          <div className="rejilla">
+            <label>Fecha del abono <input type="date" value={f.fecha} onChange={c("fecha")} required /></label>
+            <label>Banco donde llegó<BuscaCuenta valor={banco} alElegir={setBanco} /></label>
+            <label>Valor liquidado (ventas que paga) <input type="number" min="0" step="0.01" value={f.bruto} onChange={c("bruto")} required /></label>
+            <label>Comisión <input type="number" min="0" step="0.01" value={f.comision} onChange={c("comision")} /></label>
+            <label>IVA de la comisión <input type="number" min="0" step="0.01" value={f.iva_comision} onChange={c("iva_comision")} /></label>
+            <label>Retención en la fuente <input type="number" min="0" step="0.01" value={f.retefuente} onChange={c("retefuente")} /></label>
+            <label>ReteIVA <input type="number" min="0" step="0.01" value={f.reteiva} onChange={c("reteiva")} /></label>
+            <label>ReteICA <input type="number" min="0" step="0.01" value={f.reteica} onChange={c("reteica")} /></label>
+            <label className="ancho">Referencia (liquidación, extracto) <input value={f.referencia} onChange={c("referencia")} /></label>
+          </div>
+          <p className="sub">Llega al banco: <b>{pesos(neto)}</b>. La comisión va a 530515, su IVA a 240810 y las retenciones a 135515, 135517 y 135518.</p>
+          <div className="acciones"><button type="button" className="secundario" onClick={() => setF(null)}>Cancelar</button><button disabled={!banco || neto <= 0}>Registrar</button></div>
+        </form>
+      )}
+      <p className="ayuda">En el POS, cada forma de pago y cada plataforma usa estas cuentas (Configuración POS → formas de pago y plataformas). En la factura electrónica,
+        el contado con tarjeta va a «Ventas con tarjeta» si está configurada en Facturación electrónica → Cuentas contables.</p>
     </div>
   );
 }

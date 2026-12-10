@@ -15,6 +15,7 @@ from empresas.tenancy import ConEmpresaActiva, empresa_activa, rol_en
 from terceros.models import Tercero
 
 from . import activos as AF
+from . import recaudos as R
 from . import estados as EF
 from . import libros as L
 from . import importar as I
@@ -579,6 +580,46 @@ def activos_importar(request):
     r = AF.importar(archivo, e, registrar=str(request.data.get("registrar", "")).lower() in ("1", "true", "si"))
     return Response(r.dict())
 
+
+# --------------------------------------------------------------------------- tarjetas y plataformas
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def recaudos(request):
+    e = _empresa(request)
+    return Response({"formas": R.formas_de_cobro(e), "estandar": [f for f, _ in R.ESTANDAR]})
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def recaudos_preparar(request):
+    e = _empresa(request, APRUEBA)
+    r = R.preparar(e, request.data.get("formas") or None)
+    return Response({**r, "formas": R.formas_de_cobro(e)})
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def recaudos_abono(request):
+    from empresas.models import FormaPago
+
+    e = _empresa(request, APRUEBA)
+    d = request.data
+    forma = FormaPago.objects.filter(empresa=e, pk=d.get("forma")).select_related("cuenta").first()
+    banco = CuentaPUC.objects.filter(empresa=e, pk=d.get("banco"), movimiento=True, activa=True).first()
+    if forma is None or banco is None:
+        return _error("Elija la forma de cobro y la cuenta del banco donde llegó el abono.")
+    try:
+        v = {k: Decimal(str(d.get(k) or 0)) for k in ("bruto", "comision", "iva_comision", "retefuente", "reteiva", "reteica")}
+    except ArithmeticError:
+        return _error("Valores no válidos.")
+    tercero = Tercero.objects.filter(pk=d.get("tercero")).first() if d.get("tercero") else None
+    a = R.Abono(forma=forma, fecha=_fecha(d.get("fecha"), date.today()), banco=banco, referencia=str(d.get("referencia", ""))[:80],
+                tercero=tercero, **v)
+    try:
+        c = R.registrar_abono(e, a, request.user)
+    except S.ErrorContable as err:
+        return _error(err)
+    return Response({"comprobante": f"{c.clase}-{c.numero}", "neto": a.neto, "formas": R.formas_de_cobro(e)}, status=201)
 
 # --------------------------------------------------------------------------- estados financieros y libros
 def _xlsx(contenido, nombre):

@@ -234,7 +234,8 @@ def xml(request, pk):
 
 
 # --------------------------------------------------------------------------- facturas de venta y cuentas contables
-CUENTAS_FE = ("cuenta_ingresos", "cuenta_devoluciones", "cuenta_cartera", "cuenta_contado", "cuenta_iva", "cuenta_inc")
+CUENTAS_FE = ("cuenta_ingresos", "cuenta_devoluciones", "cuenta_cartera", "cuenta_contado", "cuenta_tarjeta", "cuenta_iva",
+              "cuenta_inc")
 
 
 def _cuentas_json(e, c):
