@@ -195,3 +195,17 @@ button.cuenta b { grid-column: 1 / -1; }
 .panel-radian { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; margin: 8px 0; border: 1px solid var(--borde); border-radius: 8px; background: #f7fbff; }
 .panel-radian small { flex-basis: 100%; color: var(--suave); }
 .chip { display: inline-block; padding: 1px 6px; margin-right: 3px; border-radius: 8px; background: #e7f1fb; color: var(--primario); }
+
+/* Encabezado en dos filas: arriba logo, empresa y usuario; abajo las pestañas, todas del mismo alto y en una
+   sola línea. Si no caben (muchos módulos o pantalla angosta) se desplazan de lado y la banda negra siempre
+   ocupa todo el ancho. */
+header { flex-wrap: wrap; row-gap: 10px; padding: 10px 24px 0; }
+header > nav { order: 10; flex: 1 0 100%; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin;
+  scrollbar-color: #2a3440 transparent; margin: 0 -8px; padding: 0 8px; }
+header > nav::-webkit-scrollbar { height: 6px; }
+header > nav::-webkit-scrollbar-thumb { background: #2a3440; border-radius: 3px; }
+header .tab { flex: 0 0 auto; white-space: nowrap; height: 40px; padding: 0 16px; border-radius: 8px 8px 0 0;
+  font-size: 14px; font-weight: 500; line-height: 40px; }
+header .tab:hover:not(.activa) { color: #e8ecf0; background: rgba(255,255,255,.06); }
+header select { max-width: min(420px, 50vw); }
+@media (max-width: 700px) { header { padding: 8px 12px 0; } header .usuario { display: none; } }
