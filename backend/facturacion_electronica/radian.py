@@ -18,7 +18,7 @@ from documentos.models import Documento
 from .models import EventoRADIAN
 
 T = EventoRADIAN.Tipo
-PREVIOS = {T.ACUSE: [], T.RECIBO_BIEN: [T.ACUSE], T.ACEPTACION: [T.ACUSE, T.RECIBO_BIEN], T.RECLAMO: [T.ACUSE]}
+PREVIOS = {T.ACUSE: [], T.RECIBO_BIEN: [T.ACUSE], T.ACEPTACION: [T.ACUSE, T.RECIBO_BIEN], T.RECLAMO: [T.ACUSE, T.RECIBO_BIEN]}
 EXCLUYENTES = {T.ACEPTACION: T.RECLAMO, T.RECLAMO: T.ACEPTACION}
 # "Todo el ciclo": lo que el contador espera en la mayoría de facturas a crédito
 CICLO_COMPLETO = [T.ACUSE, T.RECIBO_BIEN, T.ACEPTACION]
@@ -39,6 +39,46 @@ class EnviadorPendiente(Enviador):
 
     def enviar(self, evento):
         return False, "", "El software de facturación para eventos RADIAN aún no está configurado."
+
+
+class EnviadorDIAN(Enviador):
+    """Firma el ApplicationResponse con el certificado de la empresa y lo envía con SendEventUpdateStatus."""
+
+    def enviar(self, evento):
+        from django.utils import timezone as tz
+
+        from .motor import emision as M
+        from .motor import eventos as EV
+        from .motor import firma as F
+        from .motor import soap as SO
+        from .motor.ubl import nombre_archivo
+
+        config = getattr(self.empresa, "config_fe", None)
+        falta = M.faltantes(config) if config else ["configuración de facturación electrónica"]
+        if falta:
+            return False, "", "Falta: " + ", ".join(falta) + "."
+        doc = evento.documento
+        if doc.tercero is None:
+            return False, "", "La factura no tiene el emisor (proveedor) identificado."
+        ambiente = config.ambiente
+        ahora = tz.localtime()
+        persona = EV.persona_desde_texto(evento.recibido_por) if evento.tipo == T.RECIBO_BIEN else None
+        from .contable import parte_tercero
+
+        ev = EV.Evento(numero=str(evento.pk), codigo=evento.tipo, fecha=f"{ahora:%Y-%m-%d}", hora=f"{ahora:%H:%M:%S}-05:00",
+                       genera=M.parte_empresa(self.empresa), recibe=parte_tercero(doc.tercero),
+                       factura_id=f"{doc.prefijo}{doc.numero}", cufe=doc.cufe, concepto_reclamo=evento.motivo_reclamo,
+                       persona=persona)
+        try:
+            raiz, cude = EV.armar(ev, config.software_id, M.pin(config), ambiente, getattr(config, "nit_software", None) or None)
+            cert = M.certificado(config)
+            xml = F.bytes_xml(F.firmar(raiz, cert))
+            nombre = nombre_archivo("ar", self.empresa.nit, ahora.year, evento.pk)
+            r = SO.enviar_evento(f"z{nombre[2:]}.zip", M._zip(f"{nombre}.xml", xml), cert, ambiente)
+        except (ValueError, M.ErrorEmision, SO.ErrorDIAN) as e:
+            return False, "", str(e)
+        mensaje = " · ".join(x for x in (r.codigo, r.descripcion, r.mensaje, *r.errores[:3]) if x) or "Sin respuesta"
+        return r.valido, cude, mensaje
 
 
 class EnviadorFalso(Enviador):
@@ -87,7 +127,13 @@ def enviar_lote(empresa, documentos, tipos, usuario, recibido_por="", motivo_rec
         raise ValueError("La empresa no tiene configurado el software de facturación electrónica (RADIAN).")
     if T.RECLAMO in tipos and not motivo_reclamo:
         raise ValueError("El reclamo requiere un motivo.")
-    enviador = import_string(getattr(settings, "RADIAN_ENVIADOR", "facturacion_electronica.radian.EnviadorPendiente"))(empresa)
+    if T.RECIBO_BIEN in tipos:
+        from .motor.eventos import persona_desde_texto
+
+        if persona_desde_texto(recibido_por) is None:
+            raise ValueError("El recibo del bien o servicio requiere el nombre y el número de documento de quien recibe "
+                             "(por ejemplo «Ana Pérez 52123456»).")
+    enviador = import_string(getattr(settings, "RADIAN_ENVIADOR", "facturacion_electronica.radian.EnviadorDIAN"))(empresa)
     r = ResultadoLote(lote=uuid.uuid4().hex[:12])
     for doc in documentos.filter(empresa=empresa):
         for tipo in tipos:

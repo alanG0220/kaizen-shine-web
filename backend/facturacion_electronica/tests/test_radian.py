@@ -33,18 +33,23 @@ class RadianTest(TestCase):
         r = self.lote(documentos=[self.credito1.id], tipos=["033"])
         self.assertIn("primero debe enviarse", r.data["omitidos"][0])
         self.lote(documentos=[self.credito1.id], tipos=["030"])
-        r = self.lote(documentos=[self.credito1.id], tipos=["030", "032"])
+        r = self.lote(documentos=[self.credito1.id], tipos=["030", "032"], recibido_por="Laura Gómez 123")
         self.assertEqual(r.data["enviados"], 1)
         self.assertIn("ya enviado", r.data["omitidos"][0])
 
     def test_reclamo_excluye_aceptacion_y_exige_motivo(self):
         self.assertEqual(self.lote(documentos=[self.credito1.id], tipos=["030", "031"]).status_code, 400)
-        self.lote(documentos=[self.credito1.id], tipos=["030", "031"], motivo_reclamo="02")
-        r = self.lote(documentos=[self.credito1.id], tipos=["032", "033"])
+        r = self.lote(documentos=[self.credito1.id], tipos=["030", "031"], motivo_reclamo="02")
+        self.assertTrue(any("Recibo del bien" in o for o in r.data["omitidos"]))  # el reclamo va después del 032
+        self.lote(documentos=[self.credito1.id], tipos=["032", "031"], motivo_reclamo="02", recibido_por="Ana Pérez 52123456")
+        r = self.lote(documentos=[self.credito1.id], tipos=["032", "033"], recibido_por="Ana Pérez 52123456")
         self.assertTrue(any("ya tiene reclamo" in o for o in r.data["omitidos"]))
 
+    def test_recibo_exige_quien_recibe(self):
+        self.assertIn("documento", self.lote(documentos=[self.credito1.id], ciclo_completo=True).data["error"])
+
     def test_auxiliar_no_envia(self):
-        self.assertEqual(self.lote("aux", documentos=[self.credito1.id], ciclo_completo=True).status_code, 403)
+        self.assertEqual(self.lote("aux", documentos=[self.credito1.id], ciclo_completo=True, recibido_por="Ana 1").status_code, 403)
 
     @override_settings(RADIAN_ENVIADOR="facturacion_electronica.radian.EnviadorPendiente")
     def test_sin_software_configurado_queda_rechazado_y_se_puede_reintentar(self):
@@ -55,4 +60,4 @@ class RadianTest(TestCase):
 
     def test_empresa_sin_configuracion_de_facturacion(self):
         ConfiguracionEmisor.objects.all().delete()
-        self.assertEqual(self.lote(documentos=[self.credito1.id], ciclo_completo=True).status_code, 400)
+        self.assertEqual(self.lote(documentos=[self.credito1.id], ciclo_completo=True, recibido_por="Ana 1").status_code, 400)

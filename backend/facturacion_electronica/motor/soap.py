@@ -157,3 +157,7 @@ def estado_zip(track_id, certificado, ambiente):
 
 def estado(track_id, certificado, ambiente):
     return llamar("GetStatus", [("trackId", track_id)], certificado, ambiente)
+
+
+def enviar_evento(nombre_zip, zip_bytes, certificado, ambiente):
+    return llamar("SendEventUpdateStatus", [("contentFile", base64.b64encode(zip_bytes).decode())], certificado, ambiente)
