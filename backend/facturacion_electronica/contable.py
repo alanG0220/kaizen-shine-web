@@ -130,7 +130,7 @@ def al_cambiar_estado(doc):
 
 
 # --------------------------------------------------------------------------- cuentas sugeridas
-SUGERIDAS = {"cuenta_ingresos": "4135", "cuenta_devoluciones": "4175", "cuenta_cartera": "130505",
+SUGERIDAS = {"cuenta_ingresos": "4135", "cuenta_devoluciones": "417510", "cuenta_cartera": "130505",
              "cuenta_contado": "110505", "cuenta_tarjeta": "130505", "cuenta_iva": "240805", "cuenta_inc": "240825"}
 
 

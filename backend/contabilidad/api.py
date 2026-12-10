@@ -5,7 +5,8 @@ from decimal import Decimal
 from django.db.models import Q, Sum
 from django.http import HttpResponse
 from rest_framework import serializers
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, parser_classes, permission_classes
+from rest_framework.parsers import MultiPartParser
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 
@@ -683,3 +684,43 @@ def libro(request, tipo):
     if q.get("formato") == "xlsx":
         return _xlsx(L.excel(tipo, datos, e), f"libro-{tipo}-{e.nit}")
     return Response(datos)
+
+
+# --------------------------------------------------------------------------- ventas de otros POS (Gama, SoftRestaurant, Intuipos)
+@api_view(["GET", "PATCH"])
+@permission_classes(PERMISOS)
+def ventas_externas_config(request, sistema):
+    from . import ventas_externas as VX
+    from .models import VentasExternas
+
+    if sistema not in VentasExternas.Sistema.values:
+        raise NotFound("Sistema no reconocido.")
+    e = _empresa(request, LEE if request.method == "GET" else APRUEBA)
+    conf = VX.configuracion(e, sistema)
+    if request.method == "PATCH":
+        try:
+            VX.guardar_config(e, conf, request.data)
+        except S.ErrorContable as err:
+            return _error(err)
+    return Response(VX.config_json(conf))
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+@parser_classes([MultiPartParser])
+def ventas_externas_importar(request):
+    """Reporte diario de otro POS. Sin «registrar» es la vista previa; con «registrar» crea un comprobante POS por día."""
+    from . import ventas_externas as VX
+
+    e = _empresa(request, APRUEBA)
+    archivo = request.FILES.get("archivo")
+    if archivo is None or not archivo.name.lower().endswith((".xlsx", ".xls", ".xlsm")):
+        return _error("Adjunte el reporte del POS en Excel.")
+    try:
+        r = VX.importar(e, archivo, registrar=str(request.data.get("registrar", "")).lower() in ("1", "true", "si"),
+                        usuario=request.user)
+    except VX.FormatoNoSoportado as err:
+        return _error(err)
+    except Exception:  # noqa: BLE001 — archivo dañado o que no es Excel
+        return _error("No pude abrir el archivo como Excel. Ábralo en Excel y guárdelo como .xlsx.")
+    return Response(r)

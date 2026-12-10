@@ -38,7 +38,7 @@ export default function Contabilidad({ empresa, inicial }) {
       <div className="vistas">
         {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
           ["estados", "Estados financieros"], ["libros", "Libros"],
-          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
+          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["ventas-pos", "Ventas otros POS"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
           ...(r.puede_aprobar ? [["cierre", "Cierre de meses"], ["arranque", "Arranque"]] : [])]
           .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null))}>{n}</button>)}
       </div>
@@ -50,6 +50,7 @@ export default function Contabilidad({ empresa, inicial }) {
       {vista === "auxiliar" && <Auxiliar setMensaje={setMensaje} />}
       {(vista === "cxc" || vista === "cxp") && <Cartera key={vista} tipo={vista.toUpperCase()} setMensaje={setMensaje} />}
       {vista === "recaudos" && <Recaudos puede={r.puede_aprobar} setMensaje={setMensaje} />}
+      {vista === "ventas-pos" && <VentasOtrosPOS puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "estados" && <EstadosFinancieros setMensaje={setMensaje} />}
       {vista === "libros" && <Libros setMensaje={setMensaje} />}
       {vista === "activos" && <ActivosFijos puede={r.puede_aprobar} setMensaje={setMensaje} />}
@@ -871,6 +872,92 @@ function Recaudos({ puede, setMensaje }) {
       )}
       <p className="ayuda">En el POS, cada forma de pago y cada plataforma usa estas cuentas (Configuración POS → formas de pago y plataformas). En la factura electrónica,
         el contado con tarjeta va a «Ventas con tarjeta» si está configurada en Facturación electrónica → Cuentas contables.</p>
+    </div>
+  );
+}
+
+// ============================================================================ ventas de otros POS
+const CAMPOS_VX = [["cuenta_ingresos", "Ingresos (base sin impuesto)"], ["cuenta_impuesto", "Impoconsumo / IVA"],
+  ["cuenta_propinas", "Propinas (cuenta 28)"], ["cuenta_domicilios", "Recargo de domicilio (opcional)"],
+  ["cuenta_descuentos", "Descuentos (opcional: vacía = ingresos netos)"], ["cuenta_por_identificar", "Total del día si el reporte no trae formas de pago"]];
+
+function VentasOtrosPOS({ puede, setMensaje }) {
+  const [archivo, setArchivo] = useState(null);
+  const [r, setR] = useState(null);
+  const [conf, setConf] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const subir = async (registrar) => {
+    const f = new FormData();
+    f.append("archivo", archivo);
+    if (registrar) f.append("registrar", "1");
+    setOcupado(true);
+    try {
+      const x = await api("/api/contabilidad/ventas-externas/importar/", { method: "POST", body: f });
+      setR(x);
+      if (x.sistema) setConf(await api(`/api/contabilidad/ventas-externas/${x.sistema}/`));
+      setMensaje(x.errores.length ? { error: x.errores.join(" · ") }
+        : registrar ? { ok: `Registrados ${x.registrados} días (comprobantes POS). Ya estaban: ${x.ya_registrados}.` } : null);
+    } catch (e) { setMensaje({ error: e.message }); } finally { setOcupado(false); }
+  };
+  const guardar = (cambio) => json(`/api/contabilidad/ventas-externas/${conf.sistema}/`, "PATCH", cambio)
+    .then((c) => (setConf(c), archivo && subir(false))).catch((e) => setMensaje({ error: e.message }));
+  const nuevos = r?.dias.filter((d) => d.estado === "nuevo").length || 0;
+  return (
+    <div className="tarjeta">
+      <h4>Ventas de otros POS</h4>
+      <p className="sub">Suba el reporte diario del mes: Gama «Reporte Ventas por Punto», SoftRestaurant «Ventas por día sin impuestos» o Intuipos
+        «Matriz de caja x día». Se reconoce solo; se registra un comprobante POS por día y volver a subirlo no duplica nada.</p>
+      <div className="acciones">
+        <input type="file" accept=".xlsx,.xls" onChange={(e) => (setArchivo(e.target.files[0]), setR(null))} />
+        <button className="secundario" disabled={!archivo || ocupado} onClick={() => subir(false)}>Vista previa</button>
+        {puede && <button disabled={!r || ocupado || r.errores.length > 0 || nuevos === 0} onClick={() => subir(true)}>Registrar {nuevos} días</button>}
+      </div>
+      {r && r.sistema && (
+        <>
+          <p><b>{r.sistema_nombre}</b> · {r.razon_social} {r.nit && `(NIT ${r.nit})`} · punto <b>{r.punto}</b></p>
+          {r.creadas?.length > 0 && <p className="aviso-ok">Creado para este proceso: {r.creadas.join(" · ")}.</p>}
+          {r.avisos.map((a, i) => <p key={i} className="ayuda">⚠ {a}</p>)}
+          {conf && (
+            <details open={r.errores.some((e) => e.includes("Faltan cuentas"))}>
+              <summary>Cuentas de {conf.sistema_nombre}</summary>
+              <div className="rejilla">
+                {CAMPOS_VX.map(([k, n]) => (
+                  <label key={k}>{n}
+                    {puede ? <BuscaCuenta valor={conf[k] && { texto: `${conf[k].codigo} ${conf[k].nombre}` }} alElegir={(c) => guardar({ [k]: c.id })} />
+                      : <span>{conf[k] ? `${conf[k].codigo} ${conf[k].nombre}` : "—"}</span>}
+                  </label>
+                ))}
+              </div>
+              {r.formas.length > 0 && (
+                <table className="tabla"><thead><tr><th>Forma de pago del reporte</th><th className="num">Total del mes</th><th>Cuenta</th></tr></thead>
+                  <tbody>{r.formas.map((f) => (
+                    <tr key={f.nombre}><td>{f.nombre}</td><td className="num">{pesos(f.total)}</td>
+                      <td>{puede ? <BuscaCuenta valor={f.cuenta && { texto: f.cuenta }} alElegir={(c) => guardar({ formas: { ...conf.formas, [f.nombre]: c.id } })} />
+                        : f.cuenta || "—"}</td></tr>
+                  ))}</tbody></table>
+              )}
+              <p className="ayuda">Las cuentas que el proceso necesita se crean solas: tarjetas, Rappi y DiDi en sus auxiliares de la 1305, Nequi y Daviplata
+                como auxiliares de bancos, bonos de regalo en la 2805 y los descuentos en 417505. QR y transferencias van al banco donde llega el dinero:
+                si la empresa tiene una sola cuenta de bancos se usa esa; si tiene varias, elíjala aquí.</p>
+            </details>
+          )}
+          <table className="tabla">
+            <thead><tr><th>Día</th><th className="num">Ingresos</th><th className="num">Impuesto</th><th className="num">%</th><th className="num">Propina</th>
+              <th className="num">Total</th><th>Estado</th></tr></thead>
+            <tbody>
+              {r.dias.map((d) => (
+                <tr key={d.fecha} title={d.avisos.join(" · ")}>
+                  <td>{d.fecha}{d.avisos.length > 0 && " ⚠"}</td><td className="num">{pesos(d.neta)}</td><td className="num">{pesos(d.impuesto)}</td>
+                  <td className="num">{d.tarifa}</td><td className="num">{pesos(d.propina)}</td><td className="num">{pesos(d.facturado)}</td>
+                  <td>{d.estado}{d.comprobante && ` · ${d.comprobante}`}</td>
+                </tr>
+              ))}
+              <tr><td><b>Total</b></td><td className="num"><b>{pesos(r.totales.neta)}</b></td><td className="num"><b>{pesos(r.totales.impuesto)}</b></td><td />
+                <td className="num"><b>{pesos(r.totales.propina)}</b></td><td className="num"><b>{pesos(r.totales.facturado)}</b></td><td /></tr>
+            </tbody>
+          </table>
+        </>
+      )}
     </div>
   );
 }
