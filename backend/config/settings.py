@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     "seguridad",
     "tareas",
     "crm",
+    "cobros",
 ]
 
 MIDDLEWARE = [

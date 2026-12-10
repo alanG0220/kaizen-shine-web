@@ -13,6 +13,8 @@ import Contabilidad from "./Contabilidad";
 import Administracion from "./Administracion";
 import CRM from "./CRM";
 import Tablero from "./Tablero";
+import Cobros from "./Cobros";
+import MiSuscripcion from "./MiSuscripcion";
 import AlarmasTributarias from "./AlarmasTributarias";
 import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Seguridad";
 import Produccion from "./Produccion";
@@ -231,7 +233,8 @@ export default function App() {
     ...(yo.plataforma || yo.administrador || ["Administrador", "Contador"].includes(empresa?.rol)
       ? [{ id: "administracion", nombre: "Administración" }] : []),
     ...(yo.plataforma || yo.administrador ? [{ id: "plataforma", nombre: "Empresas y usuarios" }] : []),
-    ...(yo.plataforma ? [{ id: "crm", nombre: "CRM" }] : []),
+    ...(yo.plataforma ? [{ id: "crm", nombre: "CRM" }, { id: "cobros", nombre: "Cobros" }] : []),
+    ...(yo.administrador && !yo.plataforma ? [{ id: "suscripcion", nombre: "Mi suscripción" }] : []),
     { id: "seguridad", nombre: "Seguridad" },
   ].filter((p) => !p.modulo || modulos.includes(p.modulo));
   const vistaActual = pestanas.some((p) => p.id === vista) ? vista : pestanas[0].id;
@@ -268,6 +271,10 @@ export default function App() {
           <Plataforma alCambiar={() => setRecargaYo((n) => n + 1)} />
         ) : vistaActual === "crm" ? (
           <CRM />
+        ) : vistaActual === "cobros" ? (
+          <Cobros />
+        ) : vistaActual === "suscripcion" ? (
+          <MiSuscripcion />
         ) : vistaActual === "administracion" ? (
           <Administracion key={empresa?.id || "plataforma"} empresa={empresa} yo={yo} ir={(id, sub) => (setSubvista(sub || null), setVista(id))} />
         ) : !empresa ? (
