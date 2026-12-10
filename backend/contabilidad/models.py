@@ -226,9 +226,9 @@ class VentasExternas(models.Model):
     """
 
     class Sistema(models.TextChoices):
-        GAMA = "GAMA", "Gama"
-        SOFT = "SOFT", "SoftRestaurant (Sufres)"
-        INTU = "INTU", "Intuipos"
+        GAMA = "GAMA", "Ventas por punto"
+        SOFT = "SOFT", "Ventas por día"
+        INTU = "INTU", "Matriz de caja por día"
 
     empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="ventas_externas")
     sistema = models.CharField(max_length=4, choices=Sistema.choices)

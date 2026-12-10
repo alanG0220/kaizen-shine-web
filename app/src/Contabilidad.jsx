@@ -41,7 +41,7 @@ export default function Contabilidad({ empresa, inicial }) {
       <div className="vistas">
         {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
           ["estados", "Estados financieros"], ["libros", "Libros"],
-          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"], ["ventas-pos", "Ventas otros POS"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
+          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"], ["ventas-pos", "Importación de ingresos"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
           ...(r.puede_aprobar ? [["cierre", "Cierre de meses"], ["arranque", "Arranque"]] : [])]
           .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null), setBorrador(null))}>{n}</button>)}
       </div>
@@ -1100,7 +1100,7 @@ function ExtractoDetalle({ inicial, puede, setMensaje, cerrar }) {
   );
 }
 
-// ============================================================================ ventas de otros POS
+// ============================================================================ importación de ingresos
 const CAMPOS_VX = [["cuenta_ingresos", "Ingresos (base sin impuesto)"], ["cuenta_impuesto", "Impoconsumo / IVA"],
   ["cuenta_propinas", "Propinas (cuenta 28)"], ["cuenta_domicilios", "Recargo de domicilio (opcional)"],
   ["cuenta_descuentos", "Descuentos (opcional: vacía = ingresos netos)"], ["cuenta_por_identificar", "Total del día si el reporte no trae formas de pago"]];
@@ -1128,9 +1128,9 @@ function VentasOtrosPOS({ puede, setMensaje }) {
   const nuevos = r?.dias.filter((d) => d.estado === "nuevo").length || 0;
   return (
     <div className="tarjeta">
-      <h4>Ventas de otros POS</h4>
-      <p className="sub">Suba el reporte diario del mes: Gama «Reporte Ventas por Punto», SoftRestaurant «Ventas por día sin impuestos» o Intuipos
-        «Matriz de caja x día». Se reconoce solo; se registra un comprobante POS por día y volver a subirlo no duplica nada.</p>
+      <h4>Importación de ingresos</h4>
+      <p className="sub">Suba en Excel el reporte de ventas diarias del mes que exporta el sistema de punto de venta del cliente. El formato se
+        reconoce solo; se registra un comprobante POS por día y volver a subirlo no duplica nada.</p>
       <div className="acciones">
         <input type="file" accept=".xlsx,.xls" onChange={(e) => (setArchivo(e.target.files[0]), setR(null))} />
         <button className="secundario" disabled={!archivo || ocupado} onClick={() => subir(false)}>Vista previa</button>
