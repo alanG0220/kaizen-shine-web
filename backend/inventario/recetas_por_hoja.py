@@ -12,6 +12,7 @@ Mejoras sobre el Excel:
 - Cada ingrediente se clasifica en un grupo de inventario con código automático (CAR001, FRU001…); el grupo
   se puede corregir después.
 - Se vuelve a importar sin duplicar: actualiza costos e ingredientes de las recetas con el mismo nombre.
+- Cada subreceta queda con su producto en proceso (grupo Preparaciones, en gramos) para producirla por orden.
 """
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
@@ -76,6 +77,30 @@ def grupo_sugerido(nombre):
         if any(f" {p} " in n or n.strip().startswith(p) for p in palabras):
             return codigo
     return "ABA"
+
+
+def _producto_preparacion(rec, empresa, org, gramo, grupos):
+    """Producto en proceso (1410) que entra a la bodega al producir una subreceta: así aparece en
+    Producción › Nueva orden. Se maneja en gramos, como el rinde de la preparación."""
+    grupo = grupos.get("PRE")
+    if grupo is None:
+        grupo, _ = GrupoInventario.objects.get_or_create(
+            organizacion=org, codigo="PRE",
+            defaults={"nombre": "Preparaciones", "prefijo": "PRE", "es_materia_prima": True,
+                      "cuenta_inventario_sugerida": "1410", "orden": 90})
+        grupos["PRE"] = grupo
+    nombre = rec.nombre.strip()
+    for quitar in ("SUB-", "SUB -", "SUB "):
+        if nombre.upper().startswith(quitar):
+            nombre = nombre[len(quitar):].strip()
+    nombre = nombre.capitalize()[:150]
+    maestro = ProductoMaestro.objects.filter(organizacion=org, grupo=grupo, nombre=nombre).first()
+    if maestro is None:
+        maestro = ProductoMaestro.objects.create(organizacion=org, nombre=nombre, grupo=grupo, unidad=gramo,
+                                                 sinonimos=normalizar(rec.nombre))
+    pe, _ = ProductoEmpresa.objects.get_or_create(empresa=empresa, producto=maestro,
+                                                  defaults={"clase": ProductoEmpresa.Clase.EN_PROCESO, "activo": True})
+    return pe
 
 
 def _clave_receta(nombre):
@@ -207,6 +232,10 @@ def importar(archivo, empresa) -> Resultado:
             total = sum((l["cantidad"] or 0) for l in d["lineas"] if UNIDADES.get(l["unidad"]) in ("GRM", "MLT"))
             rec.rinde_cantidad, rec.rinde_unidad = (Decimal(total) or Decimal("1")), gramo
         rec.save()
+        if d["preparacion"] and not rec.producto_resultado_id:
+            rec.producto_resultado = _producto_preparacion(rec, empresa, org, gramo, grupos)
+            rec.save(update_fields=["producto_resultado"])
+            r.productos_creados.append(f"{rec.producto_resultado.producto.codigo} {rec.producto_resultado.producto.nombre}")
         objetos[clave] = (rec, d)
         if d["titulo"]:
             alias.setdefault(_clave_receta(d["titulo"]), (rec, d))
