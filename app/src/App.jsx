@@ -10,6 +10,7 @@ import Productividad from "./Productividad";
 import Caja from "./Caja";
 import FacturacionElectronica from "./FacturacionElectronica";
 import Contabilidad from "./Contabilidad";
+import Administracion from "./Administracion";
 import AlarmasTributarias from "./AlarmasTributarias";
 import Seguridad, { ActivarSegundoFactor, VerificarSegundoFactor } from "./Seguridad";
 import Produccion from "./Produccion";
@@ -188,6 +189,7 @@ export default function App() {
   const [empresaId, setEmpresaId] = useState("");
   const [version, setVersion] = useState(0);
   const [vista, setVista] = useState("documentos");
+  const [subvista, setSubvista] = useState(null); // pantalla interna al llegar desde Administración
   const [recargaYo, setRecargaYo] = useState(0);
   useLatido(sesion);
 
@@ -223,6 +225,8 @@ export default function App() {
     ...(!yo.cliente ? [{ id: "nomina", nombre: "Nómina", modulo: "NOM" }] : []),
     ...(!yo.cliente ? [{ id: "productividad", nombre: "Productividad" }] : []),
     { id: "modulos", nombre: "Módulos" },
+    ...(yo.plataforma || yo.administrador || ["Administrador", "Contador"].includes(empresa?.rol)
+      ? [{ id: "administracion", nombre: "Administración" }] : []),
     ...(yo.plataforma || yo.administrador ? [{ id: "plataforma", nombre: "Empresas y usuarios" }] : []),
     { id: "seguridad", nombre: "Seguridad" },
   ].filter((p) => !p.modulo || modulos.includes(p.modulo));
@@ -244,7 +248,7 @@ export default function App() {
         )}
         <nav>
           {pestanas.map((p) => (
-            <button key={p.id} className={vistaActual === p.id ? "tab activa" : "tab"} onClick={() => setVista(p.id)}>{p.nombre}</button>
+            <button key={p.id} className={vistaActual === p.id ? "tab activa" : "tab"} onClick={() => (setSubvista(null), setVista(p.id))}>{p.nombre}</button>
           ))}
         </nav>
         <span className="usuario">{yo.nombre}{empresa?.rol && ` · ${empresa.rol}`}</span>
@@ -258,6 +262,8 @@ export default function App() {
           <Seguridad empresa={empresa} yo={yo} />
         ) : vistaActual === "plataforma" ? (
           <Plataforma alCambiar={() => setRecargaYo((n) => n + 1)} />
+        ) : vistaActual === "administracion" ? (
+          <Administracion key={empresa?.id || "plataforma"} empresa={empresa} yo={yo} ir={(id, sub) => (setSubvista(sub || null), setVista(id))} />
         ) : !empresa ? (
           <p className="centro">No tienes empresas asignadas. Pide acceso al administrador.</p>
         ) : vistaActual === "modulos" ? (
@@ -275,7 +281,7 @@ export default function App() {
         ) : vistaActual === "fe" ? (
           <FacturacionElectronica key={empresa.id} empresa={empresa} />
         ) : vistaActual === "contabilidad" ? (
-          <Contabilidad key={empresa.id} empresa={empresa} />
+          <Contabilidad key={`${empresa.id}-${subvista || ""}`} empresa={empresa} inicial={subvista} />
         ) : vistaActual === "productos" ? (
           <Productos key={empresa.id} empresa={empresa} />
         ) : (

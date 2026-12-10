@@ -11,9 +11,9 @@ const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "O
 const json = (ruta, metodo, datos) => api(ruta, { method: metodo, body: JSON.stringify(datos) });
 
 /** Libro contable de la empresa: comprobantes, balance de prueba, auxiliares, cierre de meses y arranque. */
-export default function Contabilidad({ empresa }) {
+export default function Contabilidad({ empresa, inicial }) {
   const [r, setR] = useState(null);
-  const [vista, setVista] = useState("libro");
+  const [vista, setVista] = useState(inicial || "libro");
   const [mensaje, setMensaje] = useState(null);
   const [recarga, setRecarga] = useState(0);
   useEffect(() => { api("/api/contabilidad/").then(setR).catch((e) => setMensaje({ error: e.message })); }, [recarga]);

@@ -1,0 +1,12 @@
+.administracion .tarjetas-admin { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin: 14px 0; }
+.administracion .tarjeta h3 { margin: 0 0 4px; font-size: 1rem; }
+.administracion .tarjeta input[type="file"] { display: block; margin: 10px 0; }
+.administracion .tarjeta label { display: block; margin: 6px 0; }
+.administracion .acciones { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+.administracion .boton-modulo { text-align: left; display: flex; flex-direction: column; gap: 6px; cursor: pointer; color: var(--texto); }
+.administracion .boton-modulo:hover { border-color: var(--primario); }
+.administracion .boton-modulo span { font-size: .85rem; opacity: .75; font-weight: normal; }
+.administracion .resumen-carga { font-size: .85rem; padding-left: 18px; max-height: 260px; overflow: auto; }
+.administracion .fila-form { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
+.administracion input.num { width: 90px; text-align: right; }
+.administracion textarea { width: 100%; min-height: 70px; }
