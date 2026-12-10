@@ -120,6 +120,10 @@ class Empresa(models.Model):
     gran_contribuyente = models.BooleanField(default=False)
     autorretenedor = models.BooleanField(default=False)
     regimen_simple = models.BooleanField(default=False)
+    grupos_simple = models.JSONField(
+        "Grupo del SIMPLE de cada cuenta de ingresos", default=dict, blank=True,
+        help_text="{\"4140\": 3, \"4135\": 2}: grupo de actividad (art. 908) para separar los ingresos en el formulario 2593.",
+    )
     responsabilidades = models.CharField(
         "Responsabilidades del RUT (casilla 53)", max_length=120, blank=True,
         help_text="Códigos separados por coma, ej. 05,07,48,52.",

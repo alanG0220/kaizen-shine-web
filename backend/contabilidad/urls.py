@@ -26,6 +26,7 @@ urlpatterns = [
     path("api/contabilidad/conciliacion/<int:pk>/<str:accion>/", api.conciliacion_accion),
     path("api/contabilidad/certificados/", api.certificados),
     path("api/contabilidad/impuestos/liquidacion/", api.liquidacion_impuesto),
+    path("api/contabilidad/impuestos/grupos-simple/", api.grupos_simple),
     path("api/contabilidad/impuestos/conciliacion/", api.conciliacion_declaraciones),
     path("api/contabilidad/exogena/", api.exogena),
     path("api/contabilidad/exogena/configuracion/", api.exogena_configuracion),

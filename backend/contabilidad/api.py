@@ -861,7 +861,34 @@ def liquidacion_impuesto(request):
     ini = hoy.replace(day=1) - timedelta(days=1)
     desde = _fecha(request.query_params.get("desde"), ini.replace(day=1))
     hasta = _fecha(request.query_params.get("hasta"), ini)
-    return Response(IM.liquidar(e, imp, desde, hasta, _tarifa(request)))
+    liq = IM.liquidar(e, imp, desde, hasta, _tarifa(request))
+    if request.query_params.get("formato") == "pdf":
+        from django.http import HttpResponse
+
+        from .borradores import generar
+
+        quien = request.user.get_full_name() or request.user.get_username()
+        r = HttpResponse(generar(e, liq, quien), content_type="application/pdf")
+        r["Content-Disposition"] = f'attachment; filename="borrador-{liq["formulario"]}-{e.nit}-{desde:%Y%m}.pdf"'
+        return r
+    return Response(liq)
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def grupos_simple(request):
+    """{"4140": 3, …}: grupo del SIMPLE de cada cuenta de ingresos (para separar el formulario 2593)."""
+    from . import impuestos as IM
+
+    e = _empresa(request, APRUEBA)
+    nuevos = {}
+    for cuenta, grupo in (request.data or {}).items():
+        if not (str(cuenta).isdigit() and len(str(cuenta)) == 4 and str(cuenta).startswith("41")) or int(grupo) not in IM.GRUPOS_SIMPLE:
+            return _error("Use cuentas 41 de 4 dígitos y grupos 1 a 4.")
+        nuevos[str(cuenta)] = int(grupo)
+    e.grupos_simple = {**(e.grupos_simple or {}), **nuevos}
+    e.save(update_fields=["grupos_simple"])
+    return Response(e.grupos_simple)
 
 
 @api_view(["GET"])
