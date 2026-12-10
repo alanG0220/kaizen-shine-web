@@ -283,7 +283,8 @@ def cartera(empresa, tipo, corte, tercero=None, cuentas=None):
             .select_related("tercero", "comprobante", "cuenta"))
     if tercero is not None:
         movs = movs.filter(tercero=tercero)
-    grupos = defaultdict(lambda: {"saldo": CERO, "fecha": None, "vence": None, "cuentas": set(), "comprobantes": []})
+    grupos = defaultdict(lambda: {"saldo": CERO, "fecha": None, "vence": None, "cuentas": set(), "comprobantes": [],
+                                  "cuenta": None})
     signo = 1 if tipo == "CXC" else -1
     for m in movs:
         g = grupos[(m.tercero_id, m.documento or "")]
@@ -291,7 +292,8 @@ def cartera(empresa, tipo, corte, tercero=None, cuentas=None):
         g["saldo"] += valor
         g["tercero"] = m.tercero
         g["cuentas"].add(m.cuenta.codigo)
-        if valor > 0:  # el movimiento que origina la deuda fija la fecha y el vencimiento
+        if valor > 0:  # el movimiento que origina la deuda fija la fecha, el vencimiento y la cuenta para abonar
+            g["cuenta"] = g["cuenta"] or m.cuenta
             g["fecha"] = min(filter(None, [g["fecha"], m.comprobante.fecha]))
             if m.vence:
                 g["vence"] = max(filter(None, [g["vence"], m.vence]))
@@ -314,6 +316,8 @@ def cartera(empresa, tipo, corte, tercero=None, cuentas=None):
         totales[edad] += g["saldo"]
         fila["documentos"].append({"documento": doc or "Sin documento", "fecha": fecha, "vence": vence,
                                    "dias_vencido": max(dias, 0), "edad": edad, "saldo": g["saldo"],
+                                   "cuenta": g["cuenta"] and {"id": g["cuenta"].id, "codigo": g["cuenta"].codigo,
+                                                              "nombre": g["cuenta"].nombre},
                                    "cuentas": sorted(g["cuentas"]), "comprobantes": g["comprobantes"][-5:]})
     filas = sorted(terceros.values(), key=lambda f: -f["total"])
     for f in filas:

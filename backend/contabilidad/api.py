@@ -112,7 +112,11 @@ class LineaEntrada(serializers.Serializer):
     vence = serializers.DateField(required=False, allow_null=True)
 
 
+CLASES_A_MANO = [(Clase.MANUAL, "Comprobante contable"), (Clase.RECIBO, "Recibo de caja"), (Clase.EGRESO, "Comprobante de egreso")]
+
+
 class ComprobanteEntrada(serializers.Serializer):
+    clase = serializers.ChoiceField(choices=CLASES_A_MANO, default=Clase.MANUAL)
     fecha = serializers.DateField()
     descripcion = serializers.CharField(max_length=300)
     lineas = LineaEntrada(many=True)
@@ -139,8 +143,14 @@ def comprobantes(request):
                                   tercero=Tercero.objects.filter(pk=l["tercero"]).first() if l.get("tercero") else None,
                                   centro_costo=centros.get(l.get("centro_costo")),
                                   documento=l.get("documento", ""), vence=l.get("vence")))
+        # Recibo: entra dinero (débito a caja o bancos). Egreso: sale dinero (crédito a caja o bancos).
+        caja = [l for l in lineas if l.cuenta.codigo.startswith("11")]
+        if d["clase"] == Clase.RECIBO and not any(l.debito for l in caja):
+            return _error("Un recibo de caja debe llevar el débito a una cuenta de caja o bancos (11).")
+        if d["clase"] == Clase.EGRESO and not any(l.credito for l in caja):
+            return _error("Un comprobante de egreso debe llevar el crédito a una cuenta de caja o bancos (11).")
         try:
-            c = S.contabilizar(e, d["fecha"], Clase.MANUAL, lineas, d["descripcion"], usuario=request.user)
+            c = S.contabilizar(e, d["fecha"], d["clase"], lineas, d["descripcion"], usuario=request.user)
         except S.ErrorContable as err:
             return _error(err)
         return Response(_detalle(c), status=201)
