@@ -88,3 +88,19 @@ def contacto(request):
     s.correo_enviado = interno
     s.save(update_fields=["correo_enviado"])
     return Response({"ok": True}, status=201)
+
+
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def indicadores(request):
+    """Indicadores tributarios, laborales y TRM para la página pública."""
+    from .indicadores import indicadores as calcular
+
+    datos = cache.get("publico:indicadores")
+    if datos is None:
+        datos = calcular()
+        cache.set("publico:indicadores", datos, 30 * 60)
+    r = Response(datos)
+    r["Cache-Control"] = "public, max-age=1800"
+    return r
