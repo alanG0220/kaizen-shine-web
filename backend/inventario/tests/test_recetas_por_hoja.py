@@ -62,7 +62,7 @@ class RecetasPorHojaTest(TestCase):
     def test_importa_y_costea_con_subrecetas(self):
         r = importar(libro(), self.emp)
         self.assertEqual(sorted(r.recetas_creadas), ["PLATO DOS", "PLATO UNO", "SUB-SALSA LIMON"])
-        self.assertEqual(len(r.productos_creados) + len(r.productos_existentes), 4)
+        self.assertEqual(len(r.productos_creados) + len(r.productos_existentes), 5)  # 4 ingredientes + la salsa
         self.assertIn("PLATO DOS · INGREDIENTE INEXISTENTE: no está en BASE INGREDIENTES ni es una subreceta.", r.errores)
         self.assertTrue(any("título de la ficha" in a and "PLATO DOS" in a for a in r.avisos))
         pescado = ProductoEmpresa.objects.get(empresa=self.emp, producto__nombre="Pescado blanco")
@@ -70,6 +70,11 @@ class RecetasPorHojaTest(TestCase):
                          ("PES", Decimal("40.0000"), "Pesquera Ficticia"))
         salsa = Receta.objects.get(empresa=self.emp, nombre="SUB-SALSA LIMON")
         self.assertEqual((salsa.tipo, salsa.rinde_cantidad), ("PRE", Decimal("110.000")))
+        # La subreceta queda producible por orden: produce «Salsa limon» en proceso (1410), en gramos
+        pr = salsa.producto_resultado
+        self.assertEqual((pr.producto.nombre, pr.producto.codigo, pr.clase, pr.producto.unidad.codigo),
+                         ("Salsa limon", "PRE001", "PP", "GRM"))
+        self.assertIsNone(Receta.objects.get(empresa=self.emp, nombre="PLATO UNO").producto_resultado)
         plato = Receta.objects.get(empresa=self.emp, nombre="PLATO UNO")
         self.assertEqual(plato.ingredientes.filter(subreceta=salsa).count(), 1)  # «SUB-SALSA DE LIMON» = la subreceta
         c = costear(plato)
@@ -80,6 +85,8 @@ class RecetasPorHojaTest(TestCase):
         r = importar(libro(), self.emp)
         self.assertEqual((len(r.recetas_creadas), Receta.objects.filter(empresa=self.emp).count()), (0, 3))
         self.assertEqual(plato.ingredientes.count(), 3)
+        salsa.refresh_from_db()
+        self.assertEqual((salsa.producto_resultado, ProductoEmpresa.objects.filter(producto__grupo__codigo="PRE").count()), (pr, 1))
 
     def test_grupos_sugeridos(self):
         self.assertEqual([grupo_sugerido(x) for x in ("CORVINA", "QUESO BRIE", "TOCINETA", "CEBOLLA ROJA", "AZUCAR")],

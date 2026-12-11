@@ -9,10 +9,26 @@ const pedir = (ruta, metodo, datos) => api(ruta, { method: metodo, body: datos ?
 const CUENTA = (nombre, etiqueta, ayuda) => ({ nombre, etiqueta, tipo: "select", opciones: "cuentas", ayuda, oculto: true });
 const SECCIONES = [
   {
+    id: "sedes", titulo: "Sedes", ayuda: "Cada local o centro de costo de la empresa. Todo punto de venta pertenece a una sede.",
+    campos: [
+      { nombre: "nombre", etiqueta: "Nombre", tipo: "texto", requerido: true },
+      { nombre: "centro_costo", etiqueta: "Centro de costo", tipo: "texto", requerido: true, ayuda: "Código corto, ej. 01 o el del programa contable." },
+      { nombre: "municipio", etiqueta: "Municipio (código DANE)", tipo: "texto", ayuda: "Ej. 11001 Bogotá." },
+    ],
+  },
+  {
+    id: "bodegas", titulo: "Bodegas", ayuda: "Dónde se guarda el inventario de cada sede. El punto de venta descuenta de su bodega.",
+    campos: [
+      { nombre: "sede", etiqueta: "Sede", tipo: "select", opciones: "sedes", requerido: true, crear: "sedes" },
+      { nombre: "nombre", etiqueta: "Nombre", tipo: "texto", requerido: true },
+      { nombre: "codigo_programa", etiqueta: "Código", tipo: "texto", requerido: true, ayuda: "Código corto, ej. 01 o el del programa contable." },
+    ],
+  },
+  {
     id: "puntos", titulo: "Puntos de venta", ayuda: "Cada caja o local: cómo factura, su resolución DIAN, horario, propina, domicilios y cuentas contables.",
     campos: [
       { nombre: "nombre", etiqueta: "Nombre", tipo: "texto", requerido: true },
-      { nombre: "sede", etiqueta: "Sede", tipo: "select", opciones: "sedes", requerido: true },
+      { nombre: "sede", etiqueta: "Sede", tipo: "select", opciones: "sedes", requerido: true, crear: "sedes" },
       { nombre: "facturacion", etiqueta: "Factura con", tipo: "select", opciones: "facturacion" },
       { nombre: "resolucion", etiqueta: "Resolución DIAN", tipo: "select", opciones: "resoluciones" },
       { nombre: "hora_apertura", etiqueta: "Abre", tipo: "hora" },
@@ -20,7 +36,7 @@ const SECCIONES = [
       { nombre: "es_restaurante", etiqueta: "Restaurante (sugiere propina)", tipo: "bool" },
       { nombre: "propina_sugerida", etiqueta: "Propina sugerida %", tipo: "numero", oculto: true },
       { nombre: "maneja_inventario", etiqueta: "Descuenta inventario", tipo: "bool" },
-      { nombre: "bodega", etiqueta: "Bodega", tipo: "select", opciones: "bodegas", oculto: true },
+      { nombre: "bodega", etiqueta: "Bodega", tipo: "select", opciones: "bodegas", oculto: true, crear: "bodegas" },
       { nombre: "tipo_comprobante", etiqueta: "Comprobante contable", tipo: "select", opciones: "tipos_comprobante", oculto: true },
       { nombre: "domicilio_por_defecto", etiqueta: "Domiciliario por defecto", tipo: "select", opciones: "domicilio", oculto: true },
       { nombre: "recargo_domicilio_modo", etiqueta: "Recargo domicilio", tipo: "select", opciones: "modo", oculto: true },
@@ -173,6 +189,7 @@ const SECCIONES = [
   },
 ];
 const GRUPOS_MENU = [
+  ["Sedes y bodegas", ["sedes", "bodegas"]],
   ["Puntos de venta", ["puntos", "resoluciones"]],
   ["Salón", ["zonas", "mesas"]],
   ["Carta", ["categorias", "carta", "listas", "precios-lista", "grupos", "opciones", "selecciones-item"]],
@@ -190,10 +207,13 @@ export default function ConfiguracionPOS({ empresa, volver }) {
   const [recarga, setRecarga] = useState(0);
 
   async function cargarListas() {
-    const [puntos, resoluciones, categorias, carta, grupos, listasPrecios] = await Promise.all(
-      ["puntos", "resoluciones", "categorias", "carta", "grupos", "listas"].map((r) => api(`/api/pos/config/${r}/`)));
+    const [puntos, resoluciones, categorias, carta, grupos, listasPrecios, sedes, bodegas] = await Promise.all(
+      ["puntos", "resoluciones", "categorias", "carta", "grupos", "listas", "sedes", "bodegas"].map((r) => api(`/api/pos/config/${r}/`)));
+    const nombreSede = Object.fromEntries(sedes.map((s) => [s.id, s.nombre]));
     setListas((l) => ({
       ...l, puntos, categorias, grupos, listas: listasPrecios,
+      sedes: sedes.map((s) => ({ id: s.id, nombre: `${s.nombre} [${s.centro_costo}]` })),
+      bodegas: bodegas.map((b) => ({ id: b.id, nombre: `${b.nombre} [${b.codigo_programa}] · ${nombreSede[b.sede] || ""}` })),
       resoluciones: resoluciones.map((r) => ({ id: r.id, nombre: `${r.tipo_documento === "20" ? "POS" : "FE"} ${r.prefijo}${r.desde}–${r.prefijo}${r.hasta} (${r.numero_resolucion})` })),
       carta: carta.map((i) => ({ id: i.id, nombre: `${i.codigo ? `${i.codigo} · ` : ""}${i.nombre}` })),
     }));
@@ -250,7 +270,7 @@ export default function ConfiguracionPOS({ empresa, volver }) {
             <>
             {seccion === "carta" && <CargaCarta alCambiar={() => cargarListas().then(() => setRecarga((n) => n + 1)).catch(() => {})} />}
             <Editor key={`${seccion}-${actual.porPunto ? punto : ""}-${recarga}`} seccion={actual} opciones={opciones}
-              punto={actual.porPunto ? punto : null} alCambiar={() => cargarListas().catch(() => {})} />
+              punto={actual.porPunto ? punto : null} alCambiar={() => cargarListas().catch(() => {})} ir={setSeccion} />
             </>
           )}
         </div>
@@ -326,7 +346,7 @@ function valorInicial(campos) {
   return Object.fromEntries(campos.filter((c) => !c.soloLectura).map((c) => [c.nombre, c.predeterminado ?? (c.tipo === "bool" ? false : "")]));
 }
 
-function Editor({ seccion, opciones, punto, alCambiar }) {
+function Editor({ seccion, opciones, punto, alCambiar, ir }) {
   const [filas, setFilas] = useState(null);
   const [editando, setEditando] = useState(null); // null | "nuevo" | id
   const [datos, setDatos] = useState({});
@@ -404,7 +424,7 @@ function Editor({ seccion, opciones, punto, alCambiar }) {
           <div className="campos">
             {enFormulario.filter((c) => todos || !c.oculto || editando !== "nuevo" || c.requerido).map((c) => (
               <Campo key={c.nombre} campo={c} valor={datos[c.nombre]} opciones={opciones[c.opciones] || []}
-                error={errores[c.nombre]} cambiar={(v) => setDatos({ ...datos, [c.nombre]: v })} />
+                error={errores[c.nombre]} cambiar={(v) => setDatos({ ...datos, [c.nombre]: v })} ir={ir} />
             ))}
           </div>
           {editando === "nuevo" && seccion.campos.some((c) => c.oculto) && (
@@ -440,7 +460,7 @@ function Editor({ seccion, opciones, punto, alCambiar }) {
   );
 }
 
-function Campo({ campo, valor, opciones, error, cambiar }) {
+function Campo({ campo, valor, opciones, error, cambiar, ir }) {
   const comun = { disabled: campo.soloLectura };
   let control;
   if (campo.tipo === "bool") control = <input type="checkbox" checked={!!valor} onChange={(e) => cambiar(e.target.checked)} {...comun} />;
@@ -462,6 +482,10 @@ function Campo({ campo, valor, opciones, error, cambiar }) {
       <span>{campo.etiqueta}{campo.requerido ? " *" : ""}</span>
       {control}
       {campo.ayuda && <small className="sub">{campo.ayuda}</small>}
+      {campo.crear && ir && opciones.length === 0 && (
+        <small className="sub">Todavía no hay {SECCIONES.find((s) => s.id === campo.crear).titulo.toLowerCase()}.{" "}
+          <button type="button" className="enlace" onClick={() => ir(campo.crear)}>Crear {campo.crear === "sedes" ? "sede" : "bodega"}</button></small>
+      )}
       {error && <small className="error">{[].concat(error).join(" ")}</small>}
     </label>
   );

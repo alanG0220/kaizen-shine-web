@@ -37,6 +37,8 @@ EMPRESA_DE = {
 }
 
 RECURSOS = {
+    "sedes": (Sede, ["nombre", "centro_costo", "municipio"]),
+    "bodegas": (Bodega, ["sede", "nombre", "codigo_programa"]),
     "puntos": (PuntoVenta, [
         "nombre", "sede", "bodega", "facturacion", "resolucion", "tipo_comprobante", "maneja_inventario",
         "es_restaurante", "propina_sugerida", "cuenta_propinas", "recargo_domicilio_modo", "recargo_domicilio",

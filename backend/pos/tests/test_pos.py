@@ -633,6 +633,25 @@ class ConfiguracionPOSTest(TestCase):
         r = self.c.patch(f"/api/pos/config/puntos/{nuevo}/", {"resolucion": pos["id"]}, format="json")
         self.assertEqual(r.data["resolucion"], pos["id"])
 
+    def test_sedes_y_bodegas_desde_la_app(self):
+        """Una empresa nueva crea su sede y bodega aquí y con eso ya crea el punto (sin resolución por ahora)."""
+        s = self.c.post("/api/pos/config/sedes/", {"nombre": "Wine Bar", "centro_costo": "02", "municipio": "11001"},
+                        format="json")
+        self.assertEqual(s.status_code, 201, s.data)
+        self.assertEqual(self.c.post("/api/pos/config/sedes/", {"nombre": "Otra", "centro_costo": "02"},
+                                     format="json").status_code, 400)  # centro de costo repetido
+        b = self.c.post("/api/pos/config/bodegas/", {"sede": s.data["id"], "nombre": "Bodega bar", "codigo_programa": "B2"},
+                        format="json")
+        self.assertEqual(b.status_code, 201, b.data)
+        otra = P.empresa(self.org, "901000556", modulos=["POS"])
+        ajena = otra.sedes.create(nombre="Ajena", centro_costo="99")
+        r = self.c.post("/api/pos/config/bodegas/", {"sede": ajena.id, "nombre": "X", "codigo_programa": "X"}, format="json")
+        self.assertIn("No existe en esta empresa", str(r.data["sede"]))
+        self.assertNotIn(ajena.id, [x["id"] for x in self.c.get("/api/pos/config/sedes/").data])
+        r = self.c.post("/api/pos/config/puntos/", {"nombre": "Divino", "sede": s.data["id"], "bodega": b.data["id"],
+                                                     "facturacion": "POS"}, format="json")
+        self.assertEqual((r.status_code, r.data["resolucion"]), (201, None))
+
     def test_mesas_carta_y_borrado(self):
         z = self.c.post("/api/pos/config/zonas/", {"punto_venta": self.punto.id, "nombre": "Terraza"}, format="json").data
         m = self.c.post("/api/pos/config/mesas/", {"punto_venta": self.punto.id, "zona": z["id"], "nombre": "T1",

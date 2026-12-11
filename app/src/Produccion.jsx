@@ -301,7 +301,7 @@ function NuevaOrden({ empresa, setMensaje, alCrear }) {
     <form className="tarjeta formulario" onSubmit={crear}>
       <h3>Nueva orden de producción</h3>
       <p className="ayuda">La orden se crea igual a la receta estándar. Al iniciarla podrá ajustar las cantidades reales.</p>
-      {producibles.length === 0 && <p className="alerta">Ninguna receta tiene producto resultado. En Costos, indique en la receta qué producto en proceso o terminado produce.</p>}
+      {producibles.length === 0 && <p className="alerta">Ninguna receta se puede producir todavía. Las subrecetas (SUB-…) quedan listas para producir al cargar las recetas en Administración › Cargas masivas › Recetas.</p>}
       <label>Receta
         <select required value={receta} onChange={(e) => setReceta(e.target.value)}>
           <option value="">Elija la receta…</option>
