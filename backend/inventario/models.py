@@ -421,3 +421,54 @@ class AsientoInventario(models.Model):
     descripcion = models.CharField(max_length=200)
     debito = models.DecimalField(max_digits=16, decimal_places=2, default=0)
     credito = models.DecimalField(max_digits=16, decimal_places=2, default=0)
+
+
+class TomaFisica(models.Model):
+    """
+    Conteo físico del inventario. Al crearla se congela la existencia teórica del kárdex; el conteo es ciego
+    (quien cuenta no ve el teórico). Al aplicarla, las diferencias se ajustan en el kárdex al costo promedio
+    y se contabilizan: faltantes al gasto, sobrantes al ingreso.
+    """
+
+    class Estado(models.TextChoices):
+        CONTEO = "CON", "En conteo"
+        APLICADA = "APL", "Aplicada"
+        ANULADA = "ANU", "Anulada"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="tomas_fisicas")
+    numero = models.CharField(max_length=20)
+    bodega = models.ForeignKey("empresas.Bodega", on_delete=models.PROTECT, null=True, blank=True)
+    alcance = models.CharField(max_length=120, blank=True, help_text="Ej. Todo · Grupo Licores · Clase A")
+    estado = models.CharField(max_length=3, choices=Estado.choices, default=Estado.CONTEO)
+    creada = models.DateTimeField(auto_now_add=True)
+    creada_por = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    aplicada = models.DateTimeField(null=True, blank=True)
+    aplicada_por = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    cuenta_faltante = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    cuenta_sobrante = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    notas = models.CharField(max_length=250, blank=True)
+
+    class Meta:
+        ordering = ["-creada"]
+        constraints = [models.UniqueConstraint(fields=["empresa", "numero"], name="toma_numero_unico")]
+
+    def __str__(self):
+        return self.numero
+
+
+class LineaToma(models.Model):
+    toma = models.ForeignKey(TomaFisica, on_delete=models.CASCADE, related_name="lineas")
+    producto = models.ForeignKey(ProductoEmpresa, on_delete=models.PROTECT, related_name="+")
+    teorico = models.DecimalField("Existencia según kárdex al congelar", max_digits=14, decimal_places=4)
+    costo_unitario = models.DecimalField("Costo promedio al congelar", max_digits=16, decimal_places=4)
+    contado = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    contado_por = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    observacion = models.CharField(max_length=150, blank=True)
+
+    class Meta:
+        ordering = ["producto__producto__grupo__nombre", "producto__producto__nombre"]
+        constraints = [models.UniqueConstraint(fields=["toma", "producto"], name="toma_producto_unico")]
+
+    @property
+    def diferencia(self):
+        return None if self.contado is None else self.contado - self.teorico

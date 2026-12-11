@@ -2,7 +2,7 @@ from empresas.modulos import COSTOS, ConModulo
 from django.db.models import Exists, OuterRef, Q
 from rest_framework import serializers
 from rest_framework.decorators import api_view, parser_classes, permission_classes
-from rest_framework.parsers import MultiPartParser
+from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from empresas.models import es_admin_org, es_plataforma
@@ -320,3 +320,118 @@ def informes_costos(request):
     if informe == "todos":
         datos["puntos"] = [{"id": p.id, "nombre": p.nombre} for p in PuntoVenta.objects.filter(empresa=e, activo=True)]
     return Response(datos)
+
+
+# ====================================================================== ABC y toma física
+def _fechas(request, dias=90):
+    from datetime import date, timedelta
+
+    hoy = date.today()
+    desde = date.fromisoformat(request.query_params.get("desde") or (hoy - timedelta(days=dias - 1)).isoformat())
+    hasta = date.fromisoformat(request.query_params.get("hasta") or hoy.isoformat())
+    if hasta < desde or (hasta - desde).days > 400:
+        raise ValueError("Elija un rango de máximo un año.")
+    return desde, hasta
+
+
+@api_view(["GET"])
+@permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
+def abc(request):
+    """?desde&hasta (por defecto los últimos 90 días) — clasificación ABC y frecuencia de conteo sugerida."""
+    from .toma_fisica import clasificacion_abc
+
+    try:
+        desde, hasta = _fechas(request)
+    except ValueError as x:
+        return Response({"error": str(x) if "rango" in str(x) else "Fechas no válidas (AAAA-MM-DD)."}, status=400)
+    return Response(clasificacion_abc(empresa_activa(request), desde, hasta))
+
+
+def _supervisa(request, e):
+    return rol_en(request, e) in ("ADM", "CON")
+
+
+@api_view(["GET", "POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
+def tomas(request):
+    """GET: tomas de la empresa. POST {bodega, grupos[], clases[], productos[], notas}: congela el teórico y abre el conteo."""
+    from empresas.models import Bodega
+
+    from . import toma_fisica as TF
+    from .models import TomaFisica
+
+    e = empresa_activa(request)
+    if request.method == "GET":
+        sup = _supervisa(request, e)
+        datos = []
+        for t in TomaFisica.objects.filter(empresa=e).select_related("bodega")[:50]:
+            d = TF.informe(t, ver_teorico=sup or t.estado != TomaFisica.Estado.CONTEO)
+            d.pop("filas")
+            datos.append(d)
+        defecto_f, defecto_s = TF.cuentas_por_defecto(e)
+        return Response({"tomas": datos, "supervisa": sup,
+                         "cuentas": {"faltante": str(defecto_f or ""), "sobrante": str(defecto_s or "")}})
+    if not _supervisa(request, e):
+        return Response({"error": "Solo el contador o el administrador abre una toma física."}, status=403)
+    d = request.data
+    bodega = Bodega.objects.filter(sede__empresa=e, pk=d.get("bodega")).first() if d.get("bodega") else None
+    clases = [c for c in (d.get("clases") or []) if c in ("A", "B", "C")]
+    try:
+        t = TF.crear(e, request.user, bodega, grupos=[int(g) for g in d.get("grupos") or []], clases=clases,
+                     productos=[int(p) for p in d.get("productos") or []], notas=d.get("notas") or "")
+    except TF.ErrorToma as x:
+        return Response({"error": str(x)}, status=400)
+    return Response(TF.informe(t), status=201)
+
+
+@api_view(["GET", "POST"])
+@parser_classes([MultiPartParser, JSONParser])
+@permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
+def toma(request, pk, paso=""):
+    """
+    GET: la toma (a ciegas para quien solo cuenta). GET plantilla: Excel para contar.
+    POST conteo {conteos:[{producto, contado, observacion}]} · importar (archivo) · quitar {producto} ·
+    aplicar {cuenta_faltante, cuenta_sobrante} · anular.
+    """
+    from django.http import HttpResponse
+
+    from empresas.models import CuentaPUC
+
+    from . import toma_fisica as TF
+    from .models import TomaFisica
+
+    e = empresa_activa(request)
+    t = TomaFisica.objects.filter(empresa=e, pk=pk).first()
+    if t is None:
+        return Response({"error": "La toma no existe."}, status=404)
+    sup = _supervisa(request, e)
+    ver = lambda: Response(TF.informe(t, ver_teorico=sup or t.estado != TomaFisica.Estado.CONTEO))  # noqa: E731
+    if request.method == "GET":
+        if paso == "plantilla":
+            r = HttpResponse(TF.plantilla(t), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            r["Content-Disposition"] = f'attachment; filename="toma-{t.numero}.xlsx"'
+            return r
+        return ver()
+    try:
+        if paso == "conteo":
+            TF.registrar_conteo(t, request.data.get("conteos") or [], request.user)
+        elif paso == "importar":
+            if "archivo" not in request.FILES:
+                return Response({"error": "Adjunte la plantilla diligenciada."}, status=400)
+            TF.importar(t, request.FILES["archivo"], request.user)
+        elif paso in ("quitar", "aplicar", "anular"):
+            if not sup:
+                return Response({"error": "Solo el contador o el administrador puede hacerlo."}, status=403)
+            if paso == "quitar":
+                TF.quitar_linea(t, int(request.data.get("producto") or 0))
+            elif paso == "anular":
+                TF.anular(t)
+            else:
+                cuenta = lambda k: CuentaPUC.objects.filter(empresa=e, pk=request.data.get(k), movimiento=True).first() if request.data.get(k) else None  # noqa: E731
+                TF.aplicar(t, request.user, cuenta("cuenta_faltante"), cuenta("cuenta_sobrante"))
+        else:
+            return Response({"error": "Acción no válida."}, status=400)
+    except (TF.ErrorToma, TF.ErrorProduccion, ValueError, ArithmeticError) as x:
+        return Response({"error": str(x)}, status=400)
+    t.refresh_from_db()
+    return ver()
