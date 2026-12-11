@@ -40,3 +40,7 @@ button.cerrar-detalle { background: transparent; color: var(--suave); border: 0;
 .saldos-wo { margin-bottom: 12px; }
 .saldos-wo summary { cursor: pointer; font-weight: 600; }
 .saldos-wo .vista-wo { margin-top: 10px; font-size: 13px; }
+.formulario { box-sizing: border-box; width: 100%; }
+.formulario label input, .formulario label select { box-sizing: border-box; width: 100%; min-width: 0; }
+.formulario .fila input.cantidad { box-sizing: border-box; width: 110px; }
+.formulario > button { box-sizing: border-box; max-width: 100%; }

@@ -88,6 +88,20 @@ class RecetasPorHojaTest(TestCase):
         salsa.refresh_from_db()
         self.assertEqual((salsa.producto_resultado, ProductoEmpresa.objects.filter(producto__grupo__codigo="PRE").count()), (pr, 1))
 
+    def test_formulas_sin_calcular_no_borran_las_recetas(self):
+        from inventario.models import IngredienteReceta
+
+        importar(libro(), self.emp)
+        antes = IngredienteReceta.objects.count()
+        wb = openpyxl.load_workbook(libro())
+        for i in range(16, 19):
+            wb["PLATO UNO"].cell(i, 7, f"=B{i}*1")  # fórmula guardada por openpyxl: sin valor calculado
+        buf = io.BytesIO()
+        wb.save(buf)
+        r = importar(SimpleUploadedFile("RECETAS.xlsx", buf.getvalue()), self.emp)
+        self.assertIn("fórmulas sin calcular", r.errores[0])
+        self.assertEqual(IngredienteReceta.objects.count(), antes)
+
     def test_grupos_sugeridos(self):
         self.assertEqual([grupo_sugerido(x) for x in ("CORVINA", "QUESO BRIE", "TOCINETA", "CEBOLLA ROJA", "AZUCAR")],
                          ["PES", "LAC", "CAR", "FRU", "ABA"])

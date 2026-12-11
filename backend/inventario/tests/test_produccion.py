@@ -143,6 +143,18 @@ class ProduccionTest(TestCase):
         iniciar(o := planear(self.lasana, 10))
         return o
 
+    def test_ensamble_de_subreceta_y_no_de_materia_prima(self):
+        o = self.producir_salsa_y_lasana()
+        terminar(o)
+        base = ProductoEmpresa.objects.create(
+            empresa=self.emp, clase="PP",
+            producto=ProductoMaestro.objects.create(nombre="SUB- Base de lasaña empacada", grupo=GrupoInventario.objects.get(prefijo="ABA"),
+                                                    unidad=u("94")))
+        r = ensamblar(base, 2, [(self.lasana_pt, 1), (self.caja, 1)])
+        self.assertEqual((r.orden.estado, existencia(base)), ("TER", D("2")))
+        with self.assertRaisesMessage(ErrorProduccion, "subreceta"):
+            ensamblar(self.caja, 1, [(self.lasana_pt, 1)])
+
     def test_ensamble_combo_para_la_venta(self):
         o = self.producir_salsa_y_lasana()
         terminar(o)
