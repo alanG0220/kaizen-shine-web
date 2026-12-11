@@ -363,35 +363,81 @@ function Balance({ setMensaje, irAuxiliar }) {
   );
 }
 
+const AGRUPAR = [["normal", "Normal"], ["tercero", "Agrupado por tercero"], ["mes", "Agrupado por mes"],
+  ["mes_tercero", "Agrupado por mes y tercero"], ["centro", "Por centro de costo"], ["retenciones", "Retenciones y bases"]];
+
 function Auxiliar({ setMensaje }) {
-  const [f, setF] = useState({ cuenta: auxInicial, desde: inicioAnio(), hasta: hoyISO(), tercero: "" });
+  const [f, setF] = useState({ cuenta_desde: auxInicial, cuenta_hasta: auxInicial, desde: inicioAnio(), hasta: hoyISO(),
+    agrupar: "normal", tercero: "", centro: "" });
   const [a, setA] = useState(null);
-  const cargar = (filtros = f) => filtros.cuenta && api(`/api/contabilidad/auxiliar/?${new URLSearchParams(filtros)}`).then(setA).catch((e) => setMensaje({ error: e.message }));
-  useEffect(() => { if (auxInicial) cargar(); auxInicial = ""; }, []);
+  const [centros, setCentros] = useState([]);
+  const params = (extra = {}) => new URLSearchParams(Object.fromEntries(Object.entries({ ...f, ...extra }).filter(([, v]) => v !== "")));
+  const cargar = (filtros = f) => (filtros.cuenta_desde || filtros.cuenta_hasta || filtros.agrupar === "retenciones")
+    && api(`/api/contabilidad/libro-auxiliar/?${params()}`).then(setA).catch((e) => setMensaje({ error: e.message }));
+  const excel = () => descargar(`/api/contabilidad/libro-auxiliar/?${params({ formato: "xlsx" })}`, `libro-auxiliar-${f.hasta}.xlsx`)
+    .catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => {
+    api("/api/contabilidad/cuentas/?q=__ninguna__").then((r) => setCentros(r.centros)).catch(() => {});
+    if (auxInicial) cargar();
+    auxInicial = "";
+  }, []);
+  const solo = (v) => v.replace(/\D/g, "");
+  const detalle = a && (a.agrupar === "normal" || a.agrupar === "retenciones");
+  const ret = a?.agrupar === "retenciones";
+  const columnas = detalle ? (ret ? 10 : 8) : 7;
   return (
-    <div className="tarjeta">
-      <form className="filtros" onSubmit={(e) => (e.preventDefault(), cargar())}>
-        <input required placeholder="Cuenta (1105, 110505…)" value={f.cuenta} onChange={(e) => setF({ ...f, cuenta: e.target.value.replace(/\D/g, "") })} />
-        <input type="date" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} />
-        <input type="date" value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} />
-        <BuscaTercero alElegir={(t) => setF({ ...f, tercero: t?.id ?? "" })} />
+    <div className="tarjeta libro-auxiliar">
+      <form className="filtros" onSubmit={(e) => (e.preventDefault(), setA(null), cargar())}>
+        <label>Cuenta desde<input placeholder="1" value={f.cuenta_desde} onChange={(e) => setF({ ...f, cuenta_desde: solo(e.target.value) })} /></label>
+        <label>Cuenta hasta<input placeholder="96" value={f.cuenta_hasta} onChange={(e) => setF({ ...f, cuenta_hasta: solo(e.target.value) })} /></label>
+        <label>Desde<input type="date" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
+        <label>Hasta<input type="date" value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
+        <label>Tipo de informe<select value={f.agrupar} onChange={(e) => setF({ ...f, agrupar: e.target.value })}>
+          {AGRUPAR.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
+        <label>Tercero<BuscaTercero alElegir={(t) => setF({ ...f, tercero: t?.id ?? "" })} /></label>
+        {centros.length > 0 && <label>Centro de costo<select value={f.centro} onChange={(e) => setF({ ...f, centro: e.target.value })}>
+          <option value="">Todos</option>{centros.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>}
         <button>Consultar</button>
+        {a && <button type="button" className="secundario" onClick={excel}>Exportar a Excel</button>}
       </form>
-      {a && (
-        <table className="tabla-contable">
-          <thead><tr><th>Fecha</th><th>Comprobante</th><th>Cuenta</th><th>Tercero</th><th>Detalle</th><th className="num">Débito</th><th className="num">Crédito</th><th className="num">Saldo</th></tr></thead>
-          <tbody>
-            <tr className="saldo-inicial"><td colSpan={7}>Saldo inicial</td><td className="num">{pesos(a.saldo_inicial)}</td></tr>
-            {a.movimientos.map((m, i) => (
-              <tr key={i} className={m.anulado ? "anulado" : ""}>
-                <td>{fecha(m.fecha)}</td><td>{m.comprobante}</td><td>{m.cuenta}</td><td>{m.nit} {m.tercero}</td><td>{m.descripcion}</td>
-                <td className="num">{Number(m.debito) ? pesos(m.debito) : ""}</td><td className="num">{Number(m.credito) ? pesos(m.credito) : ""}</td><td className="num">{pesos(m.saldo)}</td>
-              </tr>
+      {a && (a.cuentas.length === 0 ? <p className="vacio">No hay movimientos con esos filtros.</p> : (
+        <div className="desplazable">
+          <table className="tabla-contable">
+            <thead>{detalle ? (
+              <tr><th>Fecha</th><th>Comprobante</th><th>Tercero</th><th>Detalle</th><th>Documento</th>
+                {ret && <><th className="num">Base</th><th className="num">Tarifa</th></>}
+                <th className="num">Débito</th><th className="num">Crédito</th><th className="num">Saldo</th></tr>
+            ) : (
+              <tr>{a.agrupar.startsWith("mes") && <th>Mes</th>}{a.agrupar.includes("tercero") && <th>Tercero</th>}
+                {a.agrupar === "centro" && <th>Centro de costo</th>}<th className="num">Movimientos</th>
+                <th className="num">Débito</th><th className="num">Crédito</th><th className="num">Neto</th></tr>
+            )}</thead>
+            {a.cuentas.map((b) => (
+              <tbody key={b.cuenta}>
+                <tr className="encabezado-cuenta"><td colSpan={columnas - 1}><b>{b.cuenta} {b.nombre}</b> · saldo inicial</td>
+                  <td className="num">{pesos(b.saldo_inicial)}</td></tr>
+                {b.filas.map((m, i) => detalle ? (
+                  <tr key={i} className={m.anulado ? "anulado" : ""}>
+                    <td>{fecha(m.fecha)}</td><td>{m.comprobante}</td><td>{m.nit} {m.tercero}</td><td>{m.descripcion}</td><td>{m.documento}</td>
+                    {ret && <><td className="num" title={m.base_estimada ? "Base tomada del comprobante" : ""}>{pesos(m.base)}{m.base_estimada ? "*" : ""}</td>
+                      <td className="num">{m.tarifa != null ? `${Number(m.tarifa)} %` : ""}</td></>}
+                    <td className="num">{Number(m.debito) ? pesos(m.debito) : ""}</td><td className="num">{Number(m.credito) ? pesos(m.credito) : ""}</td>
+                    <td className="num">{pesos(m.saldo)}</td>
+                  </tr>
+                ) : (
+                  <tr key={i}>{a.agrupar.startsWith("mes") && <td>{m.mes}</td>}{a.agrupar.includes("tercero") && <td>{m.nit} {m.tercero}</td>}
+                    {a.agrupar === "centro" && <td>{m.centro_costo}</td>}<td className="num">{m.movimientos}</td>
+                    <td className="num">{pesos(m.debito)}</td><td className="num">{pesos(m.credito)}</td><td className="num">{pesos(m.neto)}</td></tr>
+                ))}
+                <tr className="total-cuenta"><td colSpan={columnas - 3}>Total {b.cuenta}</td><td className="num">{pesos(b.debitos)}</td>
+                  <td className="num">{pesos(b.creditos)}</td><td className="num">{pesos(b.saldo_final)}</td></tr>
+              </tbody>
             ))}
-          </tbody>
-          <tfoot><tr><td colSpan={5}>Totales</td><td className="num">{pesos(a.debitos)}</td><td className="num">{pesos(a.creditos)}</td><td className="num">{pesos(a.saldo_final)}</td></tr></tfoot>
-        </table>
-      )}
+            <tfoot><tr><td colSpan={columnas - 3}>Totales</td><td className="num">{pesos(a.debitos)}</td><td className="num">{pesos(a.creditos)}</td><td /></tr></tfoot>
+          </table>
+          {ret && <p className="ayuda">* Base tomada del comprobante (compras y gastos, o ingresos para 1355), porque la cuenta no tiene una sola tarifa configurada.</p>}
+        </div>
+      ))}
     </div>
   );
 }

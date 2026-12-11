@@ -290,6 +290,35 @@ def auxiliar(request):
                      "saldo_final": final, "debitos": sum(f["debito"] for f in filas), "creditos": sum(f["credito"] for f in filas)})
 
 
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def libro_auxiliar(request):
+    """?cuenta_desde=1&cuenta_hasta=96&desde&hasta&agrupar=normal|tercero|mes|mes_tercero|centro|retenciones
+    &tercero=<id>&centro=<id>&formato=xlsx"""
+    e = _empresa(request)
+    qp = request.query_params
+    d_cta, h_cta = qp.get("cuenta_desde", "").strip(), qp.get("cuenta_hasta", "").strip()
+    if not (d_cta.isdigit() or h_cta.isdigit()) and qp.get("agrupar") != "retenciones":
+        return _error("Indique las cuentas desde y hasta (ej. 11 a 11, o 1 a 96).")
+    if (d_cta and not d_cta.isdigit()) or (h_cta and not h_cta.isdigit()):
+        return _error("Las cuentas van solo con números.")
+    hoy = date.today()
+    desde = _fecha(qp.get("desde"), hoy.replace(month=1, day=1))
+    hasta = _fecha(qp.get("hasta"), hoy)
+    tercero = Tercero.objects.filter(pk=qp.get("tercero")).first() if qp.get("tercero") else None
+    centro = Sede.objects.filter(empresa=e, pk=qp.get("centro")).first() if qp.get("centro") else None
+    try:
+        r = S.libro_auxiliar(e, d_cta, h_cta, desde, hasta, qp.get("agrupar") or "normal", tercero, centro)
+    except S.ErrorContable as err:
+        return _error(err)
+    if qp.get("formato") == "xlsx":
+        resp = HttpResponse(S.excel_libro_auxiliar(e, r, desde, hasta),
+                            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        resp["Content-Disposition"] = f'attachment; filename="libro-auxiliar-{hasta}.xlsx"'
+        return resp
+    return Response({**r, "desde": desde, "hasta": hasta, "agrupaciones": S.AGRUPACIONES})
+
+
 # --------------------------------------------------------------------------- arranque
 def _archivo(request):
     f = request.FILES.get("archivo")

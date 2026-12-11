@@ -215,3 +215,7 @@ header select { max-width: min(420px, 50vw); }
 .cruce-cartera .campos-cruce { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cruce-cartera .acciones { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .campo-cruce { width: 100%; text-align: left; background: #fff; border: 1px solid var(--borde); color: inherit; font-weight: 400; }
+.libro-auxiliar .filtros label { display: flex; flex-direction: column; font-size: .8rem; gap: 2px; }
+.libro-auxiliar .filtros input[placeholder="1"], .libro-auxiliar .filtros input[placeholder="96"] { width: 90px; }
+.libro-auxiliar tr.encabezado-cuenta td { background: var(--fondo-suave, #f2f5fb); }
+.libro-auxiliar tr.total-cuenta td { font-weight: 600; border-bottom: 2px solid var(--borde); }

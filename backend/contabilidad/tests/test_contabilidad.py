@@ -250,6 +250,23 @@ class CarteraTest(TestCase):
             format="json")
         self.assertIn("cuenta principal", str(r.data))
 
+    def test_libro_auxiliar_rango_y_agrupaciones(self):
+        rete = CuentaPUC.objects.create(empresa=self.e, codigo="236540", nombre="Compras")
+        for dia, valor in ((5, 1000), (20, 2000)):
+            S.contabilizar(self.e, date(2026, 11, dia), "MAN", [self.L(self.gasto, d=valor), self.L(rete, c=valor * 25 // 1000, tercero=self.pro),
+                                                                self.L(self.prov, c=valor - valor * 25 // 1000, tercero=self.pro, documento=f"F{dia}")], "Compra")
+        S.contabilizar(self.e, date(2026, 12, 2), "MAN", [self.L(self.gasto, d=500), self.L(self.prov, c=500, tercero=self.cli)], "Otra")
+        r = S.libro_auxiliar(self.e, "22", "23", date(2026, 11, 1), date(2026, 12, 31))
+        self.assertEqual([b["cuenta"] for b in r["cuentas"]], ["220501", "236540"])
+        r = S.libro_auxiliar(self.e, "2205", "2205", date(2026, 11, 1), date(2026, 12, 31), "mes_tercero")
+        filas = [(f["mes"], f["tercero"], f["credito"]) for f in r["cuentas"][0]["filas"]]
+        self.assertEqual(filas, [("2026-11", "Proveedor Ficticio", D(2925)), ("2026-12", "Cliente Ficticio", D(500))])
+        r = S.libro_auxiliar(self.e, "", "", date(2026, 11, 1), date(2026, 12, 31), "retenciones")
+        self.assertEqual([(f["base"], f["tarifa"]) for f in r["cuentas"][0]["filas"]], [(D(1000), D("2.500")), (D(2000), D("2.500"))])
+        x = P.cliente("conta", self.e).get("/api/contabilidad/libro-auxiliar/", {"cuenta_desde": "1", "cuenta_hasta": "96",
+                                                                                 "desde": "2026-11-01", "formato": "xlsx"})
+        self.assertEqual(x.status_code, 200)
+
     def test_edades_y_abonos(self):
         S.contabilizar(self.e, date(2027, 1, 5), Clase.MANUAL, [
             self.L(self.clientes, 1000, tercero=self.cli, documento="FE-1", vence=date(2027, 2, 4)),

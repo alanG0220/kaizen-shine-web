@@ -242,6 +242,172 @@ def auxiliar(empresa, codigo, desde, hasta, tercero=None):
     return inicial, filas, saldo
 
 
+AGRUPACIONES = {"normal": "Normal", "tercero": "Agrupado por tercero", "mes": "Agrupado por mes",
+                "mes_tercero": "Agrupado por mes y tercero", "centro": "Por centro de costo", "retenciones": "Retenciones y bases"}
+CUENTAS_RETENCION = ("2365", "2367", "2368", "1355")
+
+
+def _rango_cuentas(qs, desde_cta, hasta_cta, campo="cuenta__codigo"):
+    """Cuentas desde/hasta por prefijo, como World Office: desde 1 hasta 96 = todo lo que va de la clase 1 al grupo 96."""
+    if desde_cta:
+        qs = qs.filter(**{f"{campo}__gte": desde_cta})
+    if hasta_cta:
+        qs = qs.filter(**{f"{campo}__lte": hasta_cta + "\uffff"})
+    return qs
+
+
+def libro_auxiliar(empresa, desde_cta, hasta_cta, desde, hasta, agrupar="normal", tercero=None, centro=None):
+    """
+    Libro auxiliar por rango de cuentas. Cada cuenta de movimiento trae saldo inicial, débitos, créditos y saldo final, y
+    según «agrupar»: sus movimientos (normal), o filas resumidas por tercero, mes, mes y tercero o centro de costo.
+    «retenciones» lista las retenciones (2365, 2367, 2368, 1355) del rango con su base.
+    """
+    from empresas.models import Impuesto
+
+    if agrupar not in AGRUPACIONES:
+        raise ErrorContable("Agrupación no válida.")
+    base = _rango_cuentas(_vigentes(empresa), desde_cta, hasta_cta)
+    if agrupar == "retenciones":
+        f = Q()
+        for p in CUENTAS_RETENCION:
+            f |= Q(cuenta__codigo__startswith=p)
+        base = base.filter(f)
+    if tercero:
+        base = base.filter(tercero=tercero)
+    if centro:
+        base = base.filter(centro_costo=centro)
+    previos = {r["cuenta_id"]: (r["d"] or CERO) - (r["c"] or CERO) for r in base.filter(comprobante__fecha__lt=desde)
+               .values("cuenta_id").annotate(d=Sum("debito"), c=Sum("credito"))}
+    movs = list(base.filter(comprobante__fecha__gte=desde, comprobante__fecha__lte=hasta)
+                .select_related("comprobante", "cuenta", "tercero", "centro_costo")
+                .order_by("cuenta__codigo", "comprobante__fecha", "comprobante_id", "orden"))
+    from empresas.models import CuentaPUC
+
+    ids = set(previos) | {m.cuenta_id for m in movs}
+    cuentas = {c.id: c for c in CuentaPUC.objects.filter(pk__in=ids)}
+    tarifas = {}
+    if agrupar == "retenciones":
+        for i in Impuesto.objects.filter(empresa=empresa, tipo__in=Impuesto.RETENCIONES, por_valor=False, porcentaje__gt=0):
+            for c in (i.cuenta_id, i.cuenta_ventas_id):
+                if c:
+                    tarifas.setdefault(c, set()).add(i.porcentaje)
+        comprobantes = {m.comprobante_id for m in movs}
+        bases_comp = defaultdict(lambda: [CERO, CERO])  # comprobante -> [compras/gastos al débito, ingresos al crédito]
+        for x in Movimiento.objects.filter(comprobante_id__in=comprobantes).select_related("cuenta"):
+            c = x.cuenta.codigo
+            if c[:1] in "567" or c[:2] in ("14", "15"):
+                bases_comp[x.comprobante_id][0] += x.debito - x.credito
+            elif c[:1] == "4":
+                bases_comp[x.comprobante_id][1] += x.credito - x.debito
+    por_cuenta = defaultdict(list)
+    for m in movs:
+        por_cuenta[m.cuenta_id].append(m)
+    resultado, tot = [], {"debitos": CERO, "creditos": CERO}
+    for cid in sorted(ids, key=lambda i: cuentas[i].codigo):
+        c = cuentas[cid]
+        signo = 1 if naturaleza_debito(c.codigo) else -1
+        inicial = previos.get(cid, CERO) * signo
+        lista = por_cuenta.get(cid, [])
+        d = sum((m.debito for m in lista), CERO)
+        cr = sum((m.credito for m in lista), CERO)
+        bloque = {"cuenta": c.codigo, "nombre": c.nombre, "saldo_inicial": inicial, "debitos": d, "creditos": cr,
+                  "saldo_final": inicial + (d - cr) * signo, "filas": []}
+        tot["debitos"] += d
+        tot["creditos"] += cr
+        if agrupar in ("normal", "retenciones"):
+            saldo = inicial
+            for m in lista:
+                saldo += (m.debito - m.credito) * signo
+                fila = {"fecha": m.comprobante.fecha, "comprobante": f"{m.comprobante.clase}-{m.comprobante.numero}",
+                        "comprobante_id": m.comprobante_id, "nit": m.tercero.nit if m.tercero else "",
+                        "tercero": m.tercero.nombre if m.tercero else "",
+                        "centro_costo": m.centro_costo.centro_costo if m.centro_costo else "", "descripcion": m.descripcion,
+                        "documento": m.documento, "debito": m.debito, "credito": m.credito, "saldo": saldo,
+                        "anulado": m.comprobante.estado == Comprobante.Estado.ANULADO}
+                if agrupar == "retenciones":
+                    valor = abs(m.credito - m.debito)
+                    t = tarifas.get(cid)
+                    if t and len(t) == 1:
+                        tarifa = next(iter(t))
+                        fila.update(base=(valor * 100 / tarifa).quantize(Decimal("1")), tarifa=tarifa, base_estimada=False)
+                    else:
+                        compras, ingresos = bases_comp.get(m.comprobante_id, (CERO, CERO))
+                        b = ingresos if c.codigo.startswith("1355") else compras
+                        fila.update(base=b, tarifa=(valor * 100 / b).quantize(Decimal("0.001")) if b else None, base_estimada=True)
+                bloque["filas"].append(fila)
+        else:
+            grupos = {}
+            for m in lista:
+                mes = m.comprobante.fecha.strftime("%Y-%m")
+                clave = {"tercero": (m.tercero_id,), "mes": (mes,), "mes_tercero": (mes, m.tercero_id),
+                         "centro": (m.centro_costo_id,)}[agrupar]
+                g = grupos.setdefault(clave, {"mes": mes if "mes" in agrupar else "",
+                                              "nit": m.tercero.nit if m.tercero and "tercero" in agrupar else "",
+                                              "tercero": (m.tercero.nombre if m.tercero else "Sin tercero") if "tercero" in agrupar else "",
+                                              "centro_costo": (f"{m.centro_costo.centro_costo} {m.centro_costo.nombre}" if m.centro_costo
+                                                               else "Sin centro de costo") if agrupar == "centro" else "",
+                                              "debito": CERO, "credito": CERO, "movimientos": 0})
+                g["debito"] += m.debito
+                g["credito"] += m.credito
+                g["movimientos"] += 1
+            for g in grupos.values():
+                g["neto"] = (g["debito"] - g["credito"]) * signo
+            bloque["filas"] = sorted(grupos.values(), key=lambda g: (g["mes"], g["tercero"], g["centro_costo"]))
+        resultado.append(bloque)
+    return {"agrupar": agrupar, "cuentas": resultado, **tot}
+
+
+def excel_libro_auxiliar(empresa, r, desde, hasta):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Libro auxiliar"
+    ws.append([empresa.razon_social if hasattr(empresa, "razon_social") else str(empresa)])
+    ws.append([f"Libro auxiliar · {AGRUPACIONES[r['agrupar']]} · {desde:%d/%m/%Y} a {hasta:%d/%m/%Y}"])
+    ws["A1"].font = Font(bold=True, size=13)
+    detalle = r["agrupar"] in ("normal", "retenciones")
+    if detalle:
+        enc = ["Cuenta", "Fecha", "Comprobante", "NIT", "Tercero", "Centro de costo", "Detalle", "Documento", "Débito", "Crédito", "Saldo"]
+        if r["agrupar"] == "retenciones":
+            enc += ["Base", "Tarifa %"]
+    else:
+        enc = ["Cuenta", "Mes", "NIT", "Tercero", "Centro de costo", "Movimientos", "Débito", "Crédito", "Neto"]
+    ws.append([])
+    ws.append(enc)
+    for celda in ws[ws.max_row]:
+        celda.font = Font(bold=True)
+    for b in r["cuentas"]:
+        ws.append([f"{b['cuenta']} {b['nombre']}"] + [""] * (len(enc) - 2) + [float(b["saldo_inicial"])])
+        ws.cell(ws.max_row, 1).font = Font(bold=True)
+        for f in b["filas"]:
+            if detalle:
+                fila = [b["cuenta"], f["fecha"], f["comprobante"], f["nit"], f["tercero"], f["centro_costo"], f["descripcion"],
+                        f["documento"], float(f["debito"]), float(f["credito"]), float(f["saldo"])]
+                if r["agrupar"] == "retenciones":
+                    fila += [float(f["base"] or 0), float(f["tarifa"] or 0)]
+            else:
+                fila = [b["cuenta"], f["mes"], f["nit"], f["tercero"], f["centro_costo"], f["movimientos"], float(f["debito"]),
+                        float(f["credito"]), float(f["neto"])]
+            ws.append(fila)
+        tot = ["", "", "", "", "", "", "", "", float(b["debitos"]), float(b["creditos"]), float(b["saldo_final"])] if detalle else \
+            ["", "", "", "", "", "", float(b["debitos"]), float(b["creditos"]), float(b["saldo_final"])]
+        ws.append([f"Total {b['cuenta']}"] + tot[1:])
+        ws.cell(ws.max_row, 1).font = Font(bold=True)
+    for col, ancho in zip("ABCDEFGHIJKLM", (14, 12, 12, 13, 32, 16, 36, 14, 15, 15, 15, 15, 10)):
+        ws.column_dimensions[col].width = ancho
+    for fila in ws.iter_rows(min_row=5):
+        for celda in fila:
+            if isinstance(celda.value, float):
+                celda.number_format = "#,##0.00"
+    import io
+
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
 def inicio_de_mes(anio, mes):
     return date(anio, mes, 1)
 
