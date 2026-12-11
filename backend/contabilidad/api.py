@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
+from django.db import transaction
 from django.db.models import Q, Sum
 from django.http import HttpResponse
 from rest_framework import serializers
@@ -22,7 +23,8 @@ from . import libros as L
 from . import importar as I
 from . import origenes
 from . import servicios as S
-from .models import ActivoFijo, Clase, Comprobante, GrupoActivo, Pendiente, Periodo
+from .models import (ActivoFijo, Clase, Comprobante, CuentaBancariaTercero, FormatoArchivoPago, GrupoActivo, PagoProgramado,
+                     Pendiente, Periodo)
 
 PERMISOS = [ConEmpresaActiva, ConModulo(CONTABILIDAD)]
 LEE = ("ADM", "CON", "AUX")
@@ -141,6 +143,7 @@ class ComprobanteEntrada(serializers.Serializer):
     fecha = serializers.DateField()
     descripcion = serializers.CharField(max_length=300)
     lineas = LineaEntrada(many=True)
+    pago_programado = serializers.IntegerField(required=False, allow_null=True)
 
 
 @api_view(["GET", "POST"])
@@ -173,8 +176,17 @@ def comprobantes(request):
             return _error("Un recibo de caja debe llevar el débito a una cuenta de caja o bancos (11).")
         if d["clase"] == Clase.EGRESO and not any(l.credito for l in caja):
             return _error("Un comprobante de egreso debe llevar el crédito a una cuenta de caja o bancos (11).")
+        pago = None
+        if d.get("pago_programado"):
+            pago = PagoProgramado.objects.filter(empresa=e, pk=d["pago_programado"]).first()
+            if pago is None:
+                return _error("El pago programado no es de esta empresa.")
         try:
-            c = S.contabilizar(e, d["fecha"], d["clase"], lineas, d["descripcion"], usuario=request.user)
+            with transaction.atomic():
+                c = S.contabilizar(e, d["fecha"], d["clase"], lineas, d["descripcion"], usuario=request.user)
+                if pago:  # pagado: queda el comprobante y el vencimiento pasa al siguiente periodo
+                    pago.ultimo_pago, pago.ultimo_comprobante, pago.proximo = d["fecha"], c, pago.siguiente()
+                    pago.save(update_fields=["ultimo_pago", "ultimo_comprobante", "proximo"])
         except S.ErrorContable as err:
             return _error(err)
         return Response(_detalle(c), status=201)
@@ -317,6 +329,211 @@ def libro_auxiliar(request):
         resp["Content-Disposition"] = f'attachment; filename="libro-auxiliar-{hasta}.xlsx"'
         return resp
     return Response({**r, "desde": desde, "hasta": hasta, "agrupaciones": S.AGRUPACIONES})
+
+
+# --------------------------------------------------------------------------- pagos programados
+def _pago_json(p, hoy):
+    dias = (p.proximo - hoy).days
+    estado = "VEN" if dias < 0 else "HOY" if dias == 0 else "PRO" if dias <= 7 else "OK"
+    return {"id": p.id, "categoria": p.categoria, "categoria_nombre": p.get_categoria_display(), "nombre": p.nombre,
+            "tercero": p.tercero and {"id": p.tercero_id, "nit": p.tercero.nit, "nombre": p.tercero.nombre},
+            "cuenta": p.cuenta and {"id": p.cuenta_id, "codigo": p.cuenta.codigo, "texto": str(p.cuenta)},
+            "valor": p.valor, "frecuencia": p.frecuencia, "frecuencia_nombre": p.get_frecuencia_display(), "proximo": p.proximo,
+            "dias": dias, "estado": estado, "referencia": p.referencia, "activo": p.activo, "ultimo_pago": p.ultimo_pago,
+            "ultimo_comprobante": p.ultimo_comprobante and f"{p.ultimo_comprobante.clase}-{p.ultimo_comprobante.numero}"}
+
+
+class PagoEntrada(serializers.ModelSerializer):
+    class Meta:
+        model = PagoProgramado
+        fields = ["categoria", "nombre", "tercero", "cuenta", "valor", "frecuencia", "proximo", "referencia", "activo"]
+
+    def validate_cuenta(self, c):
+        if c and (c.empresa_id != self.context["empresa"].pk or not c.movimiento or len(c.codigo) < 6):
+            raise serializers.ValidationError("Elija una subcuenta o auxiliar de esta empresa.")
+        return c
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+def pagos_programados(request):
+    """Pagos recurrentes: lista con su estado (vencido, hoy, próximos 7 días) y alta de nuevos."""
+    e = _empresa(request, APRUEBA if request.method == "POST" else LEE)
+    if request.method == "POST":
+        s = PagoEntrada(data=request.data, context={"empresa": e})
+        s.is_valid(raise_exception=True)
+        s.save(empresa=e)
+    hoy = date.today()
+    qs = PagoProgramado.objects.filter(empresa=e).select_related("tercero", "cuenta", "ultimo_comprobante")
+    if request.query_params.get("todos") != "1":
+        qs = qs.filter(activo=True)
+    lista = [_pago_json(p, hoy) for p in qs]
+    hasta = hoy + timedelta(days=30)
+    return Response({"pagos": lista, "categorias": [{"id": v, "nombre": n} for v, n in PagoProgramado.Categoria.choices],
+                     "frecuencias": [{"id": v, "nombre": n} for v, n in PagoProgramado.Frecuencia.choices],
+                     "resumen": {"vencidos": sum(p["valor"] for p in lista if p["estado"] == "VEN"),
+                                 "proximos_30": sum(p["valor"] for p in lista if p["activo"] and p["proximo"] <= hasta),
+                                 "cantidad_vencidos": sum(1 for p in lista if p["estado"] == "VEN")}},
+                    status=201 if request.method == "POST" else 200)
+
+
+@api_view(["PATCH", "DELETE"])
+@permission_classes(PERMISOS)
+def pago_programado(request, pk):
+    e = _empresa(request, APRUEBA)
+    p = PagoProgramado.objects.filter(empresa=e, pk=pk).first()
+    if p is None:
+        return Response(status=404)
+    if request.method == "DELETE":
+        p.delete()
+        return Response(status=204)
+    if request.data.get("accion") == "omitir":  # pagado por fuera de Kaizen (débito automático ya contabilizado, etc.)
+        p.proximo = p.siguiente()
+        p.save(update_fields=["proximo"])
+    else:
+        s = PagoEntrada(p, data=request.data, partial=True, context={"empresa": e})
+        s.is_valid(raise_exception=True)
+        s.save()
+    return Response(_pago_json(p, date.today()))
+
+
+# --------------------------------------------------------------------------- archivos planos de pago a bancos
+class FormatoPagoEntrada(serializers.ModelSerializer):
+    class Meta:
+        model = FormatoArchivoPago
+        fields = ["nombre", "banco", "tipo", "separador", "extension", "fin_de_linea", "encabezado", "detalle", "pie",
+                  "cuenta_origen", "tipo_cuenta_origen", "cuenta_contable", "codigos_tipo_cuenta", "activo"]
+
+    def validate(self, d):
+        from . import archivos_pago as AP
+
+        for parte in ("encabezado", "detalle", "pie"):
+            for c in d.get(parte) or []:
+                if not isinstance(c, dict) or c.get("campo") not in AP.CAMPOS:
+                    raise serializers.ValidationError({parte: f"Campo no válido: {c}"})
+                if parte != "detalle" and AP.CAMPOS[c["campo"]][1] == "pago":
+                    raise serializers.ValidationError({parte: f"«{c['campo']}» solo sirve en el detalle."})
+        cc = d.get("cuenta_contable")
+        if cc and cc.empresa_id != self.context["empresa"].pk:
+            raise serializers.ValidationError({"cuenta_contable": "La cuenta no es de esta empresa."})
+        return d
+
+
+def _formato_json(f):
+    return {"id": f.id, **FormatoPagoEntrada(f).data, "cuenta_contable": f.cuenta_contable and
+            {"id": f.cuenta_contable_id, "codigo": f.cuenta_contable.codigo, "texto": str(f.cuenta_contable)}}
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+def formatos_pago(request):
+    """Formatos de archivo plano por banco. POST {plantilla: "generico_csv"} crea uno desde una plantilla."""
+    from . import archivos_pago as AP
+
+    e = _empresa(request, APRUEBA if request.method == "POST" else LEE)
+    if request.method == "POST":
+        datos = dict(AP.PLANTILLAS.get(request.data.get("plantilla"), {}), **{k: v for k, v in request.data.items() if k != "plantilla"})
+        s = FormatoPagoEntrada(data=datos, context={"empresa": e})
+        s.is_valid(raise_exception=True)
+        f = s.save(empresa=e)
+        return Response(_formato_json(f), status=201)
+    return Response({"formatos": [_formato_json(f) for f in FormatoArchivoPago.objects.filter(empresa=e).select_related("cuenta_contable")],
+                     "campos": [{"id": k, "nombre": n, "nivel": nv} for k, (n, nv) in AP.CAMPOS.items()],
+                     "conversiones": [{"id": k, "nombre": n} for k, n in AP.FORMATOS.items()],
+                     "plantillas": [{"id": k, "nombre": p["nombre"]} for k, p in AP.PLANTILLAS.items()],
+                     "bancos": [{"nombre": n, "codigo": c} for n, c in AP.BANCOS],
+                     "tipos_cuenta": [{"id": v, "nombre": n} for v, n in CuentaBancariaTercero.Tipo.choices]})
+
+
+@api_view(["PATCH", "DELETE"])
+@permission_classes(PERMISOS)
+def formato_pago(request, pk):
+    e = _empresa(request, APRUEBA)
+    f = FormatoArchivoPago.objects.filter(empresa=e, pk=pk).first()
+    if f is None:
+        return Response(status=404)
+    if request.method == "DELETE":
+        f.delete()
+        return Response(status=204)
+    s = FormatoPagoEntrada(f, data=request.data, partial=True, context={"empresa": e})
+    s.is_valid(raise_exception=True)
+    return Response(_formato_json(s.save()))
+
+
+class CuentaTerceroEntrada(serializers.ModelSerializer):
+    class Meta:
+        model = CuentaBancariaTercero
+        fields = ["tercero", "banco", "codigo_banco", "tipo", "numero", "correo", "principal"]
+
+    def validate_numero(self, v):
+        v = "".join(ch for ch in v if ch.isalnum())
+        if len(v) < 4:
+            raise serializers.ValidationError("Número de cuenta no válido.")
+        return v
+
+
+def _cuenta_tercero_json(c):
+    return {"id": c.id, "tercero": c.tercero_id, "banco": c.banco, "codigo_banco": c.codigo_banco, "tipo": c.tipo,
+            "tipo_nombre": c.get_tipo_display(), "numero": c.numero, "correo": c.correo, "principal": c.principal}
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+def cuentas_terceros(request):
+    """Cuentas bancarias de los terceros de esta empresa. ?terceros=1,2,3"""
+    e = _empresa(request, APRUEBA if request.method == "POST" else LEE)
+    if request.method == "POST":
+        s = CuentaTerceroEntrada(data=request.data)
+        s.is_valid(raise_exception=True)
+        with transaction.atomic():
+            if s.validated_data.get("principal", True):
+                CuentaBancariaTercero.objects.filter(empresa=e, tercero=s.validated_data["tercero"]).update(principal=False)
+            c, _ = CuentaBancariaTercero.objects.update_or_create(
+                empresa=e, tercero=s.validated_data["tercero"], numero=s.validated_data["numero"],
+                defaults={k: v for k, v in s.validated_data.items() if k not in ("tercero", "numero")})
+        return Response(_cuenta_tercero_json(c), status=201)
+    ids = [int(x) for x in request.query_params.get("terceros", "").split(",") if x.strip().isdigit()]
+    qs = CuentaBancariaTercero.objects.filter(empresa=e)
+    if ids:
+        qs = qs.filter(tercero_id__in=ids)
+    return Response([_cuenta_tercero_json(c) for c in qs])
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def archivo_pago(request):
+    """Genera el archivo plano: {formato, fecha_pago, pagos: [{tercero, valor, referencia}]}. Agrupa por tercero."""
+    from . import archivos_pago as AP
+
+    e = _empresa(request, APRUEBA)
+    f = FormatoArchivoPago.objects.filter(empresa=e, pk=request.data.get("formato"), activo=True).first()
+    if f is None:
+        return _error("Elija el formato del banco.")
+    fecha_pago = _fecha(request.data.get("fecha_pago"), date.today())
+    agrupado = {}
+    for p in request.data.get("pagos") or []:
+        try:
+            valor = Decimal(str(p.get("valor") or "0"))
+        except Exception:
+            return _error("Hay un valor no válido.")
+        g = agrupado.setdefault(int(p.get("tercero") or 0), {"valor": Decimal("0"), "refs": []})
+        g["valor"] += valor
+        if p.get("referencia"):
+            g["refs"].append(str(p["referencia"]))
+    terceros = {t.id: t for t in Tercero.objects.filter(pk__in=agrupado)}
+    cuentas = {c.tercero_id: c for c in CuentaBancariaTercero.objects.filter(empresa=e, tercero_id__in=agrupado, principal=True)}
+    faltan = [terceros[i].nombre if i in terceros else "Sin tercero" for i in agrupado if i not in cuentas]
+    if faltan:
+        return _error("Falta la cuenta bancaria de: " + ", ".join(faltan) + ".")
+    pagos = [{"tercero": terceros[i], "cuenta": cuentas[i], "valor": g["valor"], "referencia": " ".join(g["refs"])[:60]}
+             for i, g in agrupado.items()]
+    try:
+        contenido, nombre = AP.generar(f, e, pagos, fecha_pago, secuencia=int(request.data.get("secuencia") or 1))
+    except AP.ErrorArchivo as err:
+        return _error(err)
+    resp = HttpResponse(contenido, content_type="text/plain; charset=latin-1")
+    resp["Content-Disposition"] = f'attachment; filename="{nombre}"'
+    return resp
 
 
 # --------------------------------------------------------------------------- arranque

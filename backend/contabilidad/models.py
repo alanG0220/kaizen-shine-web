@@ -305,3 +305,125 @@ class ConfiguracionExogena(models.Model):
     validada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     validada_en = models.DateTimeField(null=True, blank=True)
     actualizada = models.DateTimeField(auto_now=True)
+
+
+class PagoProgramado(models.Model):
+    """Pago recurrente de la empresa (servicios, arriendo, nómina, impuestos…): avisa cuándo vence y arma el egreso."""
+
+    class Categoria(models.TextChoices):
+        SERVICIOS = "SER", "Servicios públicos"
+        ARRIENDO = "ARR", "Arriendo"
+        NOMINA = "NOM", "Nómina y seguridad social"
+        IMPUESTOS = "IMP", "Impuestos"
+        CREDITO = "CRE", "Créditos y leasing"
+        SEGUROS = "SEG", "Seguros"
+        SUSCRIPCIONES = "SUS", "Software y suscripciones"
+        OTRO = "OTR", "Otro"
+
+    class Frecuencia(models.TextChoices):
+        QUINCENAL = "QUI", "Quincenal"
+        MENSUAL = "MEN", "Mensual"
+        BIMESTRAL = "BIM", "Bimestral"
+        TRIMESTRAL = "TRI", "Trimestral"
+        CUATRIMESTRAL = "CUA", "Cuatrimestral"
+        SEMESTRAL = "SEM", "Semestral"
+        ANUAL = "ANU", "Anual"
+
+    MESES = {"MEN": 1, "BIM": 2, "TRI": 3, "CUA": 4, "SEM": 6, "ANU": 12}
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="pagos_programados")
+    categoria = models.CharField(max_length=3, choices=Categoria.choices, default=Categoria.SERVICIOS)
+    nombre = models.CharField(max_length=120, help_text="Ej. Energía sede norte, Arriendo local, Retención en la fuente.")
+    tercero = models.ForeignKey("terceros.Tercero", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    cuenta = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+                               help_text="Cuenta que se debita al pagar (el gasto o el pasivo que se cancela).")
+    valor = models.DecimalField("Valor estimado", max_digits=18, decimal_places=2, default=0)
+    frecuencia = models.CharField(max_length=3, choices=Frecuencia.choices, default=Frecuencia.MENSUAL)
+    proximo = models.DateField("Próximo vencimiento")
+    referencia = models.CharField("Referencia de pago o contrato", max_length=60, blank=True)
+    activo = models.BooleanField(default=True)
+    ultimo_pago = models.DateField(null=True, blank=True)
+    ultimo_comprobante = models.ForeignKey(Comprobante, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["empresa", "proximo", "nombre"]
+
+    def __str__(self):
+        return f"{self.nombre} ({self.get_frecuencia_display()})"
+
+    def siguiente(self, desde=None):
+        """Fecha del vencimiento que sigue al actual (conserva el día del mes; ajusta en meses más cortos)."""
+        import calendar
+        from datetime import timedelta
+
+        d = desde or self.proximo
+        if self.frecuencia == self.Frecuencia.QUINCENAL:
+            return d + timedelta(days=15)
+        meses = d.month - 1 + self.MESES[self.frecuencia]
+        anio, mes = d.year + meses // 12, meses % 12 + 1
+        return d.replace(year=anio, month=mes, day=min(d.day, calendar.monthrange(anio, mes)[1]))
+
+
+class CuentaBancariaTercero(models.Model):
+    """Cuenta bancaria de un proveedor o empleado para pagarle, guardada por empresa (no en el tercero común):
+    un cambio de cuenta en una empresa no afecta a las demás. Todo cambio queda en el historial."""
+
+    class Tipo(models.TextChoices):
+        AHORROS = "AHO", "Ahorros"
+        CORRIENTE = "CTE", "Corriente"
+        DEPOSITO = "DEP", "Depósito electrónico"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="cuentas_terceros")
+    tercero = models.ForeignKey("terceros.Tercero", on_delete=models.CASCADE, related_name="+")
+    banco = models.CharField(max_length=80)
+    codigo_banco = models.CharField("Código ACH del banco", max_length=10, blank=True)
+    tipo = models.CharField(max_length=3, choices=Tipo.choices, default=Tipo.AHORROS)
+    numero = models.CharField(max_length=30)
+    correo = models.EmailField("Correo para el aviso de pago", blank=True)
+    principal = models.BooleanField(default=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["empresa", "tercero", "-principal"]
+        unique_together = [("empresa", "tercero", "numero")]
+
+    def __str__(self):
+        return f"{self.banco} {self.get_tipo_display()} {self.numero}"
+
+
+class FormatoArchivoPago(models.Model):
+    """Archivo plano de pagos de un banco, parametrizable: registros de encabezado, detalle y pie con sus campos.
+
+    Cada campo es {"campo": <dato>, "largo": n, "alinear": "izq"|"der", "relleno": " "|"0", "formato": opcional,
+    "valor": texto fijo si campo = "fijo"}. Ver contabilidad/archivos_pago.py: CAMPOS y FORMATOS."""
+
+    class Tipo(models.TextChoices):
+        FIJO = "FIJ", "Ancho fijo (posiciones)"
+        DELIMITADO = "DEL", "Delimitado (CSV, punto y coma…)"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="formatos_pago")
+    nombre = models.CharField(max_length=80, help_text="Ej. Bancolombia PAB, Davivienda pagos masivos.")
+    banco = models.CharField(max_length=80, blank=True)
+    tipo = models.CharField(max_length=3, choices=Tipo.choices, default=Tipo.FIJO)
+    separador = models.CharField(max_length=3, blank=True, default=",")
+    extension = models.CharField(max_length=5, default="txt")
+    fin_de_linea = models.CharField(max_length=4, default="CRLF", choices=[("CRLF", "Windows (CRLF)"), ("LF", "Unix (LF)")])
+    encabezado = models.JSONField(default=list, blank=True)
+    detalle = models.JSONField(default=list)
+    pie = models.JSONField(default=list, blank=True)
+    # Cuenta de la empresa desde la que sale el dinero
+    cuenta_origen = models.CharField("Número de la cuenta de la empresa", max_length=30, blank=True)
+    tipo_cuenta_origen = models.CharField(max_length=3, choices=CuentaBancariaTercero.Tipo.choices, default="CTE")
+    cuenta_contable = models.ForeignKey("empresas.CuentaPUC", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                                        help_text="Cuenta 1110 del banco, para armar el egreso.")
+    codigos_tipo_cuenta = models.JSONField("Códigos que usa el banco para el tipo de cuenta", default=dict, blank=True,
+                                           help_text='Ej. {"AHO": "37", "CTE": "27"}')
+    activo = models.BooleanField(default=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["empresa", "nombre"]
+
+    def __str__(self):
+        return self.nombre

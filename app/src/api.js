@@ -118,3 +118,25 @@ export async function descargar(ruta, nombre) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+/** POST con JSON que devuelve un archivo (p. ej. el archivo plano de pagos al banco). Usa el nombre que envía el servidor. */
+export async function descargarPost(ruta, datos, nombre = "archivo") {
+  const r = await fetch(`${API}${ruta}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokens?.access}`,
+      ...(empresaActiva ? { "X-Empresa": empresaActiva } : {}) },
+    body: JSON.stringify(datos),
+  });
+  if (!r.ok) {
+    let msg = `No se pudo generar (error ${r.status}).`;
+    try { const j = await r.json(); msg = j.error || j.detail || Object.values(j).flat().join(" ") || msg; } catch { /* sin cuerpo JSON */ }
+    throw new Error(msg);
+  }
+  const m = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = m ? m[1] : nombre;
+  a.click();
+  URL.revokeObjectURL(url);
+}
