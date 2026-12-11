@@ -188,11 +188,18 @@ def guardar_factura(empresa, nombre_archivo, contenido, resultado: Resultado):
         return existente
 
     tercero, _ = Tercero.objects.get_or_create(nit=f.proveedor_nit, defaults={"nombre": f.proveedor_nombre})
+    # La factura más reciente del proveedor actualiza sus responsabilidades (así no se retiene a un autorretenedor nuevo).
+    hay_mas_reciente = Documento.objects.filter(tercero=tercero, tiene_xml=True, fecha__gt=f.fecha).exists() if f.fecha else True
     if tercero.completar_desde(
         dv=f.proveedor_dv, responsabilidades=f.proveedor_responsabilidades, ciiu=f.proveedor_ciiu,
         municipio=f.proveedor_municipio, tipo_persona=f.proveedor_tipo_persona, nombre=f.proveedor_nombre,
+        direccion=f.proveedor_direccion, correo=f.proveedor_correo, telefono=f.proveedor_telefono,
+        actualizar_responsabilidades=not hay_mas_reciente,
     ):
         tercero.save()
+        if tercero.responsabilidades_anteriores:
+            resultado.avisos.append(f"Proveedor {tercero.nombre}: sus responsabilidades cambiaron de «{tercero.responsabilidades_anteriores}» "
+                                    f"a «{tercero.responsabilidades}» según su factura {f.prefijo}{f.numero}. Revise sus retenciones.")
     if tercero.faltantes:
         resultado.avisos.append(f"Proveedor {tercero.nombre} ({tercero.nit}): falta {', '.join(tercero.faltantes)}")
     doc = existente or Documento(empresa=empresa, cufe=f.cufe)

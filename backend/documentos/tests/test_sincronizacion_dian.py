@@ -208,3 +208,22 @@ class CertificadoDIANTest(TestCase):
         self.assertIn("GetXmlByDocumentKey", cuerpo)
         self.assertIn("<wcf:trackId>abc123</wcf:trackId>", cuerpo)
         self.assertIn("SignatureValue", cuerpo)
+
+
+class TercerosDesdeXmlTest(TestCase):
+    """El XML completa la ficha del proveedor y actualiza sus responsabilidades (retenciones bien practicadas)."""
+
+    def test_completa_contacto_y_actualiza_responsabilidades(self):
+        from pathlib import Path
+
+        from documentos.importador import Resultado, guardar_factura
+        from terceros.models import Tercero
+
+        e = P.empresa(P.org(), "901000111", "Madrid")
+        Tercero.objects.create(nit="900123456", nombre="DISTRIBUIDORA DE CARNES EJEMPLO SAS", responsabilidades="O-23")
+        r = Resultado()
+        guardar_factura(e, "x.xml", (Path(__file__).parent / "datos" / "factura_ejemplo.xml").read_bytes(), r)
+        t = Tercero.objects.get(nit="900123456")
+        self.assertEqual((t.responsabilidades, t.direccion, t.correo, t.telefono),
+                         ("O-13;O-23", "CALLE 1 # 2-3 BODEGA 4", "facturas@carnes-ejemplo.co", "6015550000"))
+        self.assertTrue(any("cambiaron de «O-23» a «O-13;O-23»" in a for a in r.avisos), r.avisos)

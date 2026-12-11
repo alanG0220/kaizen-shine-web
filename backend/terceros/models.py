@@ -56,14 +56,30 @@ class Tercero(models.Model):
     def ficha_completa(self):
         return not self.faltantes
 
-    def completar_desde(self, dv="", responsabilidades="", ciiu="", municipio="", tipo_persona="", nombre=""):
-        """Llena solo los campos vacíos con lo que trae una factura. Devuelve True si cambió algo."""
+    def completar_desde(self, dv="", responsabilidades="", ciiu="", municipio="", tipo_persona="", nombre="",
+                        direccion="", correo="", telefono="", actualizar_responsabilidades=False):
+        """Llena los campos vacíos con lo que trae una factura. Devuelve True si cambió algo.
+
+        Con actualizar_responsabilidades, las responsabilidades del XML reemplazan las guardadas: la factura más reciente
+        dice cómo está hoy el RUT del proveedor (si se volvió autorretenedor o gran contribuyente, cambian las retenciones).
+        El cambio queda en el historial del tercero."""
         cambios = False
         for campo, valor in (("dv", dv), ("responsabilidades", responsabilidades), ("ciiu", ciiu),
-                             ("municipio", municipio), ("tipo_persona", tipo_persona), ("nombre", nombre)):
+                             ("municipio", municipio), ("tipo_persona", tipo_persona), ("nombre", nombre),
+                             ("direccion", direccion), ("telefono", telefono)):
             if valor and not getattr(self, campo):
                 setattr(self, campo, valor)
                 cambios = True
+        if correo and not self.correo and "@" in correo:
+            self.correo = correo
+            cambios = True
+        nuevas = ";".join(sorted({r.strip() for r in responsabilidades.split(";") if r.strip()}))
+        actuales = ";".join(sorted({r.strip() for r in self.responsabilidades.split(";") if r.strip()}))
+        self.responsabilidades_anteriores = ""
+        if actualizar_responsabilidades and nuevas and nuevas != actuales:
+            self.responsabilidades_anteriores = actuales
+            self.responsabilidades = nuevas
+            cambios = True
         if self.declarante is None and self.tipo_persona == self.TipoPersona.JURIDICA:
             self.declarante = True  # las personas jurídicas declaran renta
             cambios = True
