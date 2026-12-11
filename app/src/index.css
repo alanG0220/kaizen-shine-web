@@ -229,3 +229,13 @@ header select { max-width: min(420px, 50vw); }
 .estado-pago.proximo { background: #e7f0ff; color: #1d4ed8; }
 .estado-pago.ok { background: #e6f6ec; color: #17663a; }
 .pagos-programados .acciones-fila { white-space: nowrap; display: flex; gap: 6px; align-items: center; }
+.archivo-banco { width: min(760px, 100%) !important; }
+.modal .archivo-banco, .modal .cruce-cartera { width: min(760px, 100%); }
+.archivo-banco .cuenta-nueva { margin: 10px 0; padding: 10px; border: 1px solid var(--borde); border-radius: 8px; }
+.archivo-banco .ancho, .cuenta-nueva .acciones { grid-column: 1 / -1; }
+.archivo-banco .acciones { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; align-items: center; }
+.formatos-banco fieldset { border: 1px solid var(--borde); border-radius: 8px; margin: 10px 0; padding: 8px; }
+.formatos-banco .campos-formato input.corto { width: 70px; }
+.formatos-banco .acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.formatos-banco .formulario-pago { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.formatos-banco .formulario-pago label { display: flex; flex-direction: column; font-size: .85rem; gap: 2px; }

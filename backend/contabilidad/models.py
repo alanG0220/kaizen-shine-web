@@ -363,3 +363,67 @@ class PagoProgramado(models.Model):
         meses = d.month - 1 + self.MESES[self.frecuencia]
         anio, mes = d.year + meses // 12, meses % 12 + 1
         return d.replace(year=anio, month=mes, day=min(d.day, calendar.monthrange(anio, mes)[1]))
+
+
+class CuentaBancariaTercero(models.Model):
+    """Cuenta bancaria de un proveedor o empleado para pagarle, guardada por empresa (no en el tercero común):
+    un cambio de cuenta en una empresa no afecta a las demás. Todo cambio queda en el historial."""
+
+    class Tipo(models.TextChoices):
+        AHORROS = "AHO", "Ahorros"
+        CORRIENTE = "CTE", "Corriente"
+        DEPOSITO = "DEP", "Depósito electrónico"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="cuentas_terceros")
+    tercero = models.ForeignKey("terceros.Tercero", on_delete=models.CASCADE, related_name="+")
+    banco = models.CharField(max_length=80)
+    codigo_banco = models.CharField("Código ACH del banco", max_length=10, blank=True)
+    tipo = models.CharField(max_length=3, choices=Tipo.choices, default=Tipo.AHORROS)
+    numero = models.CharField(max_length=30)
+    correo = models.EmailField("Correo para el aviso de pago", blank=True)
+    principal = models.BooleanField(default=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["empresa", "tercero", "-principal"]
+        unique_together = [("empresa", "tercero", "numero")]
+
+    def __str__(self):
+        return f"{self.banco} {self.get_tipo_display()} {self.numero}"
+
+
+class FormatoArchivoPago(models.Model):
+    """Archivo plano de pagos de un banco, parametrizable: registros de encabezado, detalle y pie con sus campos.
+
+    Cada campo es {"campo": <dato>, "largo": n, "alinear": "izq"|"der", "relleno": " "|"0", "formato": opcional,
+    "valor": texto fijo si campo = "fijo"}. Ver contabilidad/archivos_pago.py: CAMPOS y FORMATOS."""
+
+    class Tipo(models.TextChoices):
+        FIJO = "FIJ", "Ancho fijo (posiciones)"
+        DELIMITADO = "DEL", "Delimitado (CSV, punto y coma…)"
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="formatos_pago")
+    nombre = models.CharField(max_length=80, help_text="Ej. Bancolombia PAB, Davivienda pagos masivos.")
+    banco = models.CharField(max_length=80, blank=True)
+    tipo = models.CharField(max_length=3, choices=Tipo.choices, default=Tipo.FIJO)
+    separador = models.CharField(max_length=3, blank=True, default=",")
+    extension = models.CharField(max_length=5, default="txt")
+    fin_de_linea = models.CharField(max_length=4, default="CRLF", choices=[("CRLF", "Windows (CRLF)"), ("LF", "Unix (LF)")])
+    encabezado = models.JSONField(default=list, blank=True)
+    detalle = models.JSONField(default=list)
+    pie = models.JSONField(default=list, blank=True)
+    # Cuenta de la empresa desde la que sale el dinero
+    cuenta_origen = models.CharField("Número de la cuenta de la empresa", max_length=30, blank=True)
+    tipo_cuenta_origen = models.CharField(max_length=3, choices=CuentaBancariaTercero.Tipo.choices, default="CTE")
+    cuenta_contable = models.ForeignKey("empresas.CuentaPUC", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                                        help_text="Cuenta 1110 del banco, para armar el egreso.")
+    codigos_tipo_cuenta = models.JSONField("Códigos que usa el banco para el tipo de cuenta", default=dict, blank=True,
+                                           help_text='Ej. {"AHO": "37", "CTE": "27"}')
+    activo = models.BooleanField(default=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["empresa", "nombre"]
+
+    def __str__(self):
+        return self.nombre

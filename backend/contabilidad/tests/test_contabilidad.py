@@ -291,6 +291,34 @@ class CarteraTest(TestCase):
             empresa=self.e, codigo="5135", nombre="Servicios").id, "proximo": "2026-01-01"}, format="json")
         self.assertEqual(r.status_code, 400)
 
+    def test_archivo_plano_de_pagos(self):
+        from contabilidad.models import FormatoArchivoPago
+
+        c = P.cliente("conta", self.e)
+        f = c.post("/api/contabilidad/formatos-pago/", {"plantilla": "ancho_fijo_base", "cuenta_origen": "123456789"}, format="json").data
+        pagos = {"formato": f["id"], "fecha_pago": "2026-12-15",
+                 "pagos": [{"tercero": self.pro.id, "valor": "1000.50", "referencia": "F1"},
+                           {"tercero": self.pro.id, "valor": "500", "referencia": "F2"}]}
+        r = c.post("/api/contabilidad/archivo-pago/", pagos, format="json")
+        self.assertIn("Falta la cuenta bancaria de: Proveedor Ficticio", str(r.data))
+        c.post("/api/contabilidad/cuentas-terceros/", {"tercero": self.pro.id, "banco": "BANCO FICTICIO", "codigo_banco": "1999",
+                                                       "tipo": "AHO", "numero": "000-1234-56"}, format="json")
+        r = c.post("/api/contabilidad/archivo-pago/", pagos, format="json")
+        self.assertEqual(r.status_code, 200)
+        lineas = r.content.decode("latin-1").split("\r\n")
+        fmt = FormatoArchivoPago.objects.get()
+        largo = lambda partes: sum(x["largo"] for x in partes)  # noqa: E731
+        self.assertEqual((len(lineas[0]), len(lineas[1])), (largo(fmt.encabezado), largo(fmt.detalle)))
+        self.assertIn("20261215", lineas[0])
+        self.assertTrue(lineas[0].endswith("00000000123456789" + "27"))  # cuenta de la empresa (17) + código del banco para corriente
+        self.assertIn("00000000000150050", lineas[1])  # 1.500,50 en centavos, un solo pago agrupado
+        self.assertIn("00000000000123456" + "37", lineas[1])  # cuenta del proveedor (17, solo dígitos) + ahorros
+        self.assertEqual(lineas[2], "")
+        f2 = c.post("/api/contabilidad/formatos-pago/", {"plantilla": "generico_csv"}, format="json").data
+        r = c.post("/api/contabilidad/archivo-pago/", {**pagos, "formato": f2["id"]}, format="json")
+        self.assertEqual(r.content.decode("latin-1").split("\r\n")[1],
+                         "800000020;PROVEEDOR FICTICIO;1999;AHORROS;000123456;1501;F1 F2;")
+
     def test_edades_y_abonos(self):
         S.contabilizar(self.e, date(2027, 1, 5), Clase.MANUAL, [
             self.L(self.clientes, 1000, tercero=self.cli, documento="FE-1", vence=date(2027, 2, 4)),
