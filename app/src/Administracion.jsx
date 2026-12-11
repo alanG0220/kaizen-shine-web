@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, descargar } from "./api";
+import { SaldosIniciales } from "./Contabilidad";
 import { ConciliacionDeclaraciones } from "./Impuestos";
 import "./estilos/administracion.css";
 
@@ -63,9 +64,14 @@ function Cargas({ empresa, yo, ir, setMensaje }) {
       <div className="tarjetas-admin">
         {visibles.map((c) => <Carga key={c.id} carga={c} yo={yo} setMensaje={setMensaje} />)}
       </div>
+      {empresa && modulos.includes("CONT") && (
+        <section className="saldos-iniciales">
+          <h3>Saldos iniciales</h3>
+          <SaldosIniciales setMensaje={setMensaje} />
+        </section>
+      )}
       <p className="sub">
-        Saldos contables, migración completa desde World Office y apertura: <button className="enlace" onClick={() => ir("contabilidad", "arranque")}>Contabilidad › Arranque</button>.
-        {" "}Importación de ingresos: <button className="enlace" onClick={() => ir("contabilidad", "ventas-pos")}>Contabilidad › Importación de ingresos</button>.
+        Importación de ingresos: <button className="enlace" onClick={() => ir("contabilidad", "ventas-pos")}>Contabilidad › Importación de ingresos</button>.
         {" "}Activos fijos: <button className="enlace" onClick={() => ir("contabilidad", "activos")}>Contabilidad › Activos fijos</button>.
       </p>
     </>
@@ -361,7 +367,6 @@ function Configuraciones({ empresa, yo, ir }) {
     ["CONT", "Exógena: conceptos y topes", "Reglas cuenta → formato y concepto (nacional y Bogotá) que valida el contador.", () => ir("contabilidad", "exogena")],
     ["CONT", "Conciliación bancaria", "Extractos de los bancos cruzados contra la contabilidad.", () => ir("contabilidad", "conciliacion")],
     ["CONT", "Importación de ingresos", "Reportes de ventas diarias de otros sistemas de punto de venta a la contabilidad.", () => ir("contabilidad", "ventas-pos")],
-    ["CONT", "Apertura y migración", "Saldos iniciales y migración desde World Office.", () => ir("contabilidad", "arranque")],
     ["CONT", "Activos fijos", "Grupos, vidas útiles y depreciación.", () => ir("contabilidad", "activos")],
     ["FACT", "Facturación electrónica", "Emisor, certificado, numeración y cuentas contables de las facturas.", () => ir("fe")],
     ["POS", "Punto de venta", "Carta, listas de precios por canal, impuestos, puntos y cajas.", () => ir("caja")],
