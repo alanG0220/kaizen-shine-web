@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
+from django.db import transaction
 from django.db.models import Q, Sum
 from django.http import HttpResponse
 from rest_framework import serializers
@@ -22,7 +23,7 @@ from . import libros as L
 from . import importar as I
 from . import origenes
 from . import servicios as S
-from .models import ActivoFijo, Clase, Comprobante, GrupoActivo, Pendiente, Periodo
+from .models import ActivoFijo, Clase, Comprobante, GrupoActivo, PagoProgramado, Pendiente, Periodo
 
 PERMISOS = [ConEmpresaActiva, ConModulo(CONTABILIDAD)]
 LEE = ("ADM", "CON", "AUX")
@@ -141,6 +142,7 @@ class ComprobanteEntrada(serializers.Serializer):
     fecha = serializers.DateField()
     descripcion = serializers.CharField(max_length=300)
     lineas = LineaEntrada(many=True)
+    pago_programado = serializers.IntegerField(required=False, allow_null=True)
 
 
 @api_view(["GET", "POST"])
@@ -173,8 +175,17 @@ def comprobantes(request):
             return _error("Un recibo de caja debe llevar el débito a una cuenta de caja o bancos (11).")
         if d["clase"] == Clase.EGRESO and not any(l.credito for l in caja):
             return _error("Un comprobante de egreso debe llevar el crédito a una cuenta de caja o bancos (11).")
+        pago = None
+        if d.get("pago_programado"):
+            pago = PagoProgramado.objects.filter(empresa=e, pk=d["pago_programado"]).first()
+            if pago is None:
+                return _error("El pago programado no es de esta empresa.")
         try:
-            c = S.contabilizar(e, d["fecha"], d["clase"], lineas, d["descripcion"], usuario=request.user)
+            with transaction.atomic():
+                c = S.contabilizar(e, d["fecha"], d["clase"], lineas, d["descripcion"], usuario=request.user)
+                if pago:  # pagado: queda el comprobante y el vencimiento pasa al siguiente periodo
+                    pago.ultimo_pago, pago.ultimo_comprobante, pago.proximo = d["fecha"], c, pago.siguiente()
+                    pago.save(update_fields=["ultimo_pago", "ultimo_comprobante", "proximo"])
         except S.ErrorContable as err:
             return _error(err)
         return Response(_detalle(c), status=201)
@@ -317,6 +328,72 @@ def libro_auxiliar(request):
         resp["Content-Disposition"] = f'attachment; filename="libro-auxiliar-{hasta}.xlsx"'
         return resp
     return Response({**r, "desde": desde, "hasta": hasta, "agrupaciones": S.AGRUPACIONES})
+
+
+# --------------------------------------------------------------------------- pagos programados
+def _pago_json(p, hoy):
+    dias = (p.proximo - hoy).days
+    estado = "VEN" if dias < 0 else "HOY" if dias == 0 else "PRO" if dias <= 7 else "OK"
+    return {"id": p.id, "categoria": p.categoria, "categoria_nombre": p.get_categoria_display(), "nombre": p.nombre,
+            "tercero": p.tercero and {"id": p.tercero_id, "nit": p.tercero.nit, "nombre": p.tercero.nombre},
+            "cuenta": p.cuenta and {"id": p.cuenta_id, "codigo": p.cuenta.codigo, "texto": str(p.cuenta)},
+            "valor": p.valor, "frecuencia": p.frecuencia, "frecuencia_nombre": p.get_frecuencia_display(), "proximo": p.proximo,
+            "dias": dias, "estado": estado, "referencia": p.referencia, "activo": p.activo, "ultimo_pago": p.ultimo_pago,
+            "ultimo_comprobante": p.ultimo_comprobante and f"{p.ultimo_comprobante.clase}-{p.ultimo_comprobante.numero}"}
+
+
+class PagoEntrada(serializers.ModelSerializer):
+    class Meta:
+        model = PagoProgramado
+        fields = ["categoria", "nombre", "tercero", "cuenta", "valor", "frecuencia", "proximo", "referencia", "activo"]
+
+    def validate_cuenta(self, c):
+        if c and (c.empresa_id != self.context["empresa"].pk or not c.movimiento or len(c.codigo) < 6):
+            raise serializers.ValidationError("Elija una subcuenta o auxiliar de esta empresa.")
+        return c
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+def pagos_programados(request):
+    """Pagos recurrentes: lista con su estado (vencido, hoy, próximos 7 días) y alta de nuevos."""
+    e = _empresa(request, APRUEBA if request.method == "POST" else LEE)
+    if request.method == "POST":
+        s = PagoEntrada(data=request.data, context={"empresa": e})
+        s.is_valid(raise_exception=True)
+        s.save(empresa=e)
+    hoy = date.today()
+    qs = PagoProgramado.objects.filter(empresa=e).select_related("tercero", "cuenta", "ultimo_comprobante")
+    if request.query_params.get("todos") != "1":
+        qs = qs.filter(activo=True)
+    lista = [_pago_json(p, hoy) for p in qs]
+    hasta = hoy + timedelta(days=30)
+    return Response({"pagos": lista, "categorias": [{"id": v, "nombre": n} for v, n in PagoProgramado.Categoria.choices],
+                     "frecuencias": [{"id": v, "nombre": n} for v, n in PagoProgramado.Frecuencia.choices],
+                     "resumen": {"vencidos": sum(p["valor"] for p in lista if p["estado"] == "VEN"),
+                                 "proximos_30": sum(p["valor"] for p in lista if p["activo"] and p["proximo"] <= hasta),
+                                 "cantidad_vencidos": sum(1 for p in lista if p["estado"] == "VEN")}},
+                    status=201 if request.method == "POST" else 200)
+
+
+@api_view(["PATCH", "DELETE"])
+@permission_classes(PERMISOS)
+def pago_programado(request, pk):
+    e = _empresa(request, APRUEBA)
+    p = PagoProgramado.objects.filter(empresa=e, pk=pk).first()
+    if p is None:
+        return Response(status=404)
+    if request.method == "DELETE":
+        p.delete()
+        return Response(status=204)
+    if request.data.get("accion") == "omitir":  # pagado por fuera de Kaizen (débito automático ya contabilizado, etc.)
+        p.proximo = p.siguiente()
+        p.save(update_fields=["proximo"])
+    else:
+        s = PagoEntrada(p, data=request.data, partial=True, context={"empresa": e})
+        s.is_valid(raise_exception=True)
+        s.save()
+    return Response(_pago_json(p, date.today()))
 
 
 # --------------------------------------------------------------------------- arranque

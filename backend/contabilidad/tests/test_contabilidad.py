@@ -267,6 +267,30 @@ class CarteraTest(TestCase):
                                                                                  "desde": "2026-11-01", "formato": "xlsx"})
         self.assertEqual(x.status_code, 200)
 
+    def test_pagos_programados_y_egreso(self):
+        from contabilidad.models import PagoProgramado
+
+        c = P.cliente("conta", self.e)
+        r = c.post("/api/contabilidad/pagos-programados/", {"categoria": "ARR", "nombre": "Arriendo local", "tercero": self.pro.id,
+                                                            "cuenta": self.gasto.id, "valor": "3000000", "frecuencia": "MEN",
+                                                            "proximo": "2026-01-31"}, format="json")
+        self.assertEqual((r.status_code, r.data["pagos"][0]["estado"]), (201, "VEN"))
+        pago = PagoProgramado.objects.get()
+        self.assertEqual(pago.siguiente(), date(2026, 2, 28))  # conserva el día y ajusta febrero
+        r = c.post("/api/contabilidad/comprobantes/", {"clase": "CE", "fecha": "2026-02-01", "descripcion": "Pago arriendo",
+                                                       "pago_programado": pago.id, "lineas": [
+            {"cuenta": self.gasto.id, "tercero": self.pro.id, "debito": "3000000", "credito": "0"},
+            {"cuenta": self.caja.id, "debito": "0", "credito": "3000000"}]}, format="json")
+        self.assertEqual(r.status_code, 201)
+        pago.refresh_from_db()
+        self.assertEqual((pago.proximo, pago.ultimo_pago, pago.ultimo_comprobante_id), (date(2026, 2, 28), date(2026, 2, 1), r.data["id"]))
+        c.patch(f"/api/contabilidad/pagos-programados/{pago.id}/", {"accion": "omitir"}, format="json")
+        pago.refresh_from_db()
+        self.assertEqual(pago.proximo, date(2026, 3, 28))
+        r = c.post("/api/contabilidad/pagos-programados/", {"nombre": "x", "cuenta": CuentaPUC.objects.create(
+            empresa=self.e, codigo="5135", nombre="Servicios").id, "proximo": "2026-01-01"}, format="json")
+        self.assertEqual(r.status_code, 400)
+
     def test_edades_y_abonos(self):
         S.contabilizar(self.e, date(2027, 1, 5), Clase.MANUAL, [
             self.L(self.clientes, 1000, tercero=self.cli, documento="FE-1", vence=date(2027, 2, 4)),

@@ -41,7 +41,7 @@ export default function Contabilidad({ empresa, inicial }) {
       <div className="vistas">
         {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
           ["estados", "Estados financieros"], ["libros", "Libros"],
-          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"], ["ventas-pos", "Importación de ingresos"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
+          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["pagos", "Pagos programados"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"], ["ventas-pos", "Importación de ingresos"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
           ...(r.puede_aprobar ? [["cierre", "Cierre de meses"]] : [])]
           .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null), setBorrador(null))}>{n}</button>)}
       </div>
@@ -53,6 +53,8 @@ export default function Contabilidad({ empresa, inicial }) {
       {vista === "balance" && <Balance setMensaje={setMensaje} irAuxiliar={(c) => (setVista("auxiliar"), setAux(c))} />}
       {vista === "auxiliar" && <Auxiliar setMensaje={setMensaje} />}
       {(vista === "cxc" || vista === "cxp") && <Cartera key={vista} tipo={vista.toUpperCase()} setMensaje={setMensaje}
+        armar={(b) => (setBorrador(b), setVista("nuevo"), setMensaje(null))} />}
+      {vista === "pagos" && <PagosProgramados puede={r.puede_aprobar} setMensaje={setMensaje}
         armar={(b) => (setBorrador(b), setVista("nuevo"), setMensaje(null))} />}
       {vista === "recaudos" && <Recaudos puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "impuestos" && <LiquidacionImpuestos setMensaje={setMensaje} />}
@@ -244,6 +246,98 @@ function CruceCartera({ linea, fecha, alElegir, alCerrar }) {
   );
 }
 
+// ============================================================================ pagos programados
+const VACIO_PAGO = { categoria: "SER", nombre: "", tercero: null, cuenta: null, valor: "", frecuencia: "MEN", proximo: "", referencia: "", activo: true };
+const ESTADO_PAGO = { VEN: ["Vencido", "vencido"], HOY: ["Vence hoy", "hoy"], PRO: ["Próximo", "proximo"], OK: ["Al día", "ok"] };
+
+/** Pagos recurrentes (servicios, arriendos, nómina, impuestos…): cuándo vence cada uno y el egreso armado para pagarlo. */
+function PagosProgramados({ puede, setMensaje, armar }) {
+  const [d, setD] = useState(null);
+  const [form, setForm] = useState(null);
+  const [cat, setCat] = useState("");
+  const cargar = () => api("/api/contabilidad/pagos-programados/").then(setD).catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => { cargar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d) return <p className="vacio">Cargando…</p>;
+  async function guardar(e) {
+    e.preventDefault();
+    const datos = { ...form, tercero: form.tercero?.id ?? null, cuenta: form.cuenta?.id ?? null, valor: form.valor || "0" };
+    try {
+      if (form.id) await json(`/api/contabilidad/pagos-programados/${form.id}/`, "PATCH", datos);
+      else await json("/api/contabilidad/pagos-programados/", "POST", datos);
+      setMensaje({ ok: `Pago «${form.nombre}» guardado.` });
+      setForm(null);
+      cargar();
+    } catch (err) {
+      setMensaje({ error: err.message });
+    }
+  }
+  const accion = (p, cuerpo, msg) => json(`/api/contabilidad/pagos-programados/${p.id}/`, "PATCH", cuerpo)
+    .then(() => (setMensaje({ ok: msg }), cargar())).catch((e) => setMensaje({ error: e.message }));
+  const pagar = (p) => {
+    if (!p.cuenta) return setMensaje({ error: `Asigne la cuenta contable de «${p.nombre}» antes de pagarlo.` });
+    armar({ k: Math.random(), clase: "CE", pago_programado: p.id, descripcion: `Pago ${p.nombre}`,
+      lineas: [
+        { cuenta: { id: p.cuenta.id, texto: p.cuenta.texto, codigo: p.cuenta.codigo }, tercero: p.tercero, descripcion: `Pago ${p.nombre}`,
+          documento: p.referencia, debito: String(p.valor), credito: "" },
+        { cuenta: null, tercero: null, descripcion: `Pago ${p.nombre}`, debito: "", credito: String(p.valor) },
+      ] });
+  };
+  const lista = d.pagos.filter((p) => !cat || p.categoria === cat);
+  return (
+    <div className="tarjeta pagos-programados">
+      <div className="barra-cartera">
+        <h4>Pagos programados</h4>
+        <select value={cat} onChange={(e) => setCat(e.target.value)}>
+          <option value="">Todas las categorías</option>{d.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select>
+        {puede && <button onClick={() => setForm({ ...VACIO_PAGO, proximo: hoyISO() })}>+ Pago programado</button>}
+      </div>
+      <div className="resumen-edades">
+        <div className={d.resumen.cantidad_vencidos ? "vencida" : ""}><span>Vencidos ({d.resumen.cantidad_vencidos})</span><b>{pesos(d.resumen.vencidos)}</b></div>
+        <div><span>Próximos 30 días</span><b>{pesos(d.resumen.proximos_30)}</b></div>
+      </div>
+      {form && (
+        <form className="formulario-pago" onSubmit={guardar}>
+          <label>Categoría<select value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })}>
+            {d.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+          <label>Nombre<input required maxLength={120} placeholder="Ej. Energía sede norte" value={form.nombre}
+            onChange={(e) => setForm({ ...form, nombre: e.target.value })} /></label>
+          <label>Tercero<BuscaTercero valor={form.tercero} alElegir={(t) => setForm({ ...form, tercero: t })} /></label>
+          <label>Cuenta a debitar<BuscaCuenta valor={form.cuenta} alElegir={(c) => setForm({ ...form, cuenta: c })} /></label>
+          <label>Valor estimado<input type="number" min="0" step="0.01" value={form.valor} onChange={(e) => setForm({ ...form, valor: e.target.value })} /></label>
+          <label>Frecuencia<select value={form.frecuencia} onChange={(e) => setForm({ ...form, frecuencia: e.target.value })}>
+            {d.frecuencias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+          <label>Próximo vencimiento<input type="date" required value={form.proximo} onChange={(e) => setForm({ ...form, proximo: e.target.value })} /></label>
+          <label>Referencia / contrato<input maxLength={60} value={form.referencia} onChange={(e) => setForm({ ...form, referencia: e.target.value })} /></label>
+          <div className="acciones"><button type="button" className="secundario" onClick={() => setForm(null)}>Cancelar</button><button>Guardar</button></div>
+        </form>
+      )}
+      {lista.length === 0 ? <p className="vacio">No hay pagos programados. Agregue servicios, arriendos, nómina, impuestos o créditos.</p> : (
+        <table className="tabla">
+          <thead><tr><th>Vence</th><th>Estado</th><th>Pago</th><th>Categoría</th><th>Tercero</th><th>Cuenta</th><th>Frecuencia</th>
+            <th className="num">Valor</th><th>Último pago</th><th /></tr></thead>
+          <tbody>{lista.map((p) => (
+            <tr key={p.id}>
+              <td>{fecha(p.proximo)}</td>
+              <td><span className={`estado-pago ${ESTADO_PAGO[p.estado][1]}`}>{ESTADO_PAGO[p.estado][0]}{p.estado === "VEN" ? ` (${-p.dias} d)` : p.estado === "PRO" ? ` (${p.dias} d)` : ""}</span></td>
+              <td>{p.nombre}{p.referencia && <small> · {p.referencia}</small>}</td><td>{p.categoria_nombre}</td>
+              <td>{p.tercero?.nombre}</td><td>{p.cuenta?.texto || <span className="error">Sin cuenta</span>}</td><td>{p.frecuencia_nombre}</td>
+              <td className="num">{pesos(p.valor)}</td><td>{p.ultimo_pago ? `${fecha(p.ultimo_pago)} ${p.ultimo_comprobante || ""}` : ""}</td>
+              <td className="acciones-fila">{puede && <>
+                <button onClick={() => pagar(p)}>Pagar</button>
+                <button className="enlace" onClick={() => setForm({ ...p, valor: String(p.valor) })}>Editar</button>
+                <button className="enlace" title="Ya se pagó por fuera (débito automático, otro medio): pasa al siguiente vencimiento"
+                  onClick={() => accion(p, { accion: "omitir" }, `«${p.nombre}» pasa al siguiente vencimiento.`)}>Ya pagado</button>
+                <button className="enlace" onClick={() => accion(p, { activo: false }, `«${p.nombre}» desactivado.`)}>Desactivar</button>
+              </>}</td>
+            </tr>))}</tbody>
+        </table>
+      )}
+      <p className="ayuda">«Pagar» abre el comprobante de egreso armado: solo falta la cuenta de caja o bancos y ajustar el valor real.
+        Al registrarlo, el pago pasa a su siguiente vencimiento.</p>
+    </div>
+  );
+}
+
 function Nuevo({ inicial, setMensaje, alGuardar }) {
   const vacia = () => ({ k: Math.random(), cuenta: null, tercero: null, descripcion: "", debito: "", credito: "", documento: "", vence: "" });
   const [cab, setCab] = useState({ clase: inicial?.clase || "MAN", fecha: hoyISO(), descripcion: inicial?.descripcion || "" });
@@ -268,7 +362,8 @@ function Nuevo({ inicial, setMensaje, alGuardar }) {
       const r = await json("/api/contabilidad/comprobantes/", "POST", {
         ...cab, lineas: lineas.filter((l) => l.cuenta && (Number(l.debito) || Number(l.credito))).map((l) => ({
           cuenta: l.cuenta.id, tercero: l.tercero?.id ?? null, descripcion: l.descripcion || cab.descripcion,
-          debito: l.debito || "0", credito: l.credito || "0", documento: l.documento, vence: l.vence || null })) });
+          debito: l.debito || "0", credito: l.credito || "0", documento: l.documento, vence: l.vence || null })),
+        pago_programado: inicial?.pago_programado ?? null });
       setMensaje({ ok: `Se registró el comprobante ${r.clase}-${r.numero}.` });
       alGuardar();
     } catch (err) {

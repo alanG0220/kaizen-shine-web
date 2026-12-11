@@ -305,3 +305,61 @@ class ConfiguracionExogena(models.Model):
     validada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     validada_en = models.DateTimeField(null=True, blank=True)
     actualizada = models.DateTimeField(auto_now=True)
+
+
+class PagoProgramado(models.Model):
+    """Pago recurrente de la empresa (servicios, arriendo, nómina, impuestos…): avisa cuándo vence y arma el egreso."""
+
+    class Categoria(models.TextChoices):
+        SERVICIOS = "SER", "Servicios públicos"
+        ARRIENDO = "ARR", "Arriendo"
+        NOMINA = "NOM", "Nómina y seguridad social"
+        IMPUESTOS = "IMP", "Impuestos"
+        CREDITO = "CRE", "Créditos y leasing"
+        SEGUROS = "SEG", "Seguros"
+        SUSCRIPCIONES = "SUS", "Software y suscripciones"
+        OTRO = "OTR", "Otro"
+
+    class Frecuencia(models.TextChoices):
+        QUINCENAL = "QUI", "Quincenal"
+        MENSUAL = "MEN", "Mensual"
+        BIMESTRAL = "BIM", "Bimestral"
+        TRIMESTRAL = "TRI", "Trimestral"
+        CUATRIMESTRAL = "CUA", "Cuatrimestral"
+        SEMESTRAL = "SEM", "Semestral"
+        ANUAL = "ANU", "Anual"
+
+    MESES = {"MEN": 1, "BIM": 2, "TRI": 3, "CUA": 4, "SEM": 6, "ANU": 12}
+
+    empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="pagos_programados")
+    categoria = models.CharField(max_length=3, choices=Categoria.choices, default=Categoria.SERVICIOS)
+    nombre = models.CharField(max_length=120, help_text="Ej. Energía sede norte, Arriendo local, Retención en la fuente.")
+    tercero = models.ForeignKey("terceros.Tercero", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    cuenta = models.ForeignKey("empresas.CuentaPUC", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+                               help_text="Cuenta que se debita al pagar (el gasto o el pasivo que se cancela).")
+    valor = models.DecimalField("Valor estimado", max_digits=18, decimal_places=2, default=0)
+    frecuencia = models.CharField(max_length=3, choices=Frecuencia.choices, default=Frecuencia.MENSUAL)
+    proximo = models.DateField("Próximo vencimiento")
+    referencia = models.CharField("Referencia de pago o contrato", max_length=60, blank=True)
+    activo = models.BooleanField(default=True)
+    ultimo_pago = models.DateField(null=True, blank=True)
+    ultimo_comprobante = models.ForeignKey(Comprobante, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["empresa", "proximo", "nombre"]
+
+    def __str__(self):
+        return f"{self.nombre} ({self.get_frecuencia_display()})"
+
+    def siguiente(self, desde=None):
+        """Fecha del vencimiento que sigue al actual (conserva el día del mes; ajusta en meses más cortos)."""
+        import calendar
+        from datetime import timedelta
+
+        d = desde or self.proximo
+        if self.frecuencia == self.Frecuencia.QUINCENAL:
+            return d + timedelta(days=15)
+        meses = d.month - 1 + self.MESES[self.frecuencia]
+        anio, mes = d.year + meses // 12, meses % 12 + 1
+        return d.replace(year=anio, month=mes, day=min(d.day, calendar.monthrange(anio, mes)[1]))
