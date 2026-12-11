@@ -10,13 +10,13 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 
-from empresas.models import CuentaPUC, Sede
+from empresas.models import Sede
 from empresas.modulos import NOMINA, ConModulo
 from empresas.tenancy import ConEmpresaActiva, empresa_activa, rol_en
 
 from . import liquidar as L
 from . import reglas as R
-from .models import (Concepto, ConfiguracionNomina, CuentaNomina, Empleado, Liquidacion, Novedad, ParametroAnual,
+from .models import (Concepto, ConfiguracionNomina, Empleado, Liquidacion, Novedad, ParametroAnual,
                      Periodo)
 
 PERMISOS = [ConEmpresaActiva, ConModulo(NOMINA)]
@@ -59,6 +59,17 @@ def resumen(request):
     return Response(_resumen(request, _rol(request)))
 
 
+def _esquema_cuentas():
+    """Cuentas fijas de la nómina (no se editan): gasto por área y pasivo por concepto con auxiliar por entidad."""
+    gastos = [{"concepto": Concepto(c).label, "adm": "5105" + s, "ven": "5205" + s, "cos": "7205" + s}
+              for c, s in L.SUBCUENTA_GASTO.items() if c != "VAP"]
+    por_entidad = {"SAP": "una auxiliar por EPS", "PEP": "una auxiliar por fondo de pensión", "ARP": "auxiliar de la ARL",
+                   "PAP": "auxiliar por caja, ICBF y SENA", "CEP": "una auxiliar por fondo de cesantías"}
+    pasivos = [{"concepto": Concepto(c).label, "cuenta": f"{cod} {L.NOMBRE_PASIVO[cod]}", "auxiliar": por_entidad.get(c, "")}
+               for c, cod in L.PASIVO.items()]
+    return {"gastos": gastos, "pasivos": pasivos}
+
+
 def _resumen(request, e):
     hoy = date.today()
     p = ParametroAnual.objects.filter(anio=hoy.year).first()
@@ -68,14 +79,10 @@ def _resumen(request, e):
         "parametros": p and {"anio": p.anio, "salario_minimo": p.salario_minimo, "auxilio_transporte": p.auxilio_transporte,
                              "uvt": p.uvt, "horas_semana": R.horas_semana(hoy), "recargo_dominical": R.recargo_dominical(hoy) * 100},
         "config": {"exonerada_aportes": config.exonerada_aportes, "arl": config.arl, "caja": config.caja},
-        "cuentas": [{"concepto": c.value, "nombre": c.label,
-                     "cuenta": next(({"id": x.cuenta_id, "texto": str(x.cuenta)} for x in e.cuentas_nomina.select_related("cuenta")
-                                     if x.concepto == c.value), None)} for c in Concepto],
-        "catalogo_cuentas": [{"id": c.id, "texto": str(c)} for c in CuentaPUC.objects.filter(empresa=e, movimiento=True, activa=True)
-                             .filter(codigo__regex=r"^(5|7|2)")],
+        "esquema_cuentas": _esquema_cuentas(),
         "sedes": [{"id": s.id, "nombre": str(s)} for s in Sede.objects.filter(empresa=e)],
         "opciones": {"tipo_documento": _opciones(Empleado.TipoDocumento.choices), "contrato": _opciones(Empleado.Contrato.choices),
-                     "clase_riesgo": _opciones(Empleado.Riesgo.choices), "novedad": _opciones(Novedad.Tipo.choices),
+                     "clase_riesgo": _opciones(Empleado.Riesgo.choices), "area": _opciones(Empleado.Area.choices), "novedad": _opciones(Novedad.Tipo.choices),
                      "horas": Novedad.HORAS, "dias": Novedad.DIAS},
         "periodos": [_periodo_corto(x) for x in Periodo.objects.filter(empresa=e)[:36]],
     }
@@ -126,28 +133,7 @@ def configuracion(request):
         if campo in request.data:
             setattr(config, campo, " ".join(str(request.data[campo] or "").split())[:80])
     config.save()
-    errores = {}
-    with transaction.atomic():
-        for concepto, cuenta in (request.data.get("cuentas") or {}).items():
-            if concepto not in Concepto.values:
-                errores[concepto] = ["Concepto desconocido."]
-            elif not cuenta:
-                CuentaNomina.objects.filter(empresa=e, concepto=concepto).delete()
-            elif (c := CuentaPUC.objects.filter(empresa=e, pk=cuenta).first()) is None:
-                errores[concepto] = ["La cuenta no es de esta empresa."]
-            else:
-                CuentaNomina.objects.update_or_create(empresa=e, concepto=concepto, defaults={"cuenta": c})
-        if errores:
-            transaction.set_rollback(True)
-            return Response(errores, status=400)
     return Response(_resumen(request, e))
-
-
-@api_view(["POST"])
-@permission_classes(PERMISOS)
-def sugerir_cuentas(request):
-    e = _rol(request, APRUEBA)
-    return Response({"asignadas": L.sugerir_cuentas(e)})
 
 
 # --------------------------------------------------------------------------- empleados
@@ -264,7 +250,7 @@ def _detalle(p):
         movs, faltan = L.asiento(p)
     else:
         movs, faltan = [], []
-    datos["asiento"] = [{"cuenta": str(m.cuenta) if m.cuenta else None, "descripcion": m.descripcion,
+    datos["asiento"] = [{"cuenta": str(m.cuenta) if m.cuenta else getattr(m, "etiqueta", None), "descripcion": m.descripcion,
                          "debito": m.debito, "credito": m.credito} for m in movs]
     datos["faltan_cuentas"] = faltan
     return datos

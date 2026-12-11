@@ -18,6 +18,8 @@ from empresas.models import Sede
 from .models import Empleado
 
 # (columna, campo, ayuda)
+AREAS = {"ADM": "ADM", "VEN": "VEN", "COS": "COS", "PRO": "COS", "OPE": "COS"}
+
 COLUMNAS = [
     ("Nombres*", "nombres", ""), ("Apellidos*", "apellidos", ""),
     ("Tipo de documento", "tipo_documento", "CC, CE, PEP, PPT, PA o TI (vacío: CC)"),
@@ -25,7 +27,8 @@ COLUMNAS = [
     ("Contrato", "contrato", "Indefinido, Fijo, Obra, Aprendizaje lectiva o Aprendizaje productiva (vacío: Indefinido)"),
     ("Fecha de ingreso*", "fecha_ingreso", "dd/mm/aaaa"), ("Fecha de retiro", "fecha_retiro", "dd/mm/aaaa"),
     ("Salario mensual*", "salario", "Sin puntos ni signos"), ("Salario integral", "salario_integral", "Sí / No"),
-    ("Riesgo ARL", "clase_riesgo", "1 a 5 (vacío: 1)"), ("Centro de costo", "sede", "Nombre o código de la sede"),
+    ("Riesgo ARL", "clase_riesgo", "1 a 5 (vacío: 1)"),
+    ("Área", "area", "Administración, Ventas o Costo (vacío: Administración)"), ("Centro de costo", "sede", "Nombre o código de la sede"),
     ("EPS", "eps", ""), ("Fondo de pensión", "fondo_pension", ""), ("Fondo de cesantías", "fondo_cesantias", ""),
     ("Caja (otro departamento)", "caja", "Vacío: la de la empresa"), ("Pensionado", "pensionado", "Sí / No"),
     ("Tiene dependientes", "dependientes", "Sí / No"), ("Medicina prepagada mensual", "medicina_prepagada", ""),
@@ -112,6 +115,7 @@ def _fila(f, col, sedes):
         "fecha_ingreso": _fecha(v("fecha_ingreso")), "fecha_retiro": _fecha(v("fecha_retiro")),
         "salario": _numero(v("salario")), "salario_integral": si("salario_integral"),
         "clase_riesgo": str(v("clase_riesgo") or "1").split(".")[0].strip(),
+        "area": AREAS.get(_norm(v("area"))[:3] or "ADM", ""),
         "eps": texto("eps"), "fondo_pension": texto("fondo_pension"), "fondo_cesantias": texto("fondo_cesantias"),
         "caja": texto("caja"), "pensionado": si("pensionado"), "dependientes": si("dependientes"),
         "medicina_prepagada": _numero(v("medicina_prepagada")), "intereses_vivienda": _numero(v("intereses_vivienda")),
@@ -119,6 +123,8 @@ def _fila(f, col, sedes):
     }
     if not datos["tipo_documento"]:
         raise ValueError(f"tipo de documento «{v('tipo_documento')}» no válido")
+    if not datos["area"]:
+        raise ValueError(f"área «{v('area')}» no válida (Administración, Ventas o Costo)")
     if not datos["contrato"]:
         raise ValueError(f"contrato «{v('contrato')}» no válido")
     sede = _norm(v("sede"))
