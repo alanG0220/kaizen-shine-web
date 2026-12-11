@@ -3,7 +3,7 @@ import { api, enviar } from "./api";
 
 const fechaLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-/** Entrada principal: sincronizar con la DIAN usando el token. El token no se guarda en ningún lado. */
+/** Trae el listado de recibidos con el enlace del token de la DIAN. El token no se guarda en ningún lado. */
 export default function SincronizarDIAN({ alTerminar }) {
   const hoy = new Date();
   const [token, setToken] = useState("");
@@ -43,9 +43,11 @@ export default function SincronizarDIAN({ alTerminar }) {
   return (
     <section className="tarjeta">
       <h2>Sincronizar con la DIAN</h2>
-      <p className="sub">Pegue el token de la DIAN de esta empresa. Se usa solo para esta sincronización y no se guarda.</p>
+      <p className="sub">Pegue el <b>enlace completo</b> del correo de la DIAN (https://catalogo-vpfe.dian.gov.co/User/AuthToken…) de esta empresa.
+        Kaizen trae el listado de facturas recibidas: los gastos y servicios se causan con él; las compras de inventario
+        piden el XML (súbalo en ZIP abajo). El enlace se usa solo en esta sincronización y no se guarda.</p>
       <form onSubmit={sincronizar} className="sinc">
-        <label>Token DIAN<input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} required /></label>
+        <label>Enlace del token DIAN<input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} required /></label>
         <label>Desde<input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} /></label>
         <label>Hasta<input type="date" value={hasta} min={desde} onChange={(e) => setHasta(e.target.value)} /></label>
         <button disabled={enCurso || !token}>{enCurso ? "Sincronizando…" : "Sincronizar"}</button>

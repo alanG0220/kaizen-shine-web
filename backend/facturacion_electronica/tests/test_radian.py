@@ -61,3 +61,11 @@ class RadianTest(TestCase):
     def test_empresa_sin_configuracion_de_facturacion(self):
         ConfiguracionEmisor.objects.all().delete()
         self.assertEqual(self.lote(documentos=[self.credito1.id], ciclo_completo=True, recibido_por="Ana 1").status_code, 400)
+
+    def test_sin_xml_se_envia_con_aviso_en_recibo_y_aceptacion(self):
+        lst = Documento.objects.create(empresa=self.e, cufe="lst1", numero="L1", tiene_xml=False, forma_pago="2")
+        r = self.lote(documentos=[lst.id], ciclo_completo=True, recibido_por="Laura Gómez CC 123")
+        self.assertEqual(r.data["enviados"], 3)
+        self.assertEqual(len(r.data["avisos"]), 2)  # 032 y 033, no el acuse
+        self.assertIn("sin XML", r.data["avisos"][0])
+

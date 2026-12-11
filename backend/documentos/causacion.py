@@ -13,6 +13,9 @@ Así el asiento siempre cuadra. Las notas crédito invierten débitos y crédito
 Las cuentas las proponen las reglas aprendidas (terceros.aprendizaje); los impuestos
 y retenciones nunca se aprenden: se calculan con las tablas de tarifas vigentes.
 
+Sin XML (solo el listado de la DIAN) se causa a nivel de cuenta con los totales del listado. Una compra de
+inventario (cuenta 14) sí necesita el XML: se registra por producto para el kárdex y el costo.
+
 Aprobar enseña: si el contador no cambia la cuenta suma una aprobación seguida;
 si la cambia, la regla toma la cuenta nueva y vuelve a empezar.
 """
@@ -50,6 +53,20 @@ class NoSePuedeAprobar(Exception):
     pass
 
 
+INVENTARIO_SIN_XML = "Compra de inventario: suba el XML para registrarla por producto."
+
+
+def _es_inventario(cuenta_id):
+    return bool(cuenta_id) and CuentaPUC.objects.filter(pk=cuenta_id, codigo__startswith="14").exists()
+
+
+def _tarifa_iva(base, iva):
+    """Tarifa del IVA de un documento sin líneas (listado): la legal más cercana a iva / base."""
+    if not base:
+        return Decimal("19")
+    return min((Decimal("19"), Decimal("5")), key=lambda t: abs(base * t / 100 - iva))
+
+
 def vigente(documento):
     return documento.causaciones.order_by("-version").first()
 
@@ -78,6 +95,8 @@ def causar(documento: Documento, usuario=None, concepto=None, cuentas_por_linea=
         raise NoSePuedeAprobar("El documento no tiene proveedor.")
 
     sug = sugerir(empresa, tercero, [l.descripcion for l in lineas])
+    if not documento.tiene_xml and _es_inventario(sug.cuenta_id):
+        raise NoSePuedeAprobar(INVENTARIO_SIN_XML)
     regla = ReglaTercero.objects.filter(empresa=empresa, tercero=tercero, tipo_item="").first()
     concepto = concepto or (regla.concepto_retencion if regla and regla.concepto_retencion else CONCEPTO_POR_DEFECTO)
     centro = documento.sede.centro_costo if documento.sede_id else ""
@@ -102,8 +121,10 @@ def causar(documento: Documento, usuario=None, concepto=None, cuentas_por_linea=
 
     # ---- Débitos: costo o gasto por línea (+ INC) y el IVA descontable por tarifa
     if not lineas:
-        avisos.append("El documento no trae líneas: se causó por el subtotal.")
-        mov("GAS", sug.cuenta_id, documento.subtotal + documento.inc, "Compra según totales del XML", sug.motivo)
+        origen = "XML" if documento.tiene_xml else "listado de la DIAN"
+        avisos.append("Causada con el listado de la DIAN (sin XML): a nivel de cuenta, sin detalle por producto."
+                      if not documento.tiene_xml else "El documento no trae líneas: se causó por el subtotal.")
+        mov("GAS", sug.cuenta_id, documento.subtotal + documento.inc, f"Compra según totales del {origen}", sug.motivo)
     por_linea = {i: p for i, p in enumerate(sug.por_linea)}
     iva_por_tarifa = {}
     for i, l in enumerate(lineas):
@@ -114,7 +135,7 @@ def causar(documento: Documento, usuario=None, concepto=None, cuentas_por_linea=
         if l.iva:
             iva_por_tarifa[l.tarifa_iva] = iva_por_tarifa.get(l.tarifa_iva, CERO) + l.iva
     if not lineas and documento.iva:
-        iva_por_tarifa[Decimal("19")] = documento.iva
+        iva_por_tarifa[_tarifa_iva(documento.subtotal, documento.iva)] = documento.iva
     for tarifa, valor in sorted(iva_por_tarifa.items()):
         imp = _cuenta_iva(empresa, tarifa)
         if imp is None or imp.cuenta_id is None:
@@ -220,6 +241,8 @@ def aprobar(documento: Documento, usuario, cambios=None, revisar_solo=False, reg
         if m.clase != "GAS":
             raise NoSePuedeAprobar("Solo se cambian a mano las cuentas de costo o gasto; impuestos y retenciones "
                                    "vienen de la parametrización.")
+        if not documento.tiene_xml and _es_inventario(int(cuenta_id)):
+            raise NoSePuedeAprobar(INVENTARIO_SIN_XML)
         if m.cuenta_id != int(cuenta_id):
             corregida = corregida or m.cuenta_id is not None
             m.cuenta_id = int(cuenta_id)
@@ -273,9 +296,18 @@ def aprobar_lote(empresa, ids, usuario):
 
 
 def causar_pendientes(empresa, usuario=None):
-    """Causa todos los documentos importados de la empresa. Los que fallan quedan pendientes con su motivo."""
+    """
+    Causa los documentos importados de la empresa (con XML o solo del listado) y los que esperaban el XML.
+    Los que fallan quedan pendientes con su motivo (p. ej. inventario sin XML).
+    """
+    from django.db.models import Q
+
     hechos, pendientes = 0, 0
-    for d in Documento.objects.filter(empresa=empresa, estado=Documento.Estado.IMPORTADO, tiene_xml=True):
+    qs = Documento.objects.filter(
+        Q(estado=Documento.Estado.IMPORTADO) | Q(estado=Documento.Estado.PENDIENTE, motivo_pendiente="Falta XML"),
+        empresa=empresa,
+    )
+    for d in qs:
         try:
             causar(d, usuario)
             hechos += 1

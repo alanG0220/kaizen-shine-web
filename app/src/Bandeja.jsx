@@ -267,7 +267,7 @@ function EventosRadian({ docs, alTerminar }) {
       ...(modo === "ciclo" ? { ciclo_completo: true } : modo === "reclamo" ? { tipos: ["030", "032", "031"], motivo_reclamo: motivo } : { tipos: ["030"] }) };
     try {
       const r = await api("/api/radian/lote/", { method: "POST", body: JSON.stringify(cuerpo) });
-      alTerminar(`RADIAN: ${r.enviados} eventos aceptados por la DIAN${r.rechazados ? `, ${r.rechazados} rechazados` : ""}.${r.omitidos.length ? " " + r.omitidos.slice(0, 5).join(" · ") : ""}`, r.rechazados === 0);
+      alTerminar(`RADIAN: ${r.enviados} eventos aceptados por la DIAN${r.rechazados ? `, ${r.rechazados} rechazados` : ""}.${r.omitidos.length ? " " + r.omitidos.slice(0, 5).join(" · ") : ""}${r.avisos?.length ? " Atención: " + r.avisos.slice(0, 3).join(" · ") : ""}`, r.rechazados === 0);
     } catch (e) {
       alTerminar(e.message, false);
     } finally {
