@@ -12,7 +12,7 @@ const inicioMes = () => hoyISO().slice(0, 8) + "01";
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 const json = (ruta, metodo, datos) => api(ruta, { method: metodo, body: JSON.stringify(datos) });
 
-/** Libro contable de la empresa: comprobantes, balance de prueba, auxiliares, cierre de meses y arranque. */
+/** Libro contable de la empresa: comprobantes, balance de prueba, auxiliares, cierre de meses. Los saldos iniciales y la migración están en Administración › Cargas masivas. */
 export default function Contabilidad({ empresa, inicial }) {
   const [r, setR] = useState(null);
   const [vista, setVista] = useState(inicial || "libro");
@@ -42,7 +42,7 @@ export default function Contabilidad({ empresa, inicial }) {
         {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
           ["estados", "Estados financieros"], ["libros", "Libros"],
           ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"], ["ventas-pos", "Importación de ingresos"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
-          ...(r.puede_aprobar ? [["cierre", "Cierre de meses"], ["arranque", "Arranque"]] : [])]
+          ...(r.puede_aprobar ? [["cierre", "Cierre de meses"]] : [])]
           .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null), setBorrador(null))}>{n}</button>)}
       </div>
       {mensaje?.error && <p className="error">{mensaje.error}</p>}
@@ -65,7 +65,6 @@ export default function Contabilidad({ empresa, inicial }) {
       {vista === "activos" && <ActivosFijos puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "plan" && <PlanCuentas puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "cierre" && <Cierre resumen={r} setMensaje={setMensaje} recargar={recargar} />}
-      {vista === "arranque" && <Arranque resumen={r} setMensaje={setMensaje} recargar={recargar} />}
     </section>
   );
 }
@@ -694,8 +693,9 @@ function PlanCuentas({ puede, setMensaje }) {
   );
 }
 
-function Arranque({ resumen, setMensaje, recargar }) {
-  const [plan, setPlan] = useState(null);
+/** Saldos iniciales (antes «Arranque»): migración completa desde World Office o balance por tercero a la fecha de corte.
+ * Se muestra en Administración › Cargas masivas, junto con las demás cargas. */
+export function SaldosIniciales({ setMensaje, recargar = () => {} }) {
   const [saldos, setSaldos] = useState(null);
   const [corte, setCorte] = useState(`${new Date().getFullYear() - 1}-12-31`);
   const subir = async (ruta, archivo, extra = {}) => {
@@ -707,20 +707,12 @@ function Arranque({ resumen, setMensaje, recargar }) {
   return (
     <div className="arranque">
       <MigrarWO setMensaje={setMensaje} recargar={recargar} />
-      <form className="tarjeta" onSubmit={(e) => (e.preventDefault(), subir("/api/contabilidad/importar/plan/", plan)
-        .then((r) => (setMensaje({ ok: `Plan de cuentas: ${r.creadas} cuentas nuevas y ${r.actualizadas} actualizadas.` }), recargar()))
-        .catch((x) => setMensaje({ error: x.message })))}>
-        <h4>1. Plan de cuentas</h4>
-        <p className="ayuda">Excel con las columnas <b>código</b> y <b>nombre</b> (y opcional «acepta movimiento» sí/no), exportado de SIIGO o World Office.
-          Hoy la empresa tiene {resumen.cuentas} cuentas. Se puede volver a importar: actualiza sin duplicar.</p>
-        <input type="file" accept=".xlsx" onChange={(e) => setPlan(e.target.files[0])} /> <button disabled={!plan}>Importar plan</button>
-      </form>
       <form className="tarjeta" onSubmit={(e) => (e.preventDefault(), subir("/api/contabilidad/importar/saldos/", saldos, { fecha: corte })
         .then((r) => (setMensaje({ ok: `Saldos iniciales registrados en el comprobante ${r.clase}-${r.numero}.` }), recargar()))
         .catch((x) => setMensaje({ error: x.message })))}>
-        <h4>2. Saldos iniciales</h4>
+        <h4>Saldos iniciales desde Excel</h4>
         <p className="ayuda">Excel con <b>cuenta</b>, <b>NIT del tercero</b> (si la cuenta lo maneja), <b>débito</b> y <b>crédito</b>: el balance de prueba por tercero
-          a la fecha de corte. Debe cuadrar; si algo falla no se registra nada.</p>
+          a la fecha de corte. Debe cuadrar; si algo falla no se registra nada. Suba uno de los dos: la migración de World Office o este Excel.</p>
         <label>Fecha de corte <input type="date" value={corte} onChange={(e) => setCorte(e.target.value)} /></label>
         <input type="file" accept=".xlsx" onChange={(e) => setSaldos(e.target.files[0])} /> <button disabled={!saldos}>Registrar saldos</button>
       </form>
