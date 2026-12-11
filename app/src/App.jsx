@@ -221,7 +221,7 @@ export default function App() {
     ...(yo.cliente ? [{ id: "portal", nombre: "Mi portal" }] : []),
     ...(empresa ? [{ id: "inicio", nombre: "Inicio" }] : []),
     ...(!yo.cliente ? [{ id: "tareas", nombre: "Tareas" }] : []),
-    { id: "documentos", nombre: "Causación", modulo: "CONT" },
+    { id: "documentos", nombre: "Causación automática DIAN", modulo: "CONT" },
     ...(!yo.cliente ? [{ id: "contabilidad", nombre: "Contabilidad", modulo: "CONT" }] : []),
     { id: "productos", nombre: "Productos", modulo: "COST" },
     { id: "produccion", nombre: "Producción", modulo: "COST" },
