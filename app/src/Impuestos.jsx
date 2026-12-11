@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, descargar, enviar } from "./api";
 
 const pesos = (v) => (v == null ? "—" : Number(v).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }));
 const IMPUESTOS = [["fuente", "Retención en la fuente (350)"], ["iva", "IVA (300)"], ["inc", "Impuesto al consumo (310)"],
@@ -23,6 +23,10 @@ export function LiquidacionImpuestos({ setMensaje }) {
     .catch((e) => setMensaje({ error: e.message }));
   useEffect(() => { liquidar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const c = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const pdf = () => descargar(`/api/contabilidad/impuestos/liquidacion/?${new URLSearchParams({ ...f, formato: "pdf" })}`,
+    `borrador-${r?.formulario || f.impuesto}-${f.desde.slice(0, 7)}.pdf`).catch((e) => setMensaje({ error: e.message }));
+  const cambiarGrupo = (cuenta, grupo) => enviar("/api/contabilidad/impuestos/grupos-simple/", { [cuenta]: Number(grupo) })
+    .then(liquidar).catch((e) => setMensaje({ error: e.message }));
   return (
     <div className="tarjeta">
       <h4>Liquidación de impuestos desde la contabilidad</h4>
@@ -32,7 +36,8 @@ export function LiquidacionImpuestos({ setMensaje }) {
         <label>Hasta <input type="date" value={f.hasta} onChange={c("hasta")} /></label>
         {(f.impuesto === "ica" || f.impuesto === "simple") &&
           <label>Tarifa {f.impuesto === "ica" ? "(por mil)" : "(%)"} <input value={f.tarifa} onChange={c("tarifa")} placeholder={f.impuesto === "ica" ? "Ej. 11.04" : "Ej. 1.8"} /></label>}
-        <div className="acciones"><button onClick={liquidar}>Liquidar</button></div>
+        <div className="acciones"><button onClick={liquidar}>Liquidar</button>
+          {r && <button className="secundario" onClick={pdf}>Borrador PDF</button>}</div>
       </div>
       {r && (
         <>
@@ -42,6 +47,18 @@ export function LiquidacionImpuestos({ setMensaje }) {
             <tr><td><b>Valor a declarar (a miles)</b></td><td className="num"><b>{pesos(r.a_pagar)}</b></td></tr>
           </tbody></table>
           {r.notas.map((n) => <p key={n} className="ayuda">⚠ {n}</p>)}
+          {r.cuentas_simple?.length > 0 && (
+            <details>
+              <summary>Grupo del SIMPLE de cada cuenta de ingresos (casillas 26 a 33)</summary>
+              <table className="tabla"><thead><tr><th>Cuenta</th><th className="num">Ingresos</th><th>Grupo (art. 908)</th></tr></thead>
+                <tbody>{r.cuentas_simple.map((x) => (
+                  <tr key={x.cuenta}><td>{x.cuenta} {x.nombre}</td><td className="num">{pesos(x.valor)}</td>
+                    <td><select value={x.grupo} onChange={(e) => cambiarGrupo(x.cuenta, e.target.value)}>
+                      {Object.entries(r.grupos_simple).map(([g, n]) => <option key={g} value={g}>{g}. {n}</option>)}</select></td></tr>
+                ))}</tbody></table>
+              <p className="ayuda">Queda guardado para esta empresa. Si hay ingresos de varios grupos, la tarifa que se usa es la más alta (art. 908 par. 5).</p>
+            </details>
+          )}
           <p className="ayuda">Es el borrador desde los libros: el contador lo revisa y presenta en el portal correspondiente. Lo declarado se registra en la tarea (valor pagado y número de formulario) y se compara en Administración › Declaraciones.</p>
         </>
       )}

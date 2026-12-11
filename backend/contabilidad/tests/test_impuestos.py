@@ -81,3 +81,45 @@ class ImpuestosTest(TestCase):
         self.assertEqual(filas[("fuente", "Abril 2026")]["estado"], "Vencida sin declarar")
         res = {r["impuesto"]: r for r in d["resumen"]}
         self.assertEqual((res["fuente"]["periodos"], res["fuente"]["alertas"]), (2, 1))
+
+
+class SimpleTest(TestCase):
+    """Anticipo SIMPLE (formulario 2593): ingresos por grupo, descuento de pensión del empleador y borrador PDF."""
+
+    def setUp(self):
+        ImpuestosTest.setUp(self)  # mismos datos base, sin repetir sus pruebas
+        cta = lambda c: CuentaPUC.objects.filter(empresa=self.e, codigo__startswith=c, movimiento=True, activa=True).order_by("codigo").first()  # noqa: E731
+        L = S.Linea
+        # Venta de comercio (grupo 2) y aporte a pensión del empleador pagado por planilla
+        S.contabilizar(self.e, date(2026, 3, 20), Clase.MANUAL, [L(cuenta=self.banco, debito=D(500000)),
+                       L(cuenta=cta("4135"), credito=D(500000))], "Venta de mercancía")
+        pension = cta("510570") or CuentaPUC.objects.create(empresa=self.e, codigo="51057001", nombre="Aportes pensión")
+        S.contabilizar(self.e, date(2026, 3, 30), Clase.NOMINA, [L(cuenta=pension, debito=D(30000)),
+                       L(cuenta=self.banco, credito=D(30000))], "Aportes pensión marzo")
+
+    def casillas(self, r):
+        return {x["nombre"].split(".")[0]: x["valor"] for x in r["renglones"] if x["nombre"][:2].isdigit()}
+
+    def test_grupos_descuento_y_total(self):
+        r = IM.liquidar(self.e, "simple", date(2026, 3, 1), date(2026, 4, 30), tarifa="4")
+        c = self.casillas(r)
+        self.assertEqual((c["30"], c["28"], c["38"]), (D(1000000), D(500000), D(1500000)))  # restaurante y comercio
+        self.assertEqual((c["41"], c["44"], c["46"], c["48"]), (D(60000), D(30000), D(30000), D(30000)))
+        self.assertEqual(r["total"], D(30000) + c["42"])
+        self.assertTrue(any("más alta" in n for n in r["notas"]))  # varios grupos: art. 908 par. 5
+        self.assertTrue(any("antes de presentar" in n for n in r["notas"]))
+        self.assertEqual({x["cuenta"]: x["grupo"] for x in r["cuentas_simple"]}, {"4135": 2, "4140": 3})
+
+    def test_grupo_editable_y_pdf(self):
+        r = self.c.post("/api/contabilidad/impuestos/grupos-simple/", {"4135": 1}, format="json")
+        self.assertEqual(r.data["4135"], 1)
+        self.assertEqual(self.c.post("/api/contabilidad/impuestos/grupos-simple/", {"5105": 1}, format="json").status_code, 400)
+        self.e.refresh_from_db()
+        r = IM.liquidar(self.e, "simple", date(2026, 3, 1), date(2026, 4, 30), tarifa="4")
+        self.assertEqual(self.casillas(r)["26"], D(500000))
+        pdf = self.c.get("/api/contabilidad/impuestos/liquidacion/?impuesto=simple&desde=2026-03-01&hasta=2026-04-30&tarifa=4&formato=pdf")
+        self.assertEqual((pdf.status_code, pdf["Content-Type"]), (200, "application/pdf"))
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        for imp in ("fuente", "iva"):  # todos los impuestos tienen borrador
+            r = self.c.get(f"/api/contabilidad/impuestos/liquidacion/?impuesto={imp}&desde=2026-03-01&hasta=2026-03-31&formato=pdf")
+            self.assertTrue(r.content.startswith(b"%PDF"))
