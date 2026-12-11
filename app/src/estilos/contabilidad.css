@@ -119,3 +119,13 @@ button.peligro { background: #e2445c; }
   header, nav, .vistas, .alarmas-trib, .no-imprimir { display: none !important; }
   .certificado { border: 0; margin: 0; }
 }
+
+.cierre .auditoria { margin-top: 1rem; border-top: 1px solid var(--borde, #ddd); padding-top: .75rem; }
+.cierre .auditoria .bueno { color: #1b7f3b; }
+.cierre .auditoria .malo { color: #b3261e; }
+.cierre .hallazgo { border-left: 4px solid #e0a800; padding: .4rem .75rem; margin: .5rem 0; background: #fffbea; border-radius: 4px; }
+.cierre .hallazgo.critico { border-left-color: #b3261e; background: #fdecea; }
+.cierre .hallazgo summary { cursor: pointer; }
+.cierre .hallazgo ul { margin: .25rem 0 0 1rem; font-size: .9em; }
+.cierre .justificar { display: grid; gap: .5rem; margin-top: .75rem; }
+.cierre .justificar textarea { width: 100%; }

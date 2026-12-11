@@ -314,26 +314,81 @@ function Auxiliar({ setMensaje }) {
 
 function Cierre({ resumen, setMensaje, recargar }) {
   const [anio, setAnio] = useState(new Date().getFullYear());
+  const [auditoria, setAuditoria] = useState(null);
+  const [justificacion, setJustificacion] = useState("");
+  const [ocupado, setOcupado] = useState(false);
   const estado = (m) => resumen.meses.find((x) => x.anio === anio && x.mes === m)?.cerrado;
-  const cambiar = (mes, cerrar) => {
-    if (cerrar && !confirm(`¿Cerrar ${MESES[mes - 1]} ${anio}? Ya no se podrán registrar movimientos en ese mes.`)) return;
-    json("/api/contabilidad/periodos/", "POST", { anio, mes, cerrar })
-      .then(() => (setMensaje({ ok: `${MESES[mes - 1]} ${anio} ${cerrar ? "cerrado" : "reabierto"}.` }), recargar()))
+  const auditar = (mes) => {
+    setOcupado(true);
+    setJustificacion("");
+    return api(`/api/contabilidad/auditoria/?anio=${anio}&mes=${mes}`)
+      .then((a) => (setAuditoria(a), a))
+      .catch((e) => setMensaje({ error: e.message }))
+      .finally(() => setOcupado(false));
+  };
+  const cambiar = async (mes, cerrar, conJustificacion = "") => {
+    if (cerrar && !conJustificacion) {
+      const a = await auditar(mes);
+      if (!a) return;
+      if (a.criticos) {
+        setMensaje({ error: `${MESES[mes - 1]} ${anio} tiene ${a.criticos} hallazgo(s) crítico(s): corríjalos antes de cerrar.` });
+        return;
+      }
+      if (!confirm(`¿Cerrar ${MESES[mes - 1]} ${anio}? Ya no se podrán registrar movimientos en ese mes.`)) return;
+    }
+    json("/api/contabilidad/periodos/", "POST", { anio, mes, cerrar, justificacion: conJustificacion })
+      .then(() => (setMensaje({ ok: `${MESES[mes - 1]} ${anio} ${cerrar ? "cerrado" : "reabierto"}.` }), setAuditoria(null), recargar()))
       .catch((e) => setMensaje({ error: e.message }));
   };
   return (
     <div className="tarjeta cierre">
       <div className="barra"><h4>Meses de {anio}</h4>
         <div><button className="secundario" onClick={() => setAnio(anio - 1)}>‹</button> <button className="secundario" onClick={() => setAnio(anio + 1)}>›</button></div></div>
-      <p className="ayuda">Un mes cerrado no admite movimientos: las correcciones se hacen con un comprobante en un mes abierto. Solo el administrador reabre.</p>
+      <p className="ayuda">Antes de cerrar, Kaizen audita el mes. Con hallazgos <b>críticos</b> el mes no se cierra: se corrigen, o el administrador
+        cierra dejando una justificación que queda en la bitácora. Un mes cerrado no admite movimientos; solo el administrador reabre.</p>
       <div className="meses">
         {MESES.map((n, i) => (
           <div key={n} className={estado(i + 1) ? "mes cerrado" : "mes"}>
             <b>{n}</b><span>{estado(i + 1) ? "Cerrado" : "Abierto"}</span>
-            <button className="enlace" onClick={() => cambiar(i + 1, !estado(i + 1))}>{estado(i + 1) ? "Reabrir" : "Cerrar"}</button>
+            <button className="enlace" disabled={ocupado} onClick={() => auditar(i + 1)}>Auditar</button>
+            <button className="enlace" disabled={ocupado} onClick={() => cambiar(i + 1, !estado(i + 1))}>{estado(i + 1) ? "Reabrir" : "Cerrar"}</button>
           </div>
         ))}
       </div>
+      {auditoria && <ResultadoAuditoria a={auditoria} justificacion={justificacion} setJustificacion={setJustificacion}
+        cerrar={() => cambiar(auditoria.mes, true, justificacion)} cerrado={estado(auditoria.mes)} />}
+    </div>
+  );
+}
+
+const MIN_JUSTIFICACION = 20;
+
+function ResultadoAuditoria({ a, justificacion, setJustificacion, cerrar, cerrado }) {
+  const pesos = (v) => Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+  return (
+    <div className="auditoria">
+      <div className="barra">
+        <h4>Auditoría de {MESES[a.mes - 1]} {a.anio}</h4>
+        <span><b className={a.criticos ? "malo" : "bueno"}>{a.criticos} crítico(s)</b> · {a.advertencias} advertencia(s) · {a.reglas} reglas revisadas</span>
+      </div>
+      {!a.hallazgos.length && <p className="bueno">Sin hallazgos: el mes cumple todas las reglas.</p>}
+      {a.hallazgos.map((h, i) => (
+        <details key={i} className={`hallazgo ${h.gravedad === "CRITICO" ? "critico" : "advertencia"}`} open={h.gravedad === "CRITICO"}>
+          <summary><b>{h.gravedad === "CRITICO" ? "Crítico" : "Advertencia"}</b> · {h.titulo}{Number(h.valor) ? ` · ${pesos(h.valor)}` : ""}</summary>
+          <p>{h.detalle}</p>
+          {h.norma && <p className="ayuda">Norma: {h.norma}</p>}
+          {!!h.evidencia.length && <ul>{h.evidencia.slice(0, 20).map((ev, j) => <li key={j}>{ev.texto}</li>)}
+            {h.evidencia.length > 20 && <li>… y {h.evidencia.length - 20} más</li>}</ul>}
+        </details>
+      ))}
+      {!!a.errores?.length && <p className="ayuda">Reglas que no se pudieron revisar: {a.errores.join("; ")}</p>}
+      {a.criticos > 0 && !cerrado && (
+        <div className="justificar">
+          <label>Cierre con hallazgos (solo administrador). Justificación, mínimo {MIN_JUSTIFICACION} caracteres:
+            <textarea rows={3} value={justificacion} onChange={(e) => setJustificacion(e.target.value)} /></label>
+          <button disabled={justificacion.trim().length < MIN_JUSTIFICACION} onClick={cerrar}>Cerrar con justificación</button>
+        </div>
+      )}
     </div>
   );
 }

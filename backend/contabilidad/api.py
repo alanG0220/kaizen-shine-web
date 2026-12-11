@@ -203,7 +203,8 @@ def periodo(request):
     try:
         anio, mes = int(request.data["anio"]), int(request.data["mes"])
         assert 1 <= mes <= 12
-        p = S.cerrar_mes(e, anio, mes, request.user, cerrar)
+        p = S.cerrar_mes(e, anio, mes, request.user, cerrar, justificacion=request.data.get("justificacion", ""),
+                         es_admin=rol_en(request, e) == "ADM")
     except (KeyError, ValueError, AssertionError):
         return _error("Indique el año y el mes.")
     except S.ErrorContable as err:
@@ -932,3 +933,20 @@ def exogena_configuracion(request):
     return Response({"mapeo": c.mapeo, "topes": c.topes, "validada_en": c.validada_en,
                      "validada_por": c.validada_por.get_username() if c.validada_por_id else "",
                      "formatos": [{"formato": f, "nombre": v["nombre"], "con_concepto": v["con_concepto"]} for f, v in EX.FORMATOS.items()]})
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def auditoria(request):
+    """?anio&mes — auditoría estricta del mes: hallazgos críticos (bloquean el cierre) y advertencias, con su norma y evidencia."""
+    from .auditoria import auditar
+
+    e = _empresa(request)
+    hoy = date.today()
+    try:
+        anio = int(request.query_params.get("anio") or hoy.year)
+        mes = int(request.query_params.get("mes") or hoy.month)
+        assert 1 <= mes <= 12
+    except (ValueError, AssertionError):
+        return _error("Indique el año y el mes.")
+    return Response(auditar(e, anio, mes))

@@ -118,8 +118,24 @@ def anular(comprobante, motivo, usuario=None, fecha=None):
     return reverso
 
 
-def cerrar_mes(empresa, anio, mes, usuario, cerrar=True):
+def cerrar_mes(empresa, anio, mes, usuario, cerrar=True, justificacion="", es_admin=False):
+    """Cierra o reabre un mes. Antes de cerrar corre la auditoría estricta: con hallazgos críticos no se cierra, salvo que
+    el administrador escriba una justificación (queda en la bitácora con su nombre)."""
     p, _ = Periodo.objects.get_or_create(empresa=empresa, anio=anio, mes=mes)
+    if cerrar:
+        from .auditoria import MIN_JUSTIFICACION, auditar
+
+        a = auditar(empresa, anio, mes)
+        if a["criticos"]:
+            titulos = "; ".join(h["titulo"] for h in a["hallazgos"] if h["gravedad"] == "CRITICO")
+            justificacion = " ".join(str(justificacion or "").split())
+            if not es_admin or len(justificacion) < MIN_JUSTIFICACION:
+                raise ErrorContable(f"La auditoría encontró {a['criticos']} hallazgos críticos: {titulos}. Corríjalos antes de cerrar; "
+                                    f"solo el administrador puede cerrar igual, justificando por escrito (mínimo {MIN_JUSTIFICACION} caracteres).")
+            from actividad.models import Evento, registrar
+
+            registrar(usuario, Evento.Accion.APROBAR, empresa=empresa,
+                      cantidad=a["criticos"], detalle=f"Cierre {mes:02d}/{anio} con hallazgos críticos ({titulos[:300]}). Justificación: {justificacion[:500]}")
     if cerrar and Pendiente.objects.filter(empresa=empresa).exists():
         fechas = [x for x in _fechas_pendientes(empresa) if (x.year, x.month) == (anio, mes)]
         if fechas:
