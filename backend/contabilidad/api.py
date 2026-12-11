@@ -1269,6 +1269,9 @@ def consolidado(request):
     if nivel not in (1, 2, 4, 6):
         return _error("Nivel no válido (1, 2, 4 o 6).")
     return Response(consolidar(visibles.order_by("razon_social"), desde, hasta, nivel, request.query_params.get("eliminar") == "1"))
+
+
+@api_view(["GET"])
 @permission_classes(PERMISOS)
 def auditoria(request):
     """?anio&mes — auditoría estricta del mes: hallazgos críticos (bloquean el cierre) y advertencias, con su norma y evidencia."""
