@@ -33,7 +33,10 @@ _IGNORAR = re.compile(r"^(#|Total para|Código Nombre Cuenta|Fecha y Hora de Imp
 CIUDADES = {"BOGOTA D.C.": "11001", "BOGOTA": "11001", "CARTAGENA": "13001", "MEDELLIN": "05001", "BARRANQUILLA": "08001",
             "CALI": "76001", "BUCARAMANGA": "68001", "ITAGUI": "05360", "MONTERIA": "23001", "SANTA MARTA": "47001",
             "ENVIGADO": "05266", "SABANETA": "05631", "CHIA": "25175", "SOACHA": "25754", "PEREIRA": "66001",
-            "MANIZALES": "17001", "CUCUTA": "54001", "VILLAVICENCIO": "50001", "SINCELEJO": "70001", "VALLEDUPAR": "20001"}
+            "MANIZALES": "17001", "CUCUTA": "54001", "VILLAVICENCIO": "50001", "SINCELEJO": "70001", "VALLEDUPAR": "20001",
+            "BOGOTA D C": "11001", "BOGOTA DC": "11001", "COTA": "25214", "MOSQUERA": "25473", "FUNZA": "25286",
+            "MADRID": "25430", "ZIPAQUIRA": "25899", "TURBACO": "13836", "VILLA DE LEYVA": "15407", "TUNJA": "15001",
+            "IBAGUE": "73001", "NEIVA": "41001", "PASTO": "52001", "ARMENIA": "63001", "RIONEGRO": "05615"}
 
 
 def normalizar(texto):
@@ -46,15 +49,59 @@ def _num(texto):
 
 
 # ---------------------------------------------------------------------------------------------- terceros
+def _terceros_en_columnas(filas):
+    """
+    Formatos con la identificación y el nombre en columnas separadas:
+    - Exportación de direcciones de WO: Identificacion, DV, Pertenece A, Dirección, Teléfono1, Movil1, Ciudad…
+    - Plantilla de terceros de Kaizen: NIT, DV, Nombre, Dirección, Municipio (código DANE), Teléfono…
+    Devuelve None si no es ninguno.
+    """
+    for i, f in enumerate(filas[:10]):
+        t = [normalizar(x) for x in (f or [])]
+        if "IDENTIFICACION" in t and "PERTENECE A" in t:
+            c = {k: t.index(k) for k in ("IDENTIFICACION", "DV", "PERTENECE A", "DIRECCION", "CIUDAD", "TELEFONO1",
+                                         "MOVIL1", "IDTIPOIDENTIFICACION", "PRINCIPAL") if k in t}
+            nombre_col, nit_col = c["PERTENECE A"], c["IDENTIFICACION"]
+        elif "NIT" in t and "NOMBRE" in t:
+            c = {k: t.index(k) for k in ("NIT", "DV", "NOMBRE", "DIRECCION", "TELEFONO", "MUNICIPIO (CODIGO DANE)",
+                                         "TIPO PERSONA") if k in t}
+            nombre_col, nit_col = c["NOMBRE"], c["NIT"]
+        else:
+            continue
+        cuerpo = [list(x) + [None] * 20 for x in filas[i + 1:] if x]
+        if "PRINCIPAL" in c:  # la dirección principal primero (WO repite el tercero por dirección)
+            cuerpo.sort(key=lambda x: x[c["PRINCIPAL"]] != -1)
+        salida, vistos = [], set()
+        for x in cuerpo:
+            nit = "".join(ch for ch in str(x[nit_col] or "") if ch.isdigit())
+            nombre = " ".join(str(x[nombre_col] or "").split())
+            if not nit or not nombre or nit in vistos:
+                continue
+            vistos.add(nit)
+            v = lambda k: " ".join(str(x[c[k]] or "").split()) if k in c else ""  # noqa: E731
+            ciudad = v("CIUDAD")
+            tipo = v("IDTIPOIDENTIFICACION").upper() or ("NIT" if normalizar(v("TIPO PERSONA")).startswith("JURIDICA") or v("DV") else "CC")
+            telefono = next((y for y in (v("MOVIL1"), v("TELEFONO1"), v("TELEFONO")) if y and y not in ("0", "None")), "")
+            salida.append({"nit": nit, "dv": v("DV") if v("DV").isdigit() else "", "tipo_documento": tipo, "nombre": nombre,
+                           "direccion": v("DIRECCION"), "telefono": telefono, "ciudad": ciudad,
+                           "municipio": v("MUNICIPIO (CODIGO DANE)") or CIUDADES.get(normalizar(ciudad), "")})
+        return salida
+    return None
+
+
 def leer_terceros(archivo):
     """[{nit, dv, tipo_documento, nombre, direccion, telefono, municipio, ciudad}] del listado de WO."""
     import openpyxl
 
     wb = openpyxl.load_workbook(archivo, read_only=True, data_only=True)
     filas = list(wb.worksheets[0].iter_rows(values_only=True))
+    alternativo = _terceros_en_columnas(filas)
+    if alternativo is not None:
+        return alternativo
     inicio = next((i for i, f in enumerate(filas[:15]) if f and "Identificacion" in [normalizar(x).title() for x in f if x]), None)
     if inicio is None:
-        raise ErrorContable("El Excel de terceros no tiene el encabezado de WO (Nombre, Identificación, Dirección…).")
+        raise ErrorContable("No se reconoce el Excel de terceros. Se reciben: el «Listado de terceros» de World Office, "
+                            "su exportación de direcciones, o la plantilla de terceros de Kaizen.")
     titulos = [normalizar(x) for x in filas[inicio]]
     col = {k: titulos.index(k) for k in ("NOMBRE", "IDENTIFICACION", "DIRECCION", "TELEFONOS", "CIUDAD") if k in titulos}
     salida, vistos = [], set()
@@ -179,16 +226,53 @@ def debito_credito(codigo, saldo):
 
 
 # ---------------------------------------------------------------------------------------------- migración
+SIGLAS_SOCIETARIAS = {"SAS", "SA", "LTDA", "EU", "ESP", "SCA", "SCS", "BIC", "ZOMAC"}
+
+
+def _palabras(clave):
+    """Palabras del nombre sin letras sueltas ni la sigla societaria («S.A.S.», «SAS», «LTDA» cuentan igual)."""
+    return frozenset(w for w in clave.split() if (len(w) > 1 or w.isdigit()) and w not in SIGLAS_SOCIETARIAS)
+
+
 def _buscar(por_nombre, nombre):
-    """Por nombre exacto; si WO lo cortó en el PDF, por el inicio del nombre cuando hay uno solo que coincide."""
+    """
+    Busca el tercero del balance en el listado.
+    1. Nombre exacto.
+    2. Mismas palabras en otro orden: el balance de WO imprime a las personas «APELLIDOS NOMBRES» y el
+       listado «NOMBRES APELLIDOS».
+    3. Si WO cortó el nombre en el PDF: por el inicio, o porque todas sus palabras completas están en un
+       solo tercero (sin la última, que puede venir cortada).
+    Solo se acepta cuando el resultado es un único NIT.
+    """
     clave = normalizar(nombre)
     if clave in por_nombre:
         return por_nombre[clave]
+
+    def unico(candidatos):
+        return candidatos[0] if candidatos and len({c["nit"] for c in candidatos}) == 1 else None
+
+    indice = _INDICES.get(id(por_nombre))
+    if indice is None or indice[0] is not por_nombre or indice[1] != len(por_nombre):
+        indice = (por_nombre, len(por_nombre), [(k, _palabras(k), v) for k, v in por_nombre.items()])
+        _INDICES.clear()
+        _INDICES[id(por_nombre)] = indice
+    filas = indice[2]
+    mias = _palabras(clave)
+    if len(mias) >= 2:
+        r = unico([v for k, p, v in filas if p == mias])
+        if r:
+            return r
     if len(clave) >= 20:
-        candidatos = [v for k, v in por_nombre.items() if k.startswith(clave)]
-        if len({c["nit"] for c in candidatos}) == 1:
-            return candidatos[0]
+        r = unico([v for k, p, v in filas if k.startswith(clave)])
+        if r:
+            return r
+        completas = _palabras(" ".join(clave.split()[:-1]))
+        if len(completas) >= 3:
+            return unico([v for k, p, v in filas if completas <= p])
     return None
+
+
+_INDICES = {}  # palabras precalculadas del listado de la migración en curso
 
 
 def migrar(empresa, archivo_terceros, contenido_balance, fecha, *, registrar=False, incluir_resultados=True, usuario=None):

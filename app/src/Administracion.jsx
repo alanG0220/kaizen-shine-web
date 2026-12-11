@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, descargar } from "./api";
 import { ConciliacionDeclaraciones } from "./Impuestos";
 import "./estilos/administracion.css";
@@ -77,11 +77,14 @@ function Carga({ carga, yo, setMensaje }) {
   const [actualizar, setActualizar] = useState(false);
   const [resultado, setResultado] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+  const campo = useRef(null);
 
   async function subir(registrar) {
-    if (!archivo) return setMensaje({ error: true, texto: "Elija el archivo de Excel." });
+    // El campo puede mostrar un archivo que el estado perdió (p. ej., al cambiar de empresa): se toma del campo
+    const elegido = archivo || campo.current?.files?.[0];
+    if (!elegido) return setMensaje({ error: true, texto: "Elija el archivo de Excel." });
     const f = new FormData();
-    f.append("archivo", archivo);
+    f.append("archivo", elegido);
     if (registrar) f.append("registrar", "1");
     if (actualizar) f.append("actualizar", "1");
     setOcupado(true);
@@ -107,7 +110,8 @@ function Carga({ carga, yo, setMensaje }) {
           Descargar plantilla
         </button>
       )}
-      <input type="file" accept=".xlsx,.xlsm" onChange={(e) => (setArchivo(e.target.files[0]), setResultado(null))} />
+      <input ref={campo} type="file" accept=".xlsx,.xlsm" onClick={(e) => { e.target.value = ""; }}
+        onChange={(e) => (setArchivo(e.target.files[0]), setResultado(null))} />
       {carga.id === "terceros" && yo.plataforma && (
         <label><input type="checkbox" checked={actualizar} onChange={(e) => setActualizar(e.target.checked)} /> Reemplazar datos de terceros existentes</label>
       )}

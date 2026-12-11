@@ -147,3 +147,45 @@ class MigracionWOTest(TestCase):
         self.assertEqual((r.status_code, r.data["registrado"]["numero"]), (201, 1))
         r = self.conta.post("/api/contabilidad/migrar-wo/", {"fecha": "2026-11-30"}, format="multipart")
         self.assertIn("PDF", r.data["error"])
+
+
+class NombresYFormatosTest(TestCase):
+    def test_nombre_en_otro_orden_y_cortado(self):
+        from contabilidad.migracion_wo import _buscar, normalizar
+
+        lst = [{"nit": "1", "nombre": "DIANA MARCELA AGUIRRE SILVA"}, {"nit": "2", "nombre": "WILSON CARDONA VAQUERO"},
+               {"nit": "3", "nombre": "DEISY CAMILA CARDONA VAQUERO"}, {"nit": "4", "nombre": "PROVEEDOR FICTICIO S.A.S."}]
+        pn = {normalizar(t["nombre"]): t for t in lst}
+        casos = {"AGUIRRE SILVA DIANA MARCELA": "1", "CARDONA VAQUERO WILSON": "2", "PROVEEDOR FICTICIO SAS": "4",
+                 "CARDONA VAQUERO": None,  # ambiguo: dos personas
+                 "CARDONA VAQUERO DEISY CAM": "3"}  # cortado por WO
+        for nombre, nit in casos.items():
+            r = _buscar(pn, nombre)
+            self.assertEqual(r and r["nit"], nit, nombre)
+
+    def test_exportacion_de_direcciones_y_plantilla_kaizen(self):
+        import io
+
+        import openpyxl
+
+        from contabilidad.migracion_wo import leer_terceros
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["IdTerceroDireccion", "IdTipoIdentificacion", "Identificacion", "DV", "Pertenece A", "Tipo de Dirección",
+                   "Dirección", "Principal", "Codigo Postal", "Teléfono1", "Teléfono2", "Movil1", "Movil2", "EMail", "EMail 2",
+                   "EMail 3", "Apartado Aéreo", "Ciudad"])
+        ws.append([2, "NIT", "900555444", "3", "PROVEEDOR  FICTICIO SAS", "Otra", "CL 2", 0, "", "601", None, None, None, "", "", "", "", "Medellín"])
+        ws.append([1, "NIT", "900555444", "3", "PROVEEDOR  FICTICIO SAS", "Empresa", "CL 1", -1, "", "601", None, "300", None, "", "", "", "", "Bogota D.C."])
+        ws.append([3, "CC", "1020304050", "", "PERSONA FICTICIA", "Empresa", "KR 3", -1, "", "602", None, None, None, "", "", "", "", "Cota"])
+        b = io.BytesIO(); wb.save(b); b.seek(0)
+        t = leer_terceros(b)
+        self.assertEqual([(x["nit"], x["dv"], x["tipo_documento"], x["nombre"], x["direccion"], x["telefono"], x["municipio"]) for x in t],
+                         [("900555444", "3", "NIT", "PROVEEDOR FICTICIO SAS", "CL 1", "300", "11001"),
+                          ("1020304050", "", "CC", "PERSONA FICTICIA", "KR 3", "602", "25214")])
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["NIT", "DV", "Nombre", "Tipo persona", "Dirección", "Municipio (código DANE)", "Teléfono", "Correo"])
+        ws.append(["900555444", "3", "PROVEEDOR FICTICIO SAS", "Jurídica", "CL 1", "13001", "601", ""])
+        b = io.BytesIO(); wb.save(b); b.seek(0)
+        self.assertEqual(leer_terceros(b)[0]["municipio"], "13001")
