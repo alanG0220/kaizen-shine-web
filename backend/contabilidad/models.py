@@ -23,6 +23,8 @@ class Clase(models.TextChoices):
     ACTIVOS = "ACF", "Activos fijos (depreciación y bajas)"
     ABONOS = "ABO", "Abonos de tarjetas y plataformas"
     BANCOS = "NBA", "Notas bancarias (conciliación)"
+    RECIBO = "RC", "Recibo de caja"
+    EGRESO = "CE", "Comprobante de egreso"
 
 
 class Periodo(models.Model):

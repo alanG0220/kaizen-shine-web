@@ -154,6 +154,36 @@ class ApiContabilidadTest(TestCase):
         self.assertEqual(self.conta.post("/api/contabilidad/periodos/", {"anio": 2027, "mes": 1, "cerrar": False},
                                          format="json").status_code, 403)  # reabrir: solo el administrador
 
+    def test_egreso_paga_al_proveedor_y_sale_de_la_cartera(self):
+        prov = Tercero.objects.create(nit="900555444", nombre="Proveedor Ficticio SAS")
+        cxp = CuentaPUC.objects.create(empresa=self.e, codigo="220505", nombre="Proveedores")
+        causa = [{"cuenta": self.gasto.id, "debito": "80000"},
+                 {"cuenta": cxp.id, "credito": "80000", "tercero": prov.id, "documento": "FE-9"}]
+        self.aux.post("/api/contabilidad/comprobantes/", {"fecha": "2027-02-01", "descripcion": "Compra", "lineas": causa}, format="json")
+        doc = self.aux.get("/api/contabilidad/cartera/?tipo=CXP&corte=2027-02-28").data["terceros"][0]["documentos"][0]
+        self.assertEqual((doc["documento"], doc["cuenta"]["codigo"]), ("FE-9", "220505"))  # la cuenta para armar el egreso
+        pago = [{"cuenta": cxp.id, "debito": "80000", "tercero": prov.id, "documento": "FE-9"},
+                {"cuenta": self.gasto.id, "credito": "80000"}]
+        r = self.aux.post("/api/contabilidad/comprobantes/", {"clase": "CE", "fecha": "2027-02-10", "descripcion": "Pago",
+                                                              "lineas": pago}, format="json")
+        self.assertIn("caja o bancos", r.data["error"])  # un egreso sin salida de caja o bancos no es egreso
+        pago[1]["cuenta"] = self.caja.id
+        r = self.aux.post("/api/contabilidad/comprobantes/", {"clase": "CE", "fecha": "2027-02-10", "descripcion": "Pago",
+                                                              "lineas": pago}, format="json")
+        self.assertEqual((r.status_code, r.data["clase"], r.data["numero"]), (201, "CE", 1))  # numeración propia
+        self.assertEqual(self.aux.get("/api/contabilidad/cartera/?tipo=CXP&corte=2027-02-28").data["terceros"], [])
+
+    def test_recibo_de_caja(self):
+        cli = Tercero.objects.create(nit="900666777", nombre="Cliente Ficticio SAS")
+        cxc = CuentaPUC.objects.create(empresa=self.e, codigo="130505", nombre="Clientes")
+        r = self.aux.post("/api/contabilidad/comprobantes/", {"clase": "RC", "fecha": "2027-02-10", "descripcion": "Recaudo", "lineas": [
+            {"cuenta": self.caja.id, "debito": "30000"}, {"cuenta": cxc.id, "credito": "30000", "tercero": cli.id, "documento": "FV-1"}]},
+            format="json")
+        self.assertEqual((r.status_code, r.data["clase"]), (201, "RC"))
+        r = self.aux.post("/api/contabilidad/comprobantes/", {"clase": "RC", "fecha": "2027-02-10", "descripcion": "x", "lineas": [
+            {"cuenta": self.caja.id, "credito": "30000"}, {"cuenta": cxc.id, "debito": "30000"}]}, format="json")
+        self.assertIn("débito a una cuenta de caja", r.data["error"])
+
     def test_aislamiento(self):
         otra = P.empresa(self.org, "900333444", programa="KAI")
         ajena = CuentaPUC.objects.create(empresa=otra, codigo="110505", nombre="Caja")
