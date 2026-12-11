@@ -127,8 +127,8 @@ def leer(archivo):
     if "VENTABRUTA" in texto:
         return _soft(filas)
     r = Reporte(sistema="")
-    r.errores.append("No reconozco el reporte. Se reciben: Gama «Reporte Ventas por Punto», SoftRestaurant «Reporte de "
-                     "ventas por día sin impuestos» e Intuipos «Reporte matriz de caja x día», en Excel (.xlsx).")
+    r.errores.append("No reconozco el reporte. Se reciben, en Excel (.xlsx), los reportes de ventas por punto, de ventas por "
+                     "día sin impuestos o la matriz de caja por día del sistema de punto de venta.")
     return r
 
 

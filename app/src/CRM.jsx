@@ -110,7 +110,7 @@ function FormProspecto({ inicial, res, guardar, cerrar }) {
         <label>Correo <input type="email" value={d.correo} onChange={c("correo")} /></label>
         <label>Ciudad <input value={d.ciudad} onChange={c("ciudad")} /></label>
         <label>Sector <input value={d.sector} onChange={c("sector")} placeholder="Restaurante, tienda…" /></label>
-        <label>Programa que usa hoy <input value={d.sistema_actual} onChange={c("sistema_actual")} placeholder="SIIGO, World Office, Intuipos…" /></label>
+        <label>Programa que usa hoy <input value={d.sistema_actual} onChange={c("sistema_actual")} placeholder="Programa contable o POS que usa hoy" /></label>
         <label>¿Cómo llegó? <select value={d.origen} onChange={c("origen")}>{res.origen_opciones.map((o) => <option key={o.codigo} value={o.codigo}>{o.nombre}</option>)}</select></label>
         <label>Empresas o puntos <input type="number" min="1" value={d.empresas} onChange={c("empresas")} /></label>
         <label>Valor mensual estimado <input type="number" min="0" value={d.valor_mensual} onChange={c("valor_mensual")} /></label>
