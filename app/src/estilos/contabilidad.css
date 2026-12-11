@@ -124,3 +124,7 @@ button.peligro { background: #e2445c; }
 .cartera .barra-seleccion span { margin-right: auto; }
 .nuevo-comprobante select { width: 100%; min-width: 0; }
 @media (max-width: 700px) { .nuevo-comprobante .cabecera { grid-template-columns: 1fr; } }
+.estados-financieros .hoja-ef.ancha { max-width: none; }
+.estados-financieros .desplazable { overflow-x: auto; }
+.estados-financieros .desplazable .tabla-ef td.num, .estados-financieros .desplazable .tabla-ef th.num { white-space: nowrap; min-width: 110px; }
+.estados-financieros .desplazable .tabla-ef td:nth-child(2) { min-width: 240px; }

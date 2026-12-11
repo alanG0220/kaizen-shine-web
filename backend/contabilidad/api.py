@@ -928,7 +928,12 @@ def estados_financieros(request):
     if desde > corte:
         return _error("La fecha inicial es posterior al corte.")
     nivel = _nivel(request, 4)
-    nivel = nivel if nivel in (2, 4, 6) else 4
+    nivel = nivel if nivel in (2, 4, 6, 8) else 4  # 8: auxiliar (cuenta de movimiento)
+    if request.query_params.get("vista") == "mensual":
+        datos = EF.estados_mensuales(e, desde, corte, nivel)
+        if request.query_params.get("formato") == "xlsx":
+            return _xlsx(EF.excel_mensual(datos), f"estados-financieros-mes-a-mes-{e.nit}-{corte}")
+        return Response(datos)
     datos = EF.estados(e, corte, desde, nivel, comparar=request.query_params.get("comparar", "1") != "0")
     if request.query_params.get("formato") == "xlsx":
         return _xlsx(EF.excel(datos), f"estados-financieros-{e.nit}-{corte}")
