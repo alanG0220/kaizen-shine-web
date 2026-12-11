@@ -36,6 +36,45 @@ def listado(*filas):
     return buf.getvalue()
 
 
+def listado_completo(*filas):
+    """Como el Excel actual de la DIAN: con INC, retenciones y forma de pago, y valores con formato."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Tipo de documento", "CUFE/CUDE", "Folio", "Prefijo", "Forma de Pago", "Fecha Emisión", "NIT Emisor",
+               "Nombre Emisor", "NIT Receptor", "IVA", "INC", "Rete IVA", "Rete Renta", "Rete ICA", "Total", "Estado",
+               "Grupo"])
+    for f in filas:
+        ws.append(f)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+class ListadoCompletoTest(TestCase):
+    def setUp(self):
+        self.empresa = P.empresa(P.org(), "901000111", "Piloto")
+
+    def test_totales_forma_de_pago_y_tipo(self):
+        lst = listado_completo(
+            ["Factura electrónica", "cufe-a", "10", "FE", "Crédito", "05-11-2026", "900555444", "PROVEEDOR FICTICIO SAS",
+             "901000111", "19.000,00", "0", "0", "2.500,00", "0", "119.000,00", "Aprobado", "Recibido"],
+            ["Nota crédito electrónica", "cufe-b", "2", "NC", "Contado", "06/11/2026", "1020304050", "PERSONA FICTICIA",
+             "901000111", 0, 8000, 0, 0, 0, 108000, "Aprobado", "Recibido"],
+        )
+        r = importar(self.empresa, listado_bytes=lst)
+        self.assertEqual((r.nuevos, r.avisos, r.pendientes_sin_xml), (2, [], 2))
+        a = Documento.objects.get(cufe="cufe-a")
+        self.assertEqual((a.tipo, a.forma_pago, str(a.fecha)), ("FC", "2", "2026-11-05"))
+        self.assertEqual((a.subtotal, a.iva, a.inc, a.total, a.retenciones_informadas), (100000, 19000, 0, 119000, 2500))
+        self.assertEqual((a.tercero.dv, a.tercero.tipo_persona), ("3", "1"))  # NIT de empresa: DV calculado
+        b = Documento.objects.get(cufe="cufe-b")
+        self.assertEqual((b.tipo, b.forma_pago, b.subtotal, b.inc), ("NC", "1", 100000, 8000))
+        self.assertEqual(b.tercero.dv, "")  # cédula: no se inventa el DV
+        # Volver a subir no duplica
+        r = importar(self.empresa, listado_bytes=lst)
+        self.assertEqual((r.nuevos, Documento.objects.filter(empresa=self.empresa).count()), (0, 2))
+
+
 class LectorTest(TestCase):
     def test_lee_attached_document(self):
         f = leer(XML)
@@ -113,7 +152,9 @@ class ImportadorTest(TestCase):
         self.assertEqual(r.pendientes_sin_xml, 1)
         self.assertFalse(Documento.objects.filter(cufe="cufe-emitida").exists())
         pend = Documento.objects.get(cufe="cufe-sin-xml")
-        self.assertEqual((pend.estado, pend.motivo_pendiente), ("PEN", "Falta XML"))
+        # Solo en el listado: queda Importado con los totales del listado, listo para causarse a nivel de cuenta
+        self.assertEqual((pend.estado, pend.tiene_xml, pend.total, pend.subtotal), ("IMP", False, 50000, 50000))
+        self.assertEqual((pend.prefijo, pend.numero, str(pend.fecha)), ("ABC", "99", "2026-11-06"))
         # Llega el XML después: deja de estar pendiente
         self.assertTrue(Documento.objects.get(cufe="cufe-ejemplo-0001").en_listado_dian)
 

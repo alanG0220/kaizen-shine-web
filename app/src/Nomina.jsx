@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { api } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { api, descargar } from "./api";
 import "./estilos/nomina.css";
 
 const pesos = (v) => (v == null || v === "" ? "—" : Number(v).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }));
@@ -144,7 +144,7 @@ function Periodo({ id, resumen, recargar, setMensaje, alBorrar }) {
             <button disabled={trabajando} onClick={() => accion("liquidar", "Nómina liquidada.")}>{p.estado === "LIQ" ? "Volver a liquidar" : "Liquidar"}</button>
             {resumen.puede_aprobar && p.estado === "LIQ" && (
               <button disabled={trabajando || p.faltan_cuentas.length > 0} onClick={() => accion("aprobar", "Nómina aprobada y contabilizada.")}
-                title={p.faltan_cuentas.length ? "Configure las cuentas que faltan" : ""}>Aprobar y contabilizar</button>
+                title={p.faltan_cuentas.length ? "Complete los datos que faltan" : ""}>Aprobar y contabilizar</button>
             )}
           </div>
         )}
@@ -176,7 +176,7 @@ function Periodo({ id, resumen, recargar, setMensaje, alBorrar }) {
       {p.asiento.length > 0 && (
         <div className="tarjeta">
           <h4>{aprobado ? "Asiento contable" : "Asiento que se va a contabilizar"}</h4>
-          {p.faltan_cuentas.length > 0 && <p className="alerta">Faltan cuentas para: {p.faltan_cuentas.join(", ")}. Configúrelas en «Configuración».</p>}
+          {p.faltan_cuentas.length > 0 && <p className="alerta">Para aprobar falta: {p.faltan_cuentas.join(", ")}. Complete la ficha del empleado o «Configuración».</p>}
           <table className="tabla-nomina asiento-nomina">
             <thead><tr><th>Cuenta</th><th>Descripción</th><th>Débito</th><th>Crédito</th></tr></thead>
             <tbody>
@@ -304,8 +304,9 @@ const CAMPOS_EMPLEADO = [
   ["documento", "Documento", "texto", true], ["cargo", "Cargo", "texto"], ["correo", "Correo (desprendibles)", "correo"],
   ["contrato", "Contrato", "contrato"], ["fecha_ingreso", "Ingreso", "fecha", true], ["fecha_retiro", "Retiro", "fecha"],
   ["salario", "Salario mensual", "dinero", true], ["salario_integral", "Salario integral", "si"], ["clase_riesgo", "Riesgo ARL", "clase_riesgo"],
-  ["sede", "Centro de costo", "sede"], ["eps", "EPS", "texto"], ["fondo_pension", "Fondo de pensión", "texto"],
-  ["fondo_cesantias", "Fondo de cesantías", "texto"], ["caja", "Caja de compensación", "texto"], ["pensionado", "Pensionado", "si"],
+  ["area", "Área (gasto de administración, ventas o costo)", "area"],
+  ["sede", "Centro de costo", "sede"], ["eps", "EPS", "entidad:eps"], ["fondo_pension", "Fondo de pensión", "entidad:pension"],
+  ["fondo_cesantias", "Fondo de cesantías", "entidad:cesantias"], ["caja", "Caja (solo si es de otro departamento)", "entidad:caja"], ["pensionado", "Pensionado", "si"],
   ["dependientes", "Tiene dependientes (retención)", "si"], ["medicina_prepagada", "Medicina prepagada mensual", "dinero"],
   ["intereses_vivienda", "Intereses de vivienda mensuales", "dinero"], ["aportes_voluntarios", "Aportes voluntarios / AFC", "dinero"],
   ["activo", "Activo", "si"],
@@ -314,14 +315,20 @@ const CAMPOS_EMPLEADO = [
 function Empleados({ resumen, setMensaje }) {
   const [lista, setLista] = useState(null);
   const [editando, setEditando] = useState(null);
+  const [cargando, setCargando] = useState(false);
   const cargar = () => api("/api/nomina/empleados/").then(setLista).catch((e) => setMensaje({ error: e.message }));
   useEffect(() => { cargar(); }, []);
   if (!lista) return <p className="vacio">Cargando…</p>;
-  const nuevo = { tipo_documento: "13", contrato: "IND", clase_riesgo: "1", activo: true, salario_integral: false, pensionado: false,
+  const nuevo = { tipo_documento: "13", contrato: "IND", clase_riesgo: "1", area: "ADM", activo: true, salario_integral: false, pensionado: false,
     dependientes: false, medicina_prepagada: 0, intereses_vivienda: 0, aportes_voluntarios: 0 };
   return (
     <div className="empleados-nomina">
-      <div className="barra"><h3>Empleados ({lista.filter((x) => x.activo).length} activos)</h3><button onClick={() => setEditando(nuevo)}>+ Empleado</button></div>
+      <div className="barra"><h3>Empleados ({lista.filter((x) => x.activo).length} activos)</h3>
+        <span className="acciones">
+          {resumen.puede_aprobar && <button className="secundario" onClick={() => setCargando(!cargando)}>Cargar desde Excel</button>}
+          <button onClick={() => setEditando(nuevo)}>+ Empleado</button>
+        </span></div>
+      {cargando && <CargaEmpleados setMensaje={setMensaje} alTerminar={() => (setCargando(false), cargar())} />}
       {editando && <FichaEmpleado inicial={editando} resumen={resumen} cerrar={() => setEditando(null)}
         alGuardar={(x) => (setEditando(null), setMensaje({ ok: `${x.nombre} guardado.` }), cargar())} />}
       <div className="desliza">
@@ -344,6 +351,100 @@ function Empleados({ resumen, setMensaje }) {
   );
 }
 
+const ADRES = "https://servicios.adres.gov.co/BDUA/Consulta-Afiliados-BDUA";
+const RUAF = "https://ruaf.sispro.gov.co/Filtro.aspx";
+
+/** Consulta en ADRES hecha por la persona (tiene captcha); Kaizen lee el texto pegado y llena la ficha. */
+function DesdeAdres({ datos, setDatos }) {
+  const [texto, setTexto] = useState("");
+  const [r, setR] = useState(null);
+  async function leer() {
+    try {
+      const x = await enviarJSON("/api/nomina/empleados/leer-adres/", "POST", { texto, documento: datos.documento || "" });
+      setR(x);
+      if (x.documento) {
+        setDatos({ ...datos, documento: x.documento, tipo_documento: x.tipo_documento || datos.tipo_documento,
+          nombres: x.nombres || datos.nombres, apellidos: x.apellidos || datos.apellidos, eps: x.eps || datos.eps });
+      }
+    } catch (e) {
+      setR({ avisos: [e.message] });
+    }
+  }
+  return (
+    <details className="desde-adres" open={!datos.nombres}>
+      <summary>Llenar con la consulta de ADRES (nombre y EPS)</summary>
+      <p className="ayuda">Consultas oficiales: <a href={ADRES} target="_blank" rel="noreferrer">ADRES (EPS)</a> ·{" "}
+        <a href={RUAF} target="_blank" rel="noreferrer">RUAF-SISPRO (pensión y cesantías)</a></p>
+      <ol className="ayuda">
+        <li>Abra <a href={ADRES} target="_blank" rel="noreferrer">la consulta de afiliados de ADRES</a>, escriba la cédula, pulse Consultar y resuelva el captcha
+          (permita las ventanas emergentes).</li>
+        <li>En la ventana del resultado: <b>Ctrl + A</b> y <b>Ctrl + C</b>. Péguelo aquí y pulse «Llenar».</li>
+      </ol>
+      <textarea rows={4} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Pegue aquí el resultado de ADRES" />
+      <button type="button" className="secundario" disabled={!texto.trim()} onClick={leer}>Llenar</button>
+      {r && (
+        <div className="resultado-adres">
+          {r.eps && <p>✓ {r.nombres} {r.apellidos} · {r.eps} · {r.estado} · {r.regimen} · {r.tipo_afiliado}</p>}
+          {r.avisos?.map((a) => <p key={a} className="error">⚠ {a}</p>)}
+          <p className="sub">Pensión y cesantías: <a href={RUAF} target="_blank" rel="noreferrer">consulta del RUAF-SISPRO</a> (la hace el
+            trabajador o con él: pide la fecha de expedición de la cédula).</p>
+        </div>
+      )}
+    </details>
+  );
+}
+
+function CargaEmpleados({ setMensaje, alTerminar }) {
+  const campo = useRef(null);
+  const [r, setR] = useState(null);
+  const [actualizar, setActualizar] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  async function subir(registrar) {
+    const archivo = campo.current?.files?.[0];
+    if (!archivo) return setMensaje({ error: "Elija el Excel de empleados." });
+    const f = new FormData();
+    f.append("archivo", archivo);
+    if (registrar) f.append("registrar", "1");
+    if (actualizar) f.append("actualizar", "1");
+    setOcupado(true);
+    try {
+      const x = await api("/api/nomina/empleados/importar/", { method: "POST", body: f });
+      setR({ ...x, registrado: registrar && !x.errores.length });
+      if (registrar && !x.errores.length) {
+        setMensaje({ ok: `Empleados: ${x.nuevos.length} nuevos, ${x.actualizados.length} actualizados.` });
+        alTerminar();
+      }
+    } catch (e) {
+      setMensaje({ error: e.message });
+    } finally {
+      setOcupado(false);
+    }
+  }
+  return (
+    <div className="tarjeta carga-empleados">
+      <h4>Cargar empleados desde Excel</h4>
+      <p className="ayuda">Use la plantilla (la segunda fila explica cada columna). Se revisa con las mismas reglas de la ficha; si hay errores no se
+        registra nada. La EPS, la pensión y las cesantías se pueden completar después con la consulta de ADRES y del RUAF.</p>
+      <button type="button" className="enlace" onClick={() => descargar("/api/nomina/empleados/importar/", "plantilla-empleados-kaizen.xlsx")
+        .catch((e) => setMensaje({ error: e.message }))}>Descargar plantilla</button>
+      <input ref={campo} type="file" accept=".xlsx,.xlsm" onClick={(e) => { e.target.value = ""; }} onChange={() => setR(null)} />
+      <label className="campo-si"><input type="checkbox" checked={actualizar} onChange={(e) => setActualizar(e.target.checked)} />
+        Actualizar los empleados que ya existen (por documento)</label>
+      <div className="acciones">
+        <button type="button" className="secundario" disabled={ocupado} onClick={() => subir(false)}>Vista previa</button>
+        <button type="button" disabled={ocupado || !r || r.registrado || r.errores.length > 0} onClick={() => subir(true)}>Cargar</button>
+      </div>
+      {r && (
+        <div className="resultado-carga">
+          <p>Nuevos: <b>{r.nuevos.length}</b> · Actualizados: <b>{r.actualizados.length}</b> · Sin cambios: <b>{r.sin_cambios}</b> · Errores: <b>{r.errores.length}</b></p>
+          {r.errores.map((x) => <p key={x} className="error">{x}</p>)}
+          {r.avisos.map((x) => <p key={x} className="ayuda">{x}</p>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
   const [datos, setDatos] = useState(inicial);
   const [errores, setErrores] = useState({});
@@ -362,7 +463,12 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
   }
   return (
     <form className="tarjeta ficha-empleado" onSubmit={guardar}>
+      <ListasEntidades entidades={resumen.entidades} />
       <h4>{inicial.id ? `Editar ${inicial.nombre}` : "Nuevo empleado"}</h4>
+      <DesdeAdres datos={datos} setDatos={setDatos} />
+      {(resumen.config.arl || resumen.config.caja)
+        ? <p className="sub">ARL de la empresa: <b>{resumen.config.arl || "sin definir"}</b> · Caja: <b>{resumen.config.caja || "sin definir"}</b> (Configuración).</p>
+        : <p className="error">Defina la ARL y la caja de compensación de la empresa en Nómina › Configuración.</p>}
       <div className="campos">
         {CAMPOS_EMPLEADO.map(([k, etiqueta, tipo, requerido]) => (
           <label key={k} className={tipo === "si" ? "campo-si" : ""}>
@@ -375,7 +481,8 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
                 {listas[tipo].map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}
               </select>
             ) : (
-              <input required={requerido} type={{ fecha: "date", dinero: "number", correo: "email" }[tipo] || "text"} min={tipo === "dinero" ? 0 : undefined}
+              <input required={requerido} list={tipo.startsWith("entidad:") ? `lista-${tipo.slice(8)}` : undefined}
+                type={{ fecha: "date", dinero: "number", correo: "email" }[tipo] || "text"} min={tipo === "dinero" ? 0 : undefined}
                 value={datos[k] ?? ""} onChange={(e) => setDatos({ ...datos, [k]: e.target.value })} />
             )}
             {errores[k] && <small className="error">{[].concat(errores[k]).join(" ")}</small>}
@@ -388,27 +495,25 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
   );
 }
 
+// Sugerencias con la lista oficial: la entidad debe coincidir para usar su auxiliar fija del PUC.
+function ListasEntidades({ entidades }) {
+  return Object.entries(entidades || {}).map(([k, lista]) => (
+    <datalist key={k} id={`lista-${k}`}>{lista.map((n) => <option key={n} value={n} />)}</datalist>
+  ));
+}
+
 // ------------------------------------------------------------------------------------------- configuración
 function Configuracion({ resumen, setResumen, setMensaje }) {
-  const [cuentas, setCuentas] = useState(Object.fromEntries(resumen.cuentas.map((c) => [c.concepto, c.cuenta?.id || ""])));
   const [exonerada, setExonerada] = useState(resumen.config.exonerada_aportes);
+  const [arl, setArl] = useState(resumen.config.arl || "");
+  const [caja, setCaja] = useState(resumen.config.caja || "");
+  const esquema = resumen.esquema_cuentas;
 
   async function guardar(e) {
     e.preventDefault();
     try {
-      setResumen(await enviarJSON("/api/nomina/configuracion/", "PUT", { exonerada_aportes: exonerada, cuentas }));
+      setResumen(await enviarJSON("/api/nomina/configuracion/", "PUT", { exonerada_aportes: exonerada, arl, caja }));
       setMensaje({ ok: "Configuración guardada." });
-    } catch (err) {
-      setMensaje({ error: err.message });
-    }
-  }
-  async function sugerir() {
-    try {
-      const r = await enviarJSON("/api/nomina/configuracion/sugerir/", "POST");
-      const nuevo = await api("/api/nomina/");
-      setResumen(nuevo);
-      setCuentas(Object.fromEntries(nuevo.cuentas.map((c) => [c.concepto, c.cuenta?.id || ""])));
-      setMensaje({ ok: r.asignadas ? `Se asignaron ${r.asignadas} cuentas del PUC.` : "No se encontraron más cuentas habituales en el PUC de la empresa." });
     } catch (err) {
       setMensaje({ error: err.message });
     }
@@ -419,18 +524,30 @@ function Configuracion({ resumen, setResumen, setMensaje }) {
         <input type="checkbox" checked={exonerada} onChange={(e) => setExonerada(e.target.checked)} />
         Exonerada de salud del empleador, SENA e ICBF (art. 114-1 E.T.: persona jurídica, trabajadores con menos de 10 salarios mínimos)
       </label>
-      <div className="barra"><h4>Cuentas contables</h4><button type="button" className="secundario" onClick={sugerir}>Proponer cuentas del PUC</button></div>
-      <div className="cuentas-nomina">
-        {resumen.cuentas.map((c) => (
-          <label key={c.concepto}>{c.nombre}
-            <select value={cuentas[c.concepto]} onChange={(e) => setCuentas({ ...cuentas, [c.concepto]: e.target.value })}>
-              <option value="">Sin cuenta</option>
-              {resumen.catalogo_cuentas.map((x) => <option key={x.id} value={x.id}>{x.texto}</option>)}
-            </select>
-          </label>
-        ))}
+      <div className="campos-empresa-nomina">
+        <ListasEntidades entidades={resumen.entidades} />
+        <label>ARL de la empresa<input list="lista-arl" value={arl} onChange={(e) => setArl(e.target.value)} placeholder="Ej. Positiva, Sura, Colmena…" /></label>
+        <label>Caja de compensación<input list="lista-caja" value={caja} onChange={(e) => setCaja(e.target.value)} placeholder="Ej. Compensar, Cafam, Comfenalco…" /></label>
       </div>
+      <p className="ayuda">La ARL la elige el empleador y cubre a todos los trabajadores; la clase de riesgo va en cada empleado.
+        La caja es la de la empresa; si un trabajador labora en otro departamento, su caja va en su ficha.</p>
       <button>Guardar configuración</button>
+
+      <h4>Cuentas contables (fijas)</h4>
+      <p className="ayuda">Kaizen contabiliza la nómina con el PUC y no se editan. El gasto va a la cuenta del <b>área</b> que tiene cada
+        empleado en su ficha. Los pasivos van a su cuenta, con una auxiliar por fondo o entidad que Kaizen crea al aprobar.</p>
+      <div className="desplazable">
+        <table className="tabla">
+          <thead><tr><th>Gasto</th><th>Administración</th><th>Ventas</th><th>Costo</th></tr></thead>
+          <tbody>{esquema.gastos.map((g) => (
+            <tr key={g.concepto}><td>{g.concepto}</td><td>{g.adm}</td><td>{g.ven}</td><td>{g.cos}</td></tr>))}</tbody>
+        </table>
+        <table className="tabla">
+          <thead><tr><th>Pasivo</th><th>Cuenta</th><th>Auxiliar</th></tr></thead>
+          <tbody>{esquema.pasivos.map((p) => (
+            <tr key={p.concepto}><td>{p.concepto}</td><td>{p.cuenta}</td><td>{p.auxiliar}</td></tr>))}</tbody>
+        </table>
+      </div>
     </form>
   );
 }

@@ -12,7 +12,7 @@ from inventario import api as inventario_api
 from pos import api as pos_api
 from seguridad import api as seguridad_api
 from tareas import api as tareas_api
-from publico.api import contacto
+from publico.api import contacto, indicadores
 from documentos import api
 from tareas import catalogo as tareas_catalogo
 from tareas import expediente as tareas_expediente
@@ -49,6 +49,7 @@ urlpatterns = [
     path("api/plataforma/usuarios/", plataforma.crear_usuario),
     path("api/plataforma/usuarios/<int:pk>/", plataforma.editar_usuario),
     path("api/publico/contacto/", contacto),
+    path("api/publico/indicadores/", indicadores),
     path("api/auth/login/", actividad.EntrarView.as_view()),
     path("api/auth/salir/", actividad.salir),
     path("api/actividad/latido/", actividad.latido),
@@ -84,6 +85,7 @@ urlpatterns = [
     path("api/documentos/<int:pk>/aprobar/", api.aprobar_documento),
     path("api/cuentas/", api.cuentas),
     path("api/dian/sincronizar/", api.sincronizar_dian),
+    path("api/dian/traer-xml/", api.traer_xml_certificado),
     path("api/radian/lote/", lote_radian),
     path("api/parametrizacion/origenes/", empresas_api.origenes),
     path("api/parametrizacion/copiar/", empresas_api.copiar_parametrizacion),
@@ -101,6 +103,11 @@ urlpatterns = [
     path("api/inventario/produccion/<int:pk>/<str:paso>/", inventario_api.ejecutar_orden),
     path("api/inventario/ensamble/", inventario_api.ensamble),
     path("api/inventario/existencias/", inventario_api.existencias),
+    path("api/inventario/informes/", inventario_api.informes_costos),
+    path("api/inventario/abc/", inventario_api.abc),
+    path("api/inventario/tomas/", inventario_api.tomas),
+    path("api/inventario/tomas/<int:pk>/", inventario_api.toma),
+    path("api/inventario/tomas/<int:pk>/<str:paso>/", inventario_api.toma),
     path("api/tareas/", tareas_api.lista),
     path("api/tareas/resumen/", tareas_api.resumen),
     path("api/tareas/generar/", tareas_api.generar),
@@ -184,6 +191,7 @@ urlpatterns += rutas_contabilidad
 
 from crm.urls import urlpatterns as rutas_crm  # noqa: E402
 from cobros.urls import urlpatterns as rutas_cobros  # noqa: E402
-from empresas.api_tablero import tablero as tablero_empresa  # noqa: E402
+from empresas.api_tablero import tablero as tablero_empresa, tablero_contador, tablero_rol  # noqa: E402
 
-urlpatterns += rutas_crm + rutas_cobros + [path("api/tablero/", tablero_empresa)]
+urlpatterns += rutas_crm + rutas_cobros + [path("api/tablero/", tablero_empresa), path("api/tableros/", tablero_rol),
+                                              path("api/tableros/contador/", tablero_contador)]

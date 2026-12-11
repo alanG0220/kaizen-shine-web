@@ -153,6 +153,142 @@ def estados(empresa, corte, desde=None, nivel=4, comparar=True):
     return r
 
 
+# --------------------------------------------------------------------------- mes a mes
+MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+MAX_MESES = 24
+
+
+def _meses(desde, corte):
+    """[(inicio, fin, etiqueta)] de cada mes entre desde y corte (el primero y el último pueden ser parciales)."""
+    import calendar
+
+    salida, a, m = [], desde.year, desde.month
+    while (a, m) <= (corte.year, corte.month):
+        ini = max(date(a, m, 1), desde)
+        fin = min(date(a, m, calendar.monthrange(a, m)[1]), corte)
+        salida.append((ini, fin, f"{MESES[m - 1]} {a}"))
+        a, m = (a + 1, 1) if m == 12 else (a, m + 1)
+    return salida
+
+
+def _fusionar(por_mes):
+    """[{clave: sección}] de cada mes → {clave: {titulo, lineas:[{…, valores:[…], cuentas:[…]}], totales:[…]}}."""
+    n = len(por_mes)
+    salida = {}
+    for clave, sec0 in por_mes[0].items():
+        lineas, orden = {}, []
+        for i, secs in enumerate(por_mes):
+            for x in secs[clave]["lineas"]:
+                k = (x["codigo"], x["nombre"])
+                if k not in lineas:
+                    lineas[k] = {"codigo": x["codigo"], "nombre": x["nombre"], "calculado": x.get("calculado", False),
+                                 "valores": [CERO] * n, "cuentas": {}}
+                    orden.append(k)
+                lineas[k]["valores"][i] = x["valor"]
+                for c in x["cuentas"]:
+                    cc = lineas[k]["cuentas"].setdefault(c["codigo"], {"codigo": c["codigo"], "nombre": c["nombre"], "valores": [CERO] * n})
+                    cc["valores"][i] = c["valor"]
+        orden.sort(key=lambda k: (k[0] == "", k[0]))  # las líneas calculadas del patrimonio al final
+        salida[clave] = {"titulo": sec0["titulo"], "signo": sec0.get("signo"),
+                         "lineas": [{**lineas[k], "cuentas": sorted(lineas[k]["cuentas"].values(), key=lambda c: c["codigo"])}
+                                    for k in orden],
+                         "totales": [secs[clave]["total"] for secs in por_mes]}
+    return salida
+
+
+def estados_mensuales(empresa, desde, corte, nivel=4):
+    """Situación financiera al cierre de cada mes y resultados de cada mes, en columnas (más el total del periodo)."""
+    nombres = _nombres(empresa)
+    meses = _meses(desde, corte)[-MAX_MESES:]
+    sit = [situacion(empresa, fin, nivel, nombres) for _, fin, _ in meses]
+    res = [resultados(empresa, ini, fin, nivel, nombres) for ini, fin, _ in meses]
+    total = resultados(empresa, meses[0][0], corte, nivel, nombres)
+    res_fusion = _fusionar([r["secciones"] for r in res] + [total["secciones"]])
+    return {
+        "empresa": {"razon_social": empresa.razon_social, "nit": f"{empresa.nit}-{empresa.dv}" if empresa.dv else empresa.nit},
+        "nivel": nivel, "mensual": True,
+        "meses": [{"desde": i, "hasta": f, "etiqueta": e} for i, f, e in meses],
+        "situacion": {"secciones": _fusionar([s["secciones"] for s in sit]),
+                      "totales": {k: [s["totales"][k] for s in sit] for k in ("activo", "pasivo", "patrimonio", "pasivo_y_patrimonio", "diferencia")}},
+        "resultados": {"secciones": res_fusion,  # la última columna es el total del periodo
+                       "utilidades": {k: [r["utilidades"][k] for r in res] + [total["utilidades"][k]]
+                                      for k in ("bruta", "operacional", "antes_impuestos", "neta")}},
+    }
+
+
+def excel_mensual(datos):
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    wb = openpyxl.Workbook()
+    azul, gris = PatternFill("solid", fgColor="1B4965"), PatternFill("solid", fgColor="EBF3F8")
+    pesos = '#,##0;[Red]-#,##0'
+    e = datos["empresa"]
+    etiquetas = [m["etiqueta"] for m in datos["meses"]]
+
+    def hoja(ws, titulo, columnas, secciones, orden, filas_total):
+        for i, t in enumerate((e["razon_social"], f"NIT {e['nit']}", titulo), start=1):
+            ws.cell(row=i, column=1, value=t).font = Font(bold=True, size=13 if i == 1 else 11)
+        for j, t in enumerate(["Código", "Cuenta"] + columnas, start=1):
+            c = ws.cell(row=5, column=j, value=t)
+            c.font, c.fill, c.alignment = Font(bold=True, color="FFFFFF"), azul, Alignment(horizontal="center")
+        ws.column_dimensions["A"].width, ws.column_dimensions["B"].width = 12, 48
+        for j in range(len(columnas)):
+            ws.column_dimensions[get_column_letter(3 + j)].width = 15
+        ws.freeze_panes = "C6"
+        fila = 6
+
+        def valores(fila, vs, negrita=False):
+            for j, v in enumerate(vs):
+                c = ws.cell(row=fila, column=3 + j, value=float(v))
+                c.number_format, c.font = pesos, Font(bold=negrita)
+
+        for clave, total_txt, total_vals in orden:
+            if clave:
+                sec = secciones[clave]
+                ws.cell(row=fila, column=1, value=sec["titulo"]).font = Font(bold=True)
+                ws.cell(row=fila, column=1).fill = gris
+                fila += 1
+                for x in sec["lineas"]:
+                    ws.cell(row=fila, column=1, value=x["codigo"]).font = Font(bold=True)
+                    ws.cell(row=fila, column=2, value=x["nombre"]).font = Font(bold=True)
+                    valores(fila, x["valores"], True)
+                    fila += 1
+                    for c in x["cuentas"]:
+                        ws.cell(row=fila, column=1, value=c["codigo"])
+                        ws.cell(row=fila, column=2, value=f"   {c['nombre']}")
+                        valores(fila, c["valores"])
+                        fila += 1
+                ws.cell(row=fila, column=2, value=f"Total {sec['titulo'].lower()}").font = Font(bold=True)
+                valores(fila, sec["totales"], True)
+                fila += 2
+            if total_txt:
+                ws.cell(row=fila, column=2, value=total_txt).font = Font(bold=True)
+                valores(fila, total_vals, True)
+                fila += 2
+
+    s = datos["situacion"]
+    t = s["totales"]
+    hoja(wb.active, "Estado de situación financiera mes a mes (al cierre de cada mes)", etiquetas, s["secciones"], [
+        ("activo_corriente", None, None), ("activo_no_corriente", "TOTAL ACTIVO", t["activo"]),
+        ("pasivo_corriente", None, None), ("pasivo_no_corriente", "TOTAL PASIVO", t["pasivo"]),
+        ("patrimonio", "TOTAL PASIVO Y PATRIMONIO", t["pasivo_y_patrimonio"])], None)
+    wb.active.title = "Situación mes a mes"
+    r = datos["resultados"]
+    u = r["utilidades"]
+    ws = wb.create_sheet("Resultados mes a mes")
+    hoja(ws, "Estado de resultados mes a mes", etiquetas + ["Total"], r["secciones"], [
+        ("ingresos_operacionales", None, None), ("costo_ventas", "UTILIDAD BRUTA", u["bruta"]),
+        ("gastos_administracion", None, None), ("gastos_ventas", "UTILIDAD OPERACIONAL", u["operacional"]),
+        ("ingresos_no_operacionales", None, None), ("gastos_no_operacionales", None, None),
+        ("otros_gastos", "UTILIDAD ANTES DE IMPUESTOS", u["antes_impuestos"]),
+        ("impuesto_renta", "UTILIDAD (PÉRDIDA) NETA", u["neta"])], None)
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
 # --------------------------------------------------------------------------- Excel
 def excel(datos):
     import openpyxl

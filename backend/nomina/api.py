@@ -5,17 +5,19 @@ from datetime import date
 from django.core.exceptions import ValidationError as ErrorModelo
 from django.db import transaction
 from rest_framework import serializers
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, parser_classes, permission_classes
+from rest_framework.parsers import MultiPartParser
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 
-from empresas.models import CuentaPUC, Sede
+from empresas.models import Sede
 from empresas.modulos import NOMINA, ConModulo
 from empresas.tenancy import ConEmpresaActiva, empresa_activa, rol_en
 
+from . import entidades as ENT
 from . import liquidar as L
 from . import reglas as R
-from .models import (Concepto, ConfiguracionNomina, CuentaNomina, Empleado, Liquidacion, Novedad, ParametroAnual,
+from .models import (Concepto, ConfiguracionNomina, Empleado, Liquidacion, Novedad, ParametroAnual,
                      Periodo)
 
 PERMISOS = [ConEmpresaActiva, ConModulo(NOMINA)]
@@ -58,6 +60,17 @@ def resumen(request):
     return Response(_resumen(request, _rol(request)))
 
 
+def _esquema_cuentas():
+    """Cuentas fijas de la nómina (no se editan): gasto por área y pasivo por concepto con auxiliar por entidad."""
+    gastos = [{"concepto": Concepto(c).label, "adm": "5105" + s, "ven": "5205" + s, "cos": "7205" + s}
+              for c, s in L.SUBCUENTA_GASTO.items() if c != "VAP"]
+    por_entidad = {"SAP": "una auxiliar por EPS", "PEP": "una auxiliar por fondo de pensión", "ARP": "auxiliar de la ARL",
+                   "PAP": "auxiliar por caja, ICBF y SENA", "CEP": "una auxiliar por fondo de cesantías"}
+    pasivos = [{"concepto": Concepto(c).label, "cuenta": f"{cod} {L.NOMBRE_PASIVO[cod]}", "auxiliar": por_entidad.get(c, "")}
+               for c, cod in L.PASIVO.items()]
+    return {"gastos": gastos, "pasivos": pasivos}
+
+
 def _resumen(request, e):
     hoy = date.today()
     p = ParametroAnual.objects.filter(anio=hoy.year).first()
@@ -66,18 +79,49 @@ def _resumen(request, e):
         "puede_aprobar": rol_en(request, e) in APRUEBA,
         "parametros": p and {"anio": p.anio, "salario_minimo": p.salario_minimo, "auxilio_transporte": p.auxilio_transporte,
                              "uvt": p.uvt, "horas_semana": R.horas_semana(hoy), "recargo_dominical": R.recargo_dominical(hoy) * 100},
-        "config": {"exonerada_aportes": config.exonerada_aportes},
-        "cuentas": [{"concepto": c.value, "nombre": c.label,
-                     "cuenta": next(({"id": x.cuenta_id, "texto": str(x.cuenta)} for x in e.cuentas_nomina.select_related("cuenta")
-                                     if x.concepto == c.value), None)} for c in Concepto],
-        "catalogo_cuentas": [{"id": c.id, "texto": str(c)} for c in CuentaPUC.objects.filter(empresa=e, movimiento=True, activa=True)
-                             .filter(codigo__regex=r"^(5|7|2)")],
+        "config": {"exonerada_aportes": config.exonerada_aportes, "arl": config.arl, "caja": config.caja},
+        "esquema_cuentas": _esquema_cuentas(),
+        "entidades": {k: [n for n, _ in v] for k, v in ENT.LISTAS.items()},
         "sedes": [{"id": s.id, "nombre": str(s)} for s in Sede.objects.filter(empresa=e)],
         "opciones": {"tipo_documento": _opciones(Empleado.TipoDocumento.choices), "contrato": _opciones(Empleado.Contrato.choices),
-                     "clase_riesgo": _opciones(Empleado.Riesgo.choices), "novedad": _opciones(Novedad.Tipo.choices),
+                     "clase_riesgo": _opciones(Empleado.Riesgo.choices), "area": _opciones(Empleado.Area.choices), "novedad": _opciones(Novedad.Tipo.choices),
                      "horas": Novedad.HORAS, "dias": Novedad.DIAS},
         "periodos": [_periodo_corto(x) for x in Periodo.objects.filter(empresa=e)[:36]],
     }
+
+
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+@parser_classes([MultiPartParser])
+def importar_empleados(request):
+    """GET: plantilla. POST multipart {archivo, registrar, actualizar}: carga de empleados desde Excel."""
+    from django.http import HttpResponse
+
+    from . import importar as I
+
+    e = _rol(request, APRUEBA)
+    if request.method == "GET":
+        r = HttpResponse(I.plantilla(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        r["Content-Disposition"] = 'attachment; filename="plantilla-empleados-kaizen.xlsx"'
+        return r
+    archivo = request.FILES.get("archivo")
+    if archivo is None or not archivo.name.lower().endswith((".xlsx", ".xlsm")):
+        return Response({"error": "Adjunte el Excel de empleados (.xlsx)."}, status=400)
+    si = lambda k: str(request.data.get(k, "")).lower() in ("1", "true", "si")  # noqa: E731
+    return Response(I.importar(e, archivo, registrar=si("registrar"), actualizar=si("actualizar")).dict())
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def leer_adres(request):
+    """Interpreta el resultado de ADRES que la persona pegó (Kaizen no consulta ADRES: tiene captcha)."""
+    from . import adres
+
+    _rol(request)  # quien crea empleados
+    texto = str(request.data.get("texto") or "")
+    if len(texto) > 20000:
+        return Response({"error": "El texto es demasiado largo."}, status=400)
+    return Response(adres.leer(texto, request.data.get("documento") or ""))
 
 
 @api_view(["PUT"])
@@ -87,29 +131,11 @@ def configuracion(request):
     config = ConfiguracionNomina.objects.get_or_create(empresa=e)[0]
     if "exonerada_aportes" in request.data:
         config.exonerada_aportes = bool(request.data["exonerada_aportes"])
-        config.save()
-    errores = {}
-    with transaction.atomic():
-        for concepto, cuenta in (request.data.get("cuentas") or {}).items():
-            if concepto not in Concepto.values:
-                errores[concepto] = ["Concepto desconocido."]
-            elif not cuenta:
-                CuentaNomina.objects.filter(empresa=e, concepto=concepto).delete()
-            elif (c := CuentaPUC.objects.filter(empresa=e, pk=cuenta).first()) is None:
-                errores[concepto] = ["La cuenta no es de esta empresa."]
-            else:
-                CuentaNomina.objects.update_or_create(empresa=e, concepto=concepto, defaults={"cuenta": c})
-        if errores:
-            transaction.set_rollback(True)
-            return Response(errores, status=400)
+    for campo in ("arl", "caja"):
+        if campo in request.data:
+            setattr(config, campo, " ".join(str(request.data[campo] or "").split())[:80])
+    config.save()
     return Response(_resumen(request, e))
-
-
-@api_view(["POST"])
-@permission_classes(PERMISOS)
-def sugerir_cuentas(request):
-    e = _rol(request, APRUEBA)
-    return Response({"asignadas": L.sugerir_cuentas(e)})
 
 
 # --------------------------------------------------------------------------- empleados
@@ -226,7 +252,7 @@ def _detalle(p):
         movs, faltan = L.asiento(p)
     else:
         movs, faltan = [], []
-    datos["asiento"] = [{"cuenta": str(m.cuenta) if m.cuenta else None, "descripcion": m.descripcion,
+    datos["asiento"] = [{"cuenta": str(m.cuenta) if m.cuenta else getattr(m, "etiqueta", None), "descripcion": m.descripcion,
                          "debito": m.debito, "credito": m.credito} for m in movs]
     datos["faltan_cuentas"] = faltan
     return datos

@@ -131,18 +131,46 @@ class LiquidacionTest(TestCase):
         self.assertNotIn("Retención en la fuente (procedimiento 1)", v1)
         self.assertEqual(v2["Retención en la fuente (procedimiento 1)"], 1985000)  # igual que el mes completo
 
-    def test_aprobar_cuadra_y_exige_cuentas(self):
-        empleado(self.e)
+    def test_aprobar_cuadra_cuentas_por_area_y_fondo(self):
+        from empresas import puc
+        from nomina.models import ConfiguracionNomina
+
+        puc.aplicar(self.e)
+        ana = empleado(self.e, eps="Sanitas", fondo_pension="Porvenir", fondo_cesantias="Protección S.A.")
+        empleado(self.e, "1000000007", area="COS", eps="Sanitas", fondo_pension="Porvenir",
+                 fondo_cesantias="Protección S.A.")
         L.liquidar(self.dic)
-        with self.assertRaisesMessage(L.ErrorNomina, "Faltan las cuentas"):
+        with self.assertRaisesMessage(L.ErrorNomina, "ARL de la empresa"):
             L.aprobar(self.dic, None)
-        for codigo in set(CUENTA_SUGERIDA.values()):
-            CuentaPUC.objects.create(empresa=self.e, codigo=codigo, nombre=f"Cuenta {codigo}")
-        self.assertEqual(L.sugerir_cuentas(self.e), len(CUENTA_SUGERIDA))
+        ConfiguracionNomina.objects.update_or_create(empresa=self.e, defaults={"arl": "ARL Sura", "caja": "Comfenalco Cartagena"})
+        previa, faltan = L.asiento(self.dic)
+        self.assertEqual(faltan, [])
+        ana.eps = "EPS Inventada"
+        ana.save()
+        self.assertIn("lista oficial", L.asiento(self.dic)[1][0])
+        ana.eps = "Sanitas"
+        ana.save()
+        self.assertTrue(CuentaPUC.objects.filter(empresa=self.e, codigo="720506", movimiento=True).exists())  # viene del PUC
+        self.assertEqual(CuentaPUC.objects.filter(empresa=self.e, codigo__startswith="237005", codigo__regex=r"^\d{8}$").count(),
+                         24)  # el PUC trae las auxiliares de todas las EPS
         movs = L.aprobar(self.dic, None)
         self.assertEqual(sum(m.debito for m in movs), sum(m.credito for m in movs))
-        liq = Liquidacion.objects.get()
-        self.assertEqual(sum(m.debito for m in movs), liq.devengado + liq.aportes + liq.provisiones)
+        liqs = Liquidacion.objects.all()
+        self.assertEqual(sum(m.debito for m in movs), sum(l.devengado + l.aportes + l.provisiones for l in liqs))
+        codigos = {m.cuenta.codigo for m in movs}
+        self.assertTrue({"510506", "720506", "510570", "720570"} <= codigos, codigos)  # gasto de administración y costo
+        aux = {m.cuenta.codigo[:6]: m.cuenta.nombre for m in movs if len(m.cuenta.codigo) == 8}
+        self.assertEqual((aux["237005"], aux["238030"], aux["237006"], aux["251010"]),
+                         ("EPS SANITAS", "PORVENIR", "ARL SURA", "PROTECCION"))
+        self.assertEqual({m.cuenta.codigo for m in movs if m.cuenta.codigo.startswith("237010")} >= {"23701013"}, True)
+        self.assertEqual(CuentaPUC.objects.get(empresa=self.e, codigo="23700502").nombre, "EPS SANITAS")  # código fijo
+        from empresas.puc import ErrorPUC, activar, crear_auxiliar
+
+        with self.assertRaises(ErrorPUC):
+            crear_auxiliar(self.e, "237005", "Mi EPS")
+        with self.assertRaises(ErrorPUC):
+            activar(self.e, "23700502", False)
+        self.assertTrue(all(m.cuenta.movimiento for m in movs))
         with self.assertRaisesMessage(L.ErrorNomina, "ya está aprobado"):
             L.liquidar(self.dic)
 
@@ -174,9 +202,12 @@ class ApiNominaTest(TestCase):
         self.assertEqual(self.aux.post(f"/api/nomina/periodos/{p['id']}/aprobar/").status_code, 403)
         d = self.aux.get(f"/api/nomina/liquidaciones/{r.data['liquidaciones'][0]['id']}/").data
         self.assertEqual(d["empleado"], "Pedro Prueba")
-        for codigo in set(CUENTA_SUGERIDA.values()):
-            CuentaPUC.objects.create(empresa=self.e, codigo=codigo, nombre=f"Cuenta {codigo}")
-        self.assertEqual(self.conta.post("/api/nomina/configuracion/sugerir/").data["asignadas"], len(CUENTA_SUGERIDA))
+        from empresas import puc
+
+        puc.aplicar(self.e)
+        self.conta.put("/api/nomina/configuracion/", {"arl": "ARL Sura", "caja": "Comfenalco Cartagena"}, format="json")
+        self.aux.patch(f"/api/nomina/empleados/{pedro}/", {"eps": "Sanitas", "fondo_pension": "Porvenir",
+                                                         "fondo_cesantias": "Porvenir"}, format="json")
         r = self.conta.post(f"/api/nomina/periodos/{p['id']}/aprobar/")
         self.assertEqual(r.data["estado"], "APR")
         self.assertEqual(self.aux.post(f"/api/nomina/periodos/{p['id']}/novedades/", {"empleado": pedro, "tipo": "HED",
@@ -189,9 +220,6 @@ class ApiNominaTest(TestCase):
         p = self.conta.post("/api/nomina/periodos/", {"tipo": "MEN", "anio": 2026, "mes": 12}, format="json").data
         r = self.conta.post(f"/api/nomina/periodos/{p['id']}/novedades/", {"empleado": ajeno.id, "tipo": "BON", "valor": 1},
                             format="json")
-        self.assertEqual(r.status_code, 400)
-        cuenta_ajena = CuentaPUC.objects.create(empresa=otra, codigo="510506", nombre="Sueldos")
-        r = self.conta.put("/api/nomina/configuracion/", {"cuentas": {"SAL": cuenta_ajena.id}}, format="json")
         self.assertEqual(r.status_code, 400)
         sin_nomina = P.empresa(self.org, "900555666", modulos=["POS"])
         P.usuario("x", self.org, accesos=[(sin_nomina, "CON")])

@@ -40,3 +40,26 @@ button.cerrar-detalle { background: transparent; color: var(--suave); border: 0;
 .saldos-wo { margin-bottom: 12px; }
 .saldos-wo summary { cursor: pointer; font-weight: 600; }
 .saldos-wo .vista-wo { margin-top: 10px; font-size: 13px; }
+.formulario { box-sizing: border-box; width: 100%; }
+.formulario label input, .formulario label select { box-sizing: border-box; width: 100%; min-width: 0; }
+.formulario .fila input.cantidad { box-sizing: border-box; width: 110px; }
+.formulario > button { box-sizing: border-box; max-width: 100%; }
+.informes-costos .filtros label { display: flex; flex-direction: column; font-size: .8rem; gap: 2px; }
+.informes-costos .subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.informes-costos .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 10px 0; }
+.informes-costos .kpi { border: 1px solid var(--borde, #e3e7ee); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.informes-costos .kpi span { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--gris, #667); }
+.informes-costos .kpi b { font-size: 1.35rem; }
+.informes-costos .kpi small { color: var(--gris, #667); }
+.informes-costos .kpi-alerta { border-color: #e2a3a3; background: #fff5f5; }
+.informes-costos .fila-alerta td { background: #fff8e6; }
+.informes-costos .dos-columnas { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px; }
+.informes-costos .barra-fila { display: grid; grid-template-columns: 70px 1fr 110px; gap: 8px; align-items: center; font-size: .85rem; margin: 3px 0; }
+.informes-costos .barra-fondo { background: #eef1f6; border-radius: 4px; height: 12px; }
+.informes-costos .barra-valor { background: #2563eb; border-radius: 4px; height: 12px; }
+.informes-costos .barra-fila b { text-align: right; font-variant-numeric: tabular-nums; }
+.informes-costos .aviso { background: #fff8e6; border: 1px solid #f0d58a; padding: 8px 10px; border-radius: 8px; }
+
+.toma-fisica .en-linea { flex-direction: row !important; align-items: center; gap: 4px; }
+.toma-fisica .barra { display: flex; justify-content: space-between; align-items: center; }
+.toma-fisica input.cantidad { width: 90px; text-align: right; }

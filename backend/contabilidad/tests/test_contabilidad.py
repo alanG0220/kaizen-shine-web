@@ -148,11 +148,46 @@ class ApiContabilidadTest(TestCase):
         self.assertTrue(b["cuadra"])
         a = self.aux.get("/api/contabilidad/auxiliar/?cuenta=1105&desde=2027-01-01&hasta=2027-01-31").data
         self.assertEqual(a["saldo_final"], D("-50000"))
+        r = self.conta.post("/api/contabilidad/periodos/", {"anio": 2027, "mes": 1}, format="json")
+        self.assertIn("Caja con saldo negativo", str(r.data))  # auditoría estricta: no cierra con la caja en rojo
+        ingreso = CuentaPUC.objects.create(empresa=self.e, codigo="414005", nombre="Ventas")
+        self.aux.post("/api/contabilidad/comprobantes/", {"fecha": "2027-01-05", "descripcion": "Venta", "lineas": [
+            {"cuenta": self.caja.id, "debito": "80000"}, {"cuenta": ingreso.id, "credito": "80000"}]}, format="json")
         self.assertEqual(self.conta.post("/api/contabilidad/periodos/", {"anio": 2027, "mes": 1}, format="json").data["cerrado"], True)
         r = self.aux.post("/api/contabilidad/comprobantes/", {"fecha": "2027-01-11", "descripcion": "x", "lineas": lineas}, format="json")
         self.assertIn("cerrado", r.data["error"])
         self.assertEqual(self.conta.post("/api/contabilidad/periodos/", {"anio": 2027, "mes": 1, "cerrar": False},
                                          format="json").status_code, 403)  # reabrir: solo el administrador
+
+    def test_egreso_paga_al_proveedor_y_sale_de_la_cartera(self):
+        prov = Tercero.objects.create(nit="900555444", nombre="Proveedor Ficticio SAS")
+        cxp = CuentaPUC.objects.create(empresa=self.e, codigo="220505", nombre="Proveedores")
+        causa = [{"cuenta": self.gasto.id, "debito": "80000"},
+                 {"cuenta": cxp.id, "credito": "80000", "tercero": prov.id, "documento": "FE-9"}]
+        self.aux.post("/api/contabilidad/comprobantes/", {"fecha": "2027-02-01", "descripcion": "Compra", "lineas": causa}, format="json")
+        doc = self.aux.get("/api/contabilidad/cartera/?tipo=CXP&corte=2027-02-28").data["terceros"][0]["documentos"][0]
+        self.assertEqual((doc["documento"], doc["cuenta"]["codigo"]), ("FE-9", "220505"))  # la cuenta para armar el egreso
+        pago = [{"cuenta": cxp.id, "debito": "80000", "tercero": prov.id, "documento": "FE-9"},
+                {"cuenta": self.gasto.id, "credito": "80000"}]
+        r = self.aux.post("/api/contabilidad/comprobantes/", {"clase": "CE", "fecha": "2027-02-10", "descripcion": "Pago",
+                                                              "lineas": pago}, format="json")
+        self.assertIn("caja o bancos", r.data["error"])  # un egreso sin salida de caja o bancos no es egreso
+        pago[1]["cuenta"] = self.caja.id
+        r = self.aux.post("/api/contabilidad/comprobantes/", {"clase": "CE", "fecha": "2027-02-10", "descripcion": "Pago",
+                                                              "lineas": pago}, format="json")
+        self.assertEqual((r.status_code, r.data["clase"], r.data["numero"]), (201, "CE", 1))  # numeración propia
+        self.assertEqual(self.aux.get("/api/contabilidad/cartera/?tipo=CXP&corte=2027-02-28").data["terceros"], [])
+
+    def test_recibo_de_caja(self):
+        cli = Tercero.objects.create(nit="900666777", nombre="Cliente Ficticio SAS")
+        cxc = CuentaPUC.objects.create(empresa=self.e, codigo="130505", nombre="Clientes")
+        r = self.aux.post("/api/contabilidad/comprobantes/", {"clase": "RC", "fecha": "2027-02-10", "descripcion": "Recaudo", "lineas": [
+            {"cuenta": self.caja.id, "debito": "30000"}, {"cuenta": cxc.id, "credito": "30000", "tercero": cli.id, "documento": "FV-1"}]},
+            format="json")
+        self.assertEqual((r.status_code, r.data["clase"]), (201, "RC"))
+        r = self.aux.post("/api/contabilidad/comprobantes/", {"clase": "RC", "fecha": "2027-02-10", "descripcion": "x", "lineas": [
+            {"cuenta": self.caja.id, "credito": "30000"}, {"cuenta": cxc.id, "debito": "30000"}]}, format="json")
+        self.assertIn("débito a una cuenta de caja", r.data["error"])
 
     def test_aislamiento(self):
         otra = P.empresa(self.org, "900333444", programa="KAI")
@@ -170,15 +205,16 @@ class ApiContabilidadTest(TestCase):
 class IntegracionNominaTest(TestCase):
     def test_nomina_aprobada_queda_en_el_libro(self):
         from nomina import liquidar as NL
-        from nomina.models import CUENTA_SUGERIDA, Empleado, Periodo as PN
+        from empresas import puc
+        from nomina.models import ConfiguracionNomina, Empleado, Periodo as PN
 
         org = P.org()
         e = P.empresa(org, "900111222", programa="KAI")
-        for codigo in set(CUENTA_SUGERIDA.values()):
-            CuentaPUC.objects.create(empresa=e, codigo=codigo, nombre=f"Cuenta {codigo}")
-        NL.sugerir_cuentas(e)
+        puc.aplicar(e)
+        ConfiguracionNomina.objects.update_or_create(empresa=e, defaults={"arl": "ARL Sura", "caja": "Comfenalco Cartagena"})
         Empleado.objects.create(empresa=e, documento="1", nombres="Ana", apellidos="Prueba", fecha_ingreso=date(2026, 1, 1),
-                                salario=2000000)
+                                salario=2000000, eps="Sanitas", fondo_pension="Porvenir",
+                                fondo_cesantias="Porvenir")
         pn = PN.objects.create(empresa=e, desde=date(2026, 12, 1), hasta=date(2026, 12, 31))
         NL.liquidar(pn)
         NL.aprobar(pn, None)
@@ -202,6 +238,92 @@ class CarteraTest(TestCase):
 
     def L(self, cuenta, d=0, c=0, **kw):
         return S.Linea(cuenta=cuenta, debito=D(d), credito=D(c), **kw)
+
+    def test_saldos_para_documento_cruce_y_cuentas_principales(self):
+        S.contabilizar(self.e, date(2026, 11, 5), "MAN", [self.L(self.gasto, d=500), self.L(self.prov, c=500, tercero=self.pro,
+                                                          documento="FE-616", vence=date(2026, 12, 26))], "Compra")
+        S.contabilizar(self.e, date(2026, 11, 20), "MAN", [self.L(self.prov, d=200, tercero=self.pro, documento="FE-616"),
+                                                           self.L(self.caja, c=200)], "Abono")
+        c = P.cliente("conta", self.e)
+        r = c.get("/api/contabilidad/saldos-cruce/", {"cuenta": self.prov.id, "tercero": self.pro.id, "corte": "2026-12-10"}).data
+        self.assertEqual((r["tipo"], [(d["documento"], d["saldo"]) for d in r["documentos"]]), ("CXP", [("FE-616", D(300))]))
+        self.assertEqual(c.get("/api/contabilidad/saldos-cruce/", {"cuenta": self.gasto.id}).data["tipo"], None)
+        principal = CuentaPUC.objects.create(empresa=self.e, codigo="2205", nombre="Nacionales")
+        nombres = [x["codigo"] for x in c.get("/api/contabilidad/cuentas/", {"q": "22", "movimiento": "1"}).data["cuentas"]]
+        self.assertEqual(nombres, ["220501"])
+        r = c.post("/api/contabilidad/comprobantes/", {"clase": "MAN", "fecha": "2026-12-10", "descripcion": "x", "lineas": [
+            {"cuenta": principal.id, "debito": "1", "credito": "0"}, {"cuenta": self.caja.id, "debito": "0", "credito": "1"}]},
+            format="json")
+        self.assertIn("cuenta principal", str(r.data))
+
+    def test_libro_auxiliar_rango_y_agrupaciones(self):
+        rete = CuentaPUC.objects.create(empresa=self.e, codigo="236540", nombre="Compras")
+        for dia, valor in ((5, 1000), (20, 2000)):
+            S.contabilizar(self.e, date(2026, 11, dia), "MAN", [self.L(self.gasto, d=valor), self.L(rete, c=valor * 25 // 1000, tercero=self.pro),
+                                                                self.L(self.prov, c=valor - valor * 25 // 1000, tercero=self.pro, documento=f"F{dia}")], "Compra")
+        S.contabilizar(self.e, date(2026, 12, 2), "MAN", [self.L(self.gasto, d=500), self.L(self.prov, c=500, tercero=self.cli)], "Otra")
+        r = S.libro_auxiliar(self.e, "22", "23", date(2026, 11, 1), date(2026, 12, 31))
+        self.assertEqual([b["cuenta"] for b in r["cuentas"]], ["220501", "236540"])
+        r = S.libro_auxiliar(self.e, "2205", "2205", date(2026, 11, 1), date(2026, 12, 31), "mes_tercero")
+        filas = [(f["mes"], f["tercero"], f["credito"]) for f in r["cuentas"][0]["filas"]]
+        self.assertEqual(filas, [("2026-11", "Proveedor Ficticio", D(2925)), ("2026-12", "Cliente Ficticio", D(500))])
+        r = S.libro_auxiliar(self.e, "", "", date(2026, 11, 1), date(2026, 12, 31), "retenciones")
+        self.assertEqual([(f["base"], f["tarifa"]) for f in r["cuentas"][0]["filas"]], [(D(1000), D("2.500")), (D(2000), D("2.500"))])
+        x = P.cliente("conta", self.e).get("/api/contabilidad/libro-auxiliar/", {"cuenta_desde": "1", "cuenta_hasta": "96",
+                                                                                 "desde": "2026-11-01", "formato": "xlsx"})
+        self.assertEqual(x.status_code, 200)
+
+    def test_pagos_programados_y_egreso(self):
+        from contabilidad.models import PagoProgramado
+
+        c = P.cliente("conta", self.e)
+        r = c.post("/api/contabilidad/pagos-programados/", {"categoria": "ARR", "nombre": "Arriendo local", "tercero": self.pro.id,
+                                                            "cuenta": self.gasto.id, "valor": "3000000", "frecuencia": "MEN",
+                                                            "proximo": "2026-01-31"}, format="json")
+        self.assertEqual((r.status_code, r.data["pagos"][0]["estado"]), (201, "VEN"))
+        pago = PagoProgramado.objects.get()
+        self.assertEqual(pago.siguiente(), date(2026, 2, 28))  # conserva el día y ajusta febrero
+        r = c.post("/api/contabilidad/comprobantes/", {"clase": "CE", "fecha": "2026-02-01", "descripcion": "Pago arriendo",
+                                                       "pago_programado": pago.id, "lineas": [
+            {"cuenta": self.gasto.id, "tercero": self.pro.id, "debito": "3000000", "credito": "0"},
+            {"cuenta": self.caja.id, "debito": "0", "credito": "3000000"}]}, format="json")
+        self.assertEqual(r.status_code, 201)
+        pago.refresh_from_db()
+        self.assertEqual((pago.proximo, pago.ultimo_pago, pago.ultimo_comprobante_id), (date(2026, 2, 28), date(2026, 2, 1), r.data["id"]))
+        c.patch(f"/api/contabilidad/pagos-programados/{pago.id}/", {"accion": "omitir"}, format="json")
+        pago.refresh_from_db()
+        self.assertEqual(pago.proximo, date(2026, 3, 28))
+        r = c.post("/api/contabilidad/pagos-programados/", {"nombre": "x", "cuenta": CuentaPUC.objects.create(
+            empresa=self.e, codigo="5135", nombre="Servicios").id, "proximo": "2026-01-01"}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_archivo_plano_de_pagos(self):
+        from contabilidad.models import FormatoArchivoPago
+
+        c = P.cliente("conta", self.e)
+        f = c.post("/api/contabilidad/formatos-pago/", {"plantilla": "ancho_fijo_base", "cuenta_origen": "123456789"}, format="json").data
+        pagos = {"formato": f["id"], "fecha_pago": "2026-12-15",
+                 "pagos": [{"tercero": self.pro.id, "valor": "1000.50", "referencia": "F1"},
+                           {"tercero": self.pro.id, "valor": "500", "referencia": "F2"}]}
+        r = c.post("/api/contabilidad/archivo-pago/", pagos, format="json")
+        self.assertIn("Falta la cuenta bancaria de: Proveedor Ficticio", str(r.data))
+        c.post("/api/contabilidad/cuentas-terceros/", {"tercero": self.pro.id, "banco": "BANCO FICTICIO", "codigo_banco": "1999",
+                                                       "tipo": "AHO", "numero": "000-1234-56"}, format="json")
+        r = c.post("/api/contabilidad/archivo-pago/", pagos, format="json")
+        self.assertEqual(r.status_code, 200)
+        lineas = r.content.decode("latin-1").split("\r\n")
+        fmt = FormatoArchivoPago.objects.get()
+        largo = lambda partes: sum(x["largo"] for x in partes)  # noqa: E731
+        self.assertEqual((len(lineas[0]), len(lineas[1])), (largo(fmt.encabezado), largo(fmt.detalle)))
+        self.assertIn("20261215", lineas[0])
+        self.assertTrue(lineas[0].endswith("00000000123456789" + "27"))  # cuenta de la empresa (17) + código del banco para corriente
+        self.assertIn("00000000000150050", lineas[1])  # 1.500,50 en centavos, un solo pago agrupado
+        self.assertIn("00000000000123456" + "37", lineas[1])  # cuenta del proveedor (17, solo dígitos) + ahorros
+        self.assertEqual(lineas[2], "")
+        f2 = c.post("/api/contabilidad/formatos-pago/", {"plantilla": "generico_csv"}, format="json").data
+        r = c.post("/api/contabilidad/archivo-pago/", {**pagos, "formato": f2["id"]}, format="json")
+        self.assertEqual(r.content.decode("latin-1").split("\r\n")[1],
+                         "800000020;PROVEEDOR FICTICIO;1999;AHORROS;000123456;1501;F1 F2;")
 
     def test_edades_y_abonos(self):
         S.contabilizar(self.e, date(2027, 1, 5), Clase.MANUAL, [

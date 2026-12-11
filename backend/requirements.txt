@@ -17,3 +17,4 @@ Pillow>=11.0
 cryptography>=43
 requests>=2.32
 signxml>=4.0
+reportlab>=4.2

@@ -62,6 +62,19 @@ class EstadosTest(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(self.c.get("/api/contabilidad/estados-financieros/", {"corte": "2027-02-28", "formato": "xlsx"}).status_code, 200)
 
+    def test_mes_a_mes_y_nivel_auxiliar(self):
+        r = self.c.get("/api/contabilidad/estados-financieros/", {"desde": "2027-01-01", "corte": "2027-02-28", "vista": "mensual", "nivel": 8}).data
+        self.assertEqual([m["etiqueta"] for m in r["meses"]], ["Ene 2027", "Feb 2027"])
+        u = r["resultados"]["utilidades"]
+        self.assertEqual(u["neta"], [D(500), D(-100), D(400)])  # enero, febrero y total del periodo
+        self.assertEqual(r["situacion"]["totales"]["activo"], [D(1000 + 300 + 500), D(1000 + 300 + 500 + 200 - 300)])
+        self.assertFalse(any(r["situacion"]["totales"]["diferencia"]))  # cada mes cuadra
+        ventas = r["resultados"]["secciones"]["ingresos_operacionales"]["lineas"][0]
+        self.assertEqual(ventas["valores"], [D(500), D(200), D(700)])
+        self.assertEqual(ventas["cuentas"][0]["codigo"], "413502")  # detalle al nivel de la cuenta de movimiento
+        x = self.c.get("/api/contabilidad/estados-financieros/", {"desde": "2027-01-01", "corte": "2027-02-28", "vista": "mensual", "formato": "xlsx"})
+        self.assertEqual(x.status_code, 200)
+
     def test_balance_por_terceros_y_niveles(self):
         filas, _ = S.balance_prueba(self.e, date(2027, 1, 1), date(2027, 2, 28), 4, por_tercero=True)
         cxc = next(f for f in filas if f["codigo"] == "1305")

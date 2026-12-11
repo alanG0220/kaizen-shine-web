@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, descargar } from "./api";
+import { api, descargar, descargarPost } from "./api";
 import { LiquidacionImpuestos } from "./Impuestos";
 import Exogena from "./Exogena";
 import "./estilos/contabilidad.css";
@@ -12,10 +12,11 @@ const inicioMes = () => hoyISO().slice(0, 8) + "01";
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 const json = (ruta, metodo, datos) => api(ruta, { method: metodo, body: JSON.stringify(datos) });
 
-/** Libro contable de la empresa: comprobantes, balance de prueba, auxiliares, cierre de meses y arranque. */
+/** Libro contable de la empresa: comprobantes, balance de prueba, auxiliares, cierre de meses. Los saldos iniciales y la migración están en Administración › Cargas masivas. */
 export default function Contabilidad({ empresa, inicial }) {
   const [r, setR] = useState(null);
   const [vista, setVista] = useState(inicial || "libro");
+  const [borrador, setBorrador] = useState(null); // recibo o egreso armado desde cartera o proveedores
   const [mensaje, setMensaje] = useState(null);
   const [recarga, setRecarga] = useState(0);
   useEffect(() => { api("/api/contabilidad/").then(setR).catch((e) => setMensaje({ error: e.message })); }, [recarga]);
@@ -40,17 +41,22 @@ export default function Contabilidad({ empresa, inicial }) {
       <div className="vistas">
         {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
           ["estados", "Estados financieros"], ["libros", "Libros"],
-          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"], ["ventas-pos", "Ventas otros POS"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
-          ...(r.puede_aprobar ? [["cierre", "Cierre de meses"], ["arranque", "Arranque"]] : [])]
-          .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null))}>{n}</button>)}
+          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["pagos", "Pagos programados"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"], ["ventas-pos", "Importación de ingresos"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
+          ...(r.puede_aprobar ? [["cierre", "Cierre de meses"]] : [])]
+          .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null), setBorrador(null))}>{n}</button>)}
       </div>
       {mensaje?.error && <p className="error">{mensaje.error}</p>}
       {mensaje?.ok && <p className="aviso-ok">{mensaje.ok}</p>}
       {vista === "libro" && <Libro resumen={r} setMensaje={setMensaje} />}
-      {vista === "nuevo" && <Nuevo setMensaje={setMensaje} alGuardar={() => (setVista("libro"), recargar())} />}
+      {vista === "nuevo" && <Nuevo key={borrador?.k || "vacio"} inicial={borrador} setMensaje={setMensaje}
+        alGuardar={() => (setVista("libro"), setBorrador(null), recargar())} />}
       {vista === "balance" && <Balance setMensaje={setMensaje} irAuxiliar={(c) => (setVista("auxiliar"), setAux(c))} />}
       {vista === "auxiliar" && <Auxiliar setMensaje={setMensaje} />}
-      {(vista === "cxc" || vista === "cxp") && <Cartera key={vista} tipo={vista.toUpperCase()} setMensaje={setMensaje} />}
+      {(vista === "cxc" || vista === "cxp") && <Cartera key={vista} tipo={vista.toUpperCase()} setMensaje={setMensaje}
+        armar={(b) => (setBorrador(b), setVista("nuevo"), setMensaje(null))} irFormatos={() => setVista("formatos-banco")} />}
+      {vista === "formatos-banco" && <FormatosBanco puede={r.puede_aprobar} setMensaje={setMensaje} volver={() => setVista("pagos")} />}
+      {vista === "pagos" && <PagosProgramados puede={r.puede_aprobar} setMensaje={setMensaje}
+        armar={(b) => (setBorrador(b), setVista("nuevo"), setMensaje(null))} irFormatos={() => setVista("formatos-banco")} />}
       {vista === "recaudos" && <Recaudos puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "impuestos" && <LiquidacionImpuestos setMensaje={setMensaje} />}
       {vista === "exogena" && <Exogena puede={r.puede_aprobar} setMensaje={setMensaje} />}
@@ -62,7 +68,6 @@ export default function Contabilidad({ empresa, inicial }) {
       {vista === "activos" && <ActivosFijos puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "plan" && <PlanCuentas puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "cierre" && <Cierre resumen={r} setMensaje={setMensaje} recargar={recargar} />}
-      {vista === "arranque" && <Arranque resumen={r} setMensaje={setMensaje} recargar={recargar} />}
     </section>
   );
 }
@@ -164,8 +169,8 @@ function BuscaCuenta({ valor, alElegir, soloMovimiento = true }) {
   );
 }
 
-function BuscaTercero({ alElegir }) {
-  const [q, setQ] = useState("");
+function BuscaTercero({ valor, alElegir }) {
+  const [q, setQ] = useState(valor ? `${valor.nit} ${valor.nombre}` : "");
   const [ops, setOps] = useState([]);
   const buscar = (t) => {
     setQ(t);
@@ -180,19 +185,398 @@ function BuscaTercero({ alElegir }) {
   );
 }
 
-function Nuevo({ setMensaje, alGuardar }) {
+const CLASES_A_MANO = [["MAN", "Comprobante contable"], ["RC", "Recibo de caja"], ["CE", "Comprobante de egreso"]];
+const AYUDA_CLASE = {
+  RC: "Entra dinero: débito a caja o bancos (11) y crédito a la cuenta del cliente con su documento cruce.",
+  CE: "Sale dinero: débito a la cuenta del proveedor con su documento cruce y crédito a caja o bancos (11).",
+};
+
+// Cuentas de cartera (como contabilidad/servicios.CUENTAS_CARTERA): llevan documento cruce con el estado de cuenta.
+const CARTERA = { CXC: ["1305", "1310", "1325", "1330", "1380"], CXP: ["2205", "2210", "2335", "2380"] };
+const tipoCartera = (codigo) => Object.keys(CARTERA).find((t) => CARTERA[t].some((p) => String(codigo || "").startsWith(p))) || null;
+// Lado que aumenta el saldo según la naturaleza (CXC débito, CXP crédito); el cruce va al lado contrario.
+const LADO = { CXC: { nuevo: "debito", cruce: "credito" }, CXP: { nuevo: "credito", cruce: "debito" } };
+
+function CruceCartera({ linea, fecha, alElegir, alCerrar }) {
+  const tipo = tipoCartera(linea.cuenta?.codigo);
+  const [modo, setModo] = useState("cruzar");
+  const [docs, setDocs] = useState(null);
+  const [nuevo, setNuevo] = useState({ documento: linea.documento || "", vence: linea.vence || "" });
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    api(`/api/contabilidad/saldos-cruce/?${new URLSearchParams({ cuenta: linea.cuenta.id, tercero: linea.tercero.id, corte: fecha })}`)
+      .then((r) => (setDocs(r.documentos), r.documentos.length === 0 && setModo("nuevo"))).catch(() => setDocs([]));
+  }, []);
+  const visibles = (docs || []).filter((d) => d.documento.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <div className="modal" onMouseDown={(e) => e.target === e.currentTarget && alCerrar()}>
+      <div className="tarjeta cruce-cartera">
+        <h3>{tipo === "CXC" ? "Estado de cuenta del cliente" : "Estado de cuenta del proveedor"}</h3>
+        <p><b>{linea.tercero.nombre}</b> · {linea.cuenta.texto}</p>
+        <div className="opciones-cruce">
+          <label><input type="radio" checked={modo === "cruzar"} onChange={() => setModo("cruzar")} /> Cruzar con saldo existente</label>
+          <label><input type="radio" checked={modo === "nuevo"} onChange={() => setModo("nuevo")} /> Crear documento nuevo</label>
+        </div>
+        {modo === "cruzar" ? (
+          docs === null ? <p className="vacio">Cargando…</p> : docs.length === 0 ? <p className="vacio">Este tercero no tiene saldos abiertos en esta cuenta.</p> : (
+            <>
+              <input placeholder="Buscar documento" value={q} onChange={(e) => setQ(e.target.value)} />
+              <table className="tabla">
+                <thead><tr><th>Documento</th><th>Vence</th><th className="num">Saldo</th></tr></thead>
+                <tbody>{visibles.map((d) => (
+                  <tr key={d.documento} className="clicable" onClick={() => alElegir({ documento: d.documento, vence: d.vence || "",
+                    lado: LADO[tipo].cruce, valor: Number(d.saldo) })}>
+                    <td>{d.documento}</td><td>{d.vence}</td><td className="num">{pesos(d.saldo)}</td></tr>))}</tbody>
+              </table>
+              <p className="ayuda">Al elegirlo se pone el saldo en {LADO[tipo].cruce === "debito" ? "débito" : "crédito"}; puede bajarlo para un abono parcial.</p>
+            </>)
+        ) : (
+          <div className="campos-cruce">
+            <label>Documento<input autoFocus maxLength={40} placeholder="FE-123" value={nuevo.documento}
+              onChange={(e) => setNuevo({ ...nuevo, documento: e.target.value })} /></label>
+            <label>Vence<input type="date" value={nuevo.vence} onChange={(e) => setNuevo({ ...nuevo, vence: e.target.value })} /></label>
+          </div>
+        )}
+        <div className="acciones">
+          <button type="button" className="secundario" onClick={alCerrar}>Cancelar</button>
+          {modo === "nuevo" && <button type="button" disabled={!nuevo.documento.trim()}
+            onClick={() => alElegir({ ...nuevo, documento: nuevo.documento.trim(), lado: LADO[tipo].nuevo })}>Aceptar</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================ archivos planos de pago a bancos
+/** Ventana para generar el archivo del banco. pagos: [{tercero: {id, nit, nombre}, valor, referencia}] */
+function ArchivoBanco({ pagos, setMensaje, alCerrar, irFormatos }) {
+  const [meta, setMeta] = useState(null);
+  const [cuentas, setCuentas] = useState({});
+  const [formato, setFormato] = useState("");
+  const [fechaPago, setFechaPago] = useState(hoyISO());
+  const [nueva, setNueva] = useState(null);  // {tercero, banco, codigo_banco, tipo, numero, correo}
+  const grupos = Object.values(pagos.reduce((g, p) => {
+    const k = p.tercero?.id ?? 0;
+    g[k] = g[k] || { tercero: p.tercero, valor: 0, refs: [] };
+    g[k].valor += Number(p.valor);
+    if (p.referencia) g[k].refs.push(p.referencia);
+    return g;
+  }, {}));
+  const cargarCuentas = () => api(`/api/contabilidad/cuentas-terceros/?terceros=${grupos.map((g) => g.tercero?.id).filter(Boolean).join(",")}`)
+    .then((l) => setCuentas(Object.fromEntries(l.filter((c) => c.principal).map((c) => [c.tercero, c])))).catch(() => {});
+  useEffect(() => {
+    api("/api/contabilidad/formatos-pago/").then((m) => (setMeta(m), setFormato(m.formatos.find((f) => f.activo)?.id || ""))).catch((e) => setMensaje({ error: e.message }));
+    cargarCuentas();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const total = grupos.reduce((s, g) => s + g.valor, 0);
+  const faltan = grupos.filter((g) => !g.tercero || !cuentas[g.tercero.id]);
+  async function guardarCuenta(e) {
+    e.preventDefault();
+    try {
+      await json("/api/contabilidad/cuentas-terceros/", "POST", { ...nueva, tercero: nueva.tercero.id, principal: true });
+      setNueva(null);
+      cargarCuentas();
+    } catch (err) {
+      setMensaje({ error: err.message });
+    }
+  }
+  const generar = () => descargarPost("/api/contabilidad/archivo-pago/", { formato, fecha_pago: fechaPago,
+    pagos: pagos.map((p) => ({ tercero: p.tercero?.id, valor: p.valor, referencia: p.referencia })) })
+    .then(() => setMensaje({ ok: "Archivo generado. Súbalo en el portal del banco y, cuando quede aplicado, registre el egreso." }))
+    .catch((e) => setMensaje({ error: e.message }));
+  return (
+    <div className="modal" onMouseDown={(e) => e.target === e.currentTarget && alCerrar()}>
+      <div className="tarjeta archivo-banco">
+        <h3>Archivo de pagos para el banco</h3>
+        {!meta ? <p className="vacio">Cargando…</p> : meta.formatos.length === 0 ? (
+          <p>No hay formatos de banco configurados. <button className="enlace" onClick={irFormatos}>Configurar formatos de bancos</button></p>
+        ) : (
+          <>
+            <div className="campos-cruce">
+              <label>Formato del banco<select value={formato} onChange={(e) => setFormato(e.target.value)}>
+                {meta.formatos.filter((f) => f.activo).map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}</select></label>
+              <label>Fecha de pago<input type="date" value={fechaPago} onChange={(e) => setFechaPago(e.target.value)} /></label>
+            </div>
+            <table className="tabla">
+              <thead><tr><th>Beneficiario</th><th>Cuenta</th><th className="num">Valor</th></tr></thead>
+              <tbody>{grupos.map((g) => (
+                <tr key={g.tercero?.id ?? 0}>
+                  <td>{g.tercero ? `${g.tercero.nit} ${g.tercero.nombre}` : "Sin tercero"}</td>
+                  <td>{g.tercero && cuentas[g.tercero.id] ? `${cuentas[g.tercero.id].banco} ${cuentas[g.tercero.id].tipo_nombre} ${cuentas[g.tercero.id].numero}`
+                    : g.tercero ? <button className="enlace" onClick={() => setNueva({ tercero: g.tercero, banco: "", codigo_banco: "", tipo: "AHO", numero: "", correo: "" })}>+ Registrar cuenta</button>
+                    : <span className="error">Sin tercero</span>}</td>
+                  <td className="num">{pesos(g.valor)}</td>
+                </tr>))}</tbody>
+              <tfoot><tr><td colSpan={2}>{grupos.length} pagos</td><td className="num">{pesos(total)}</td></tr></tfoot>
+            </table>
+            {nueva && (
+              <form className="campos-cruce cuenta-nueva" onSubmit={guardarCuenta}>
+                <b className="ancho">{nueva.tercero.nombre}</b>
+                <label>Banco<input list="lista-bancos" required value={nueva.banco} onChange={(e) => {
+                  const b = meta.bancos.find((x) => x.nombre === e.target.value);
+                  setNueva({ ...nueva, banco: e.target.value, codigo_banco: b ? b.codigo : nueva.codigo_banco });
+                }} /></label>
+                <datalist id="lista-bancos">{meta.bancos.map((b) => <option key={b.codigo} value={b.nombre} />)}</datalist>
+                <label>Código ACH<input value={nueva.codigo_banco} onChange={(e) => setNueva({ ...nueva, codigo_banco: e.target.value })} /></label>
+                <label>Tipo<select value={nueva.tipo} onChange={(e) => setNueva({ ...nueva, tipo: e.target.value })}>
+                  {meta.tipos_cuenta.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}</select></label>
+                <label>Número<input required value={nueva.numero} onChange={(e) => setNueva({ ...nueva, numero: e.target.value })} /></label>
+                <label>Correo (aviso)<input type="email" value={nueva.correo} onChange={(e) => setNueva({ ...nueva, correo: e.target.value })} /></label>
+                <p className="ayuda ancho">Verifique la cuenta con la certificación bancaria del proveedor: un número equivocado envía el dinero a otra persona.</p>
+                <div className="acciones ancho"><button type="button" className="secundario" onClick={() => setNueva(null)}>Cancelar</button><button>Guardar cuenta</button></div>
+              </form>
+            )}
+            <div className="acciones">
+              <button type="button" className="enlace" onClick={irFormatos}>Formatos de bancos</button>
+              <button type="button" className="secundario" onClick={alCerrar}>Cerrar</button>
+              <button type="button" disabled={!formato || faltan.length > 0} title={faltan.length ? "Registre las cuentas que faltan" : ""} onClick={generar}>Generar archivo</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const VACIO_CAMPO = { campo: "fijo", valor: "", largo: "", alinear: "izq", relleno: " ", formato: "" };
+
+/** Configuración de los formatos de archivo plano de cada banco (según el instructivo oficial del banco). */
+function FormatosBanco({ puede, setMensaje, volver }) {
+  const [meta, setMeta] = useState(null);
+  const [ed, setEd] = useState(null);
+  const cargar = () => api("/api/contabilidad/formatos-pago/").then(setMeta).catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => { cargar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!meta) return <p className="vacio">Cargando…</p>;
+  const crear = (plantilla) => json("/api/contabilidad/formatos-pago/", "POST", { plantilla })
+    .then((f) => (setEd(f), cargar())).catch((e) => setMensaje({ error: e.message }));
+  async function guardar() {
+    const limpiar = (l) => l.map((c) => Object.fromEntries(Object.entries({ ...c, largo: c.largo ? Number(c.largo) : undefined })
+      .filter(([, v]) => v !== "" && v !== undefined)));
+    try {
+      await json(`/api/contabilidad/formatos-pago/${ed.id}/`, "PATCH", { ...ed, cuenta_contable: ed.cuenta_contable?.id ?? null,
+        encabezado: limpiar(ed.encabezado), detalle: limpiar(ed.detalle), pie: limpiar(ed.pie) });
+      setMensaje({ ok: `Formato «${ed.nombre}» guardado.` });
+      setEd(null);
+      cargar();
+    } catch (err) {
+      setMensaje({ error: err.message });
+    }
+  }
+  const fijo = ed?.tipo === "FIJ";
+  const Registro = ({ parte, titulo }) => {
+    const lista = ed[parte];
+    const poner = (i, k, v) => setEd({ ...ed, [parte]: lista.map((c, j) => (j === i ? { ...c, [k]: v } : c)) });
+    const mover = (i, d) => { const n = [...lista]; [n[i], n[i + d]] = [n[i + d], n[i]]; setEd({ ...ed, [parte]: n }); };
+    let pos = 1;
+    return (
+      <fieldset><legend>{titulo}</legend>
+        <table className="tabla campos-formato">
+          <thead><tr>{fijo && <th>Posición</th>}<th>Dato</th><th>Texto fijo</th>{fijo && <><th>Largo</th><th>Alinear</th><th>Relleno</th></>}<th>Conversión</th><th /></tr></thead>
+          <tbody>{lista.map((c, i) => {
+            const desde = pos;
+            pos += Number(c.largo || 0);
+            return (
+              <tr key={i}>
+                {fijo && <td>{desde}–{pos - 1}</td>}
+                <td><select value={c.campo} onChange={(e) => poner(i, "campo", e.target.value)}>
+                  {meta.campos.filter((x) => parte === "detalle" || x.nivel === "lote").map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></td>
+                <td><input value={c.valor || ""} disabled={c.campo !== "fijo"} onChange={(e) => poner(i, "valor", e.target.value)} /></td>
+                {fijo && <>
+                  <td><input type="number" min="1" className="corto" value={c.largo || ""} onChange={(e) => poner(i, "largo", e.target.value)} /></td>
+                  <td><select value={c.alinear || "izq"} onChange={(e) => poner(i, "alinear", e.target.value)}><option value="izq">Izquierda</option><option value="der">Derecha</option></select></td>
+                  <td><select value={c.relleno || " "} onChange={(e) => poner(i, "relleno", e.target.value)}><option value=" ">Espacios</option><option value="0">Ceros</option></select></td>
+                </>}
+                <td><select value={c.formato || ""} onChange={(e) => poner(i, "formato", e.target.value)}>
+                  {meta.conversiones.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></td>
+                <td className="acciones-fila">
+                  {i > 0 && <button type="button" className="enlace" onClick={() => mover(i, -1)}>↑</button>}
+                  {i < lista.length - 1 && <button type="button" className="enlace" onClick={() => mover(i, 1)}>↓</button>}
+                  <button type="button" className="enlace" onClick={() => setEd({ ...ed, [parte]: lista.filter((_, j) => j !== i) })}>Quitar</button></td>
+              </tr>);
+          })}</tbody>
+        </table>
+        <button type="button" className="enlace" onClick={() => setEd({ ...ed, [parte]: [...lista, { ...VACIO_CAMPO }] })}>+ Campo</button>
+        {fijo && lista.length > 0 && <small> · largo del registro: {pos - 1}</small>}
+      </fieldset>
+    );
+  };
+  return (
+    <div className="tarjeta formatos-banco">
+      <div className="barra-cartera"><h4>Formatos de archivo de pago por banco</h4>
+        <button className="enlace" onClick={volver}>← Pagos programados</button></div>
+      <p className="ayuda">Configure cada banco con su instructivo oficial de pagos masivos (posiciones, largos, códigos de tipo de cuenta).
+        Las plantillas de Kaizen son una base: antes del primer pago real, pruebe el archivo en el portal del banco.</p>
+      {!ed && <>
+        <table className="tabla"><thead><tr><th>Formato</th><th>Banco</th><th>Tipo</th><th>Cuenta de la empresa</th><th /></tr></thead>
+          <tbody>{meta.formatos.map((f) => (
+            <tr key={f.id}><td>{f.nombre}{!f.activo && " (inactivo)"}</td><td>{f.banco}</td><td>{f.tipo === "FIJ" ? "Ancho fijo" : `Delimitado «${f.separador}»`}</td>
+              <td>{f.cuenta_origen}</td><td>{puede && <button className="enlace" onClick={() => setEd(f)}>Editar</button>}</td></tr>))}</tbody></table>
+        {puede && <div className="acciones">{meta.plantillas.map((p) => <button key={p.id} className="secundario" onClick={() => crear(p.id)}>+ {p.nombre}</button>)}</div>}
+      </>}
+      {ed && (
+        <div className="editor-formato">
+          <div className="formulario-pago">
+            <label>Nombre<input value={ed.nombre} onChange={(e) => setEd({ ...ed, nombre: e.target.value })} /></label>
+            <label>Banco<input list="lista-bancos-f" value={ed.banco} onChange={(e) => setEd({ ...ed, banco: e.target.value })} /></label>
+            <datalist id="lista-bancos-f">{meta.bancos.map((b) => <option key={b.codigo} value={b.nombre} />)}</datalist>
+            <label>Tipo de archivo<select value={ed.tipo} onChange={(e) => setEd({ ...ed, tipo: e.target.value })}>
+              <option value="FIJ">Ancho fijo (posiciones)</option><option value="DEL">Delimitado</option></select></label>
+            {!fijo && <label>Separador<input maxLength={3} value={ed.separador} onChange={(e) => setEd({ ...ed, separador: e.target.value })} /></label>}
+            <label>Extensión<input maxLength={5} value={ed.extension} onChange={(e) => setEd({ ...ed, extension: e.target.value })} /></label>
+            <label>Fin de línea<select value={ed.fin_de_linea} onChange={(e) => setEd({ ...ed, fin_de_linea: e.target.value })}>
+              <option value="CRLF">Windows (CRLF)</option><option value="LF">Unix (LF)</option></select></label>
+            <label>Cuenta de la empresa<input value={ed.cuenta_origen} onChange={(e) => setEd({ ...ed, cuenta_origen: e.target.value })} /></label>
+            <label>Tipo de esa cuenta<select value={ed.tipo_cuenta_origen} onChange={(e) => setEd({ ...ed, tipo_cuenta_origen: e.target.value })}>
+              {meta.tipos_cuenta.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}</select></label>
+            <label>Cuenta contable del banco<BuscaCuenta valor={ed.cuenta_contable} alElegir={(c) => setEd({ ...ed, cuenta_contable: c })} /></label>
+            {meta.tipos_cuenta.map((t) => (
+              <label key={t.id}>Código del banco para «{t.nombre}»<input value={ed.codigos_tipo_cuenta?.[t.id] || ""}
+                onChange={(e) => setEd({ ...ed, codigos_tipo_cuenta: { ...ed.codigos_tipo_cuenta, [t.id]: e.target.value } })} /></label>))}
+            <label className="campo-si"><input type="checkbox" checked={ed.activo} onChange={(e) => setEd({ ...ed, activo: e.target.checked })} /> Activo</label>
+          </div>
+          {Registro({ parte: "encabezado", titulo: "Registro de encabezado (control del lote)" })}
+          {Registro({ parte: "detalle", titulo: "Registro de detalle (un pago por beneficiario)" })}
+          {Registro({ parte: "pie", titulo: "Registro de pie (totales)" })}
+          <div className="acciones"><button type="button" className="secundario" onClick={() => setEd(null)}>Cancelar</button>
+            <button type="button" onClick={guardar}>Guardar formato</button></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================ pagos programados
+const VACIO_PAGO = { categoria: "SER", nombre: "", tercero: null, cuenta: null, valor: "", frecuencia: "MEN", proximo: "", referencia: "", activo: true };
+const ESTADO_PAGO = { VEN: ["Vencido", "vencido"], HOY: ["Vence hoy", "hoy"], PRO: ["Próximo", "proximo"], OK: ["Al día", "ok"] };
+
+/** Pagos recurrentes (servicios, arriendos, nómina, impuestos…): cuándo vence cada uno y el egreso armado para pagarlo. */
+function PagosProgramados({ puede, setMensaje, armar, irFormatos }) {
+  const [d, setD] = useState(null);
+  const [form, setForm] = useState(null);
+  const [cat, setCat] = useState("");
+  const [sel, setSel] = useState({});
+  const [archivo, setArchivo] = useState(false);
+  const cargar = () => api("/api/contabilidad/pagos-programados/").then(setD).catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => { cargar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d) return <p className="vacio">Cargando…</p>;
+  async function guardar(e) {
+    e.preventDefault();
+    const datos = { ...form, tercero: form.tercero?.id ?? null, cuenta: form.cuenta?.id ?? null, valor: form.valor || "0" };
+    try {
+      if (form.id) await json(`/api/contabilidad/pagos-programados/${form.id}/`, "PATCH", datos);
+      else await json("/api/contabilidad/pagos-programados/", "POST", datos);
+      setMensaje({ ok: `Pago «${form.nombre}» guardado.` });
+      setForm(null);
+      cargar();
+    } catch (err) {
+      setMensaje({ error: err.message });
+    }
+  }
+  const accion = (p, cuerpo, msg) => json(`/api/contabilidad/pagos-programados/${p.id}/`, "PATCH", cuerpo)
+    .then(() => (setMensaje({ ok: msg }), cargar())).catch((e) => setMensaje({ error: e.message }));
+  const pagar = (p) => {
+    if (!p.cuenta) return setMensaje({ error: `Asigne la cuenta contable de «${p.nombre}» antes de pagarlo.` });
+    armar({ k: Math.random(), clase: "CE", pago_programado: p.id, descripcion: `Pago ${p.nombre}`,
+      lineas: [
+        { cuenta: { id: p.cuenta.id, texto: p.cuenta.texto, codigo: p.cuenta.codigo }, tercero: p.tercero, descripcion: `Pago ${p.nombre}`,
+          documento: p.referencia, debito: String(p.valor), credito: "" },
+        { cuenta: null, tercero: null, descripcion: `Pago ${p.nombre}`, debito: "", credito: String(p.valor) },
+      ] });
+  };
+  const lista = d.pagos.filter((p) => !cat || p.categoria === cat);
+  return (
+    <div className="tarjeta pagos-programados">
+      <div className="barra-cartera">
+        <h4>Pagos programados</h4>
+        <select value={cat} onChange={(e) => setCat(e.target.value)}>
+          <option value="">Todas las categorías</option>{d.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select>
+        {puede && <button onClick={() => setForm({ ...VACIO_PAGO, proximo: hoyISO() })}>+ Pago programado</button>}
+        {puede && <button className="secundario" onClick={irFormatos}>Formatos de bancos</button>}
+      </div>
+      <div className="resumen-edades">
+        <div className={d.resumen.cantidad_vencidos ? "vencida" : ""}><span>Vencidos ({d.resumen.cantidad_vencidos})</span><b>{pesos(d.resumen.vencidos)}</b></div>
+        <div><span>Próximos 30 días</span><b>{pesos(d.resumen.proximos_30)}</b></div>
+      </div>
+      {form && (
+        <form className="formulario-pago" onSubmit={guardar}>
+          <label>Categoría<select value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })}>
+            {d.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+          <label>Nombre<input required maxLength={120} placeholder="Ej. Energía sede norte" value={form.nombre}
+            onChange={(e) => setForm({ ...form, nombre: e.target.value })} /></label>
+          <label>Tercero<BuscaTercero valor={form.tercero} alElegir={(t) => setForm({ ...form, tercero: t })} /></label>
+          <label>Cuenta a debitar<BuscaCuenta valor={form.cuenta} alElegir={(c) => setForm({ ...form, cuenta: c })} /></label>
+          <label>Valor estimado<input type="number" min="0" step="0.01" value={form.valor} onChange={(e) => setForm({ ...form, valor: e.target.value })} /></label>
+          <label>Frecuencia<select value={form.frecuencia} onChange={(e) => setForm({ ...form, frecuencia: e.target.value })}>
+            {d.frecuencias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+          <label>Próximo vencimiento<input type="date" required value={form.proximo} onChange={(e) => setForm({ ...form, proximo: e.target.value })} /></label>
+          <label>Referencia / contrato<input maxLength={60} value={form.referencia} onChange={(e) => setForm({ ...form, referencia: e.target.value })} /></label>
+          <div className="acciones"><button type="button" className="secundario" onClick={() => setForm(null)}>Cancelar</button><button>Guardar</button></div>
+        </form>
+      )}
+      {lista.length === 0 ? <p className="vacio">No hay pagos programados. Agregue servicios, arriendos, nómina, impuestos o créditos.</p> : (
+        <table className="tabla">
+          <thead><tr><th /><th>Vence</th><th>Estado</th><th>Pago</th><th>Categoría</th><th>Tercero</th><th>Cuenta</th><th>Frecuencia</th>
+            <th className="num">Valor</th><th>Último pago</th><th /></tr></thead>
+          <tbody>{lista.map((p) => (
+            <tr key={p.id}>
+              <td><input type="checkbox" disabled={!p.tercero} title={p.tercero ? "Incluir en el archivo del banco" : "Sin tercero"} checked={!!sel[p.id]}
+                onChange={() => setSel((s) => { const n = { ...s }; if (n[p.id]) delete n[p.id]; else n[p.id] = p; return n; })} /></td>
+              <td>{fecha(p.proximo)}</td>
+              <td><span className={`estado-pago ${ESTADO_PAGO[p.estado][1]}`}>{ESTADO_PAGO[p.estado][0]}{p.estado === "VEN" ? ` (${-p.dias} d)` : p.estado === "PRO" ? ` (${p.dias} d)` : ""}</span></td>
+              <td>{p.nombre}{p.referencia && <small> · {p.referencia}</small>}</td><td>{p.categoria_nombre}</td>
+              <td>{p.tercero?.nombre}</td><td>{p.cuenta?.texto || <span className="error">Sin cuenta</span>}</td><td>{p.frecuencia_nombre}</td>
+              <td className="num">{pesos(p.valor)}</td><td>{p.ultimo_pago ? `${fecha(p.ultimo_pago)} ${p.ultimo_comprobante || ""}` : ""}</td>
+              <td className="acciones-fila">{puede && <>
+                <button onClick={() => pagar(p)}>Pagar</button>
+                <button className="enlace" onClick={() => setForm({ ...p, valor: String(p.valor) })}>Editar</button>
+                <button className="enlace" title="Ya se pagó por fuera (débito automático, otro medio): pasa al siguiente vencimiento"
+                  onClick={() => accion(p, { accion: "omitir" }, `«${p.nombre}» pasa al siguiente vencimiento.`)}>Ya pagado</button>
+                <button className="enlace" onClick={() => accion(p, { activo: false }, `«${p.nombre}» desactivado.`)}>Desactivar</button>
+              </>}</td>
+            </tr>))}</tbody>
+        </table>
+      )}
+      {Object.keys(sel).length > 0 && (
+        <div className="barra-seleccion">
+          <span>{Object.keys(sel).length} pagos · <b>{pesos(Object.values(sel).reduce((s, p) => s + Number(p.valor), 0))}</b></span>
+          <button onClick={() => setArchivo(true)}>Archivo para el banco</button>
+          <button className="secundario" onClick={() => setSel({})}>Quitar selección</button>
+        </div>
+      )}
+      {archivo && <ArchivoBanco setMensaje={setMensaje} alCerrar={() => setArchivo(false)} irFormatos={irFormatos}
+        pagos={Object.values(sel).map((p) => ({ tercero: p.tercero, valor: p.valor, referencia: p.referencia || p.nombre }))} />}
+      <p className="ayuda">«Pagar» abre el comprobante de egreso armado: solo falta la cuenta de caja o bancos y ajustar el valor real.
+        Al registrarlo, el pago pasa a su siguiente vencimiento.</p>
+    </div>
+  );
+}
+
+function Nuevo({ inicial, setMensaje, alGuardar }) {
   const vacia = () => ({ k: Math.random(), cuenta: null, tercero: null, descripcion: "", debito: "", credito: "", documento: "", vence: "" });
-  const [cab, setCab] = useState({ fecha: hoyISO(), descripcion: "" });
-  const [lineas, setLineas] = useState([vacia(), vacia()]);
+  const [cab, setCab] = useState({ clase: inicial?.clase || "MAN", fecha: hoyISO(), descripcion: inicial?.descripcion || "" });
+  const [lineas, setLineas] = useState(inicial?.lineas?.map((l) => ({ ...vacia(), ...l })) || [vacia(), vacia()]);
   const d = lineas.reduce((s, l) => s + Number(l.debito || 0), 0), c = lineas.reduce((s, l) => s + Number(l.credito || 0), 0);
-  const cambia = (i, k, v) => setLineas(lineas.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+  const cambia = (i, k, v) => setLineas(lineas.map((l, j) => (j === i ? { ...l, [k]: v, ...(k === "cuenta" || k === "tercero" ? { lado: null } : {}) } : l)));
+  const [cruce, setCruce] = useState(null);  // índice de la línea con el estado de cuenta abierto
+  const abrirCruce = (i) => {
+    const l = lineas[i];
+    if (!tipoCartera(l.cuenta?.codigo)) return;
+    if (!l.tercero) return setMensaje({ error: "Elija primero el tercero para ver su estado de cuenta." });
+    setCruce(i);
+  };
+  const elegirCruce = (x) => {
+    setLineas(lineas.map((l, j) => (j !== cruce ? l : { ...l, documento: x.documento, vence: x.vence, lado: x.lado,
+      debito: x.lado === "debito" ? String(x.valor ?? l.debito ?? "") : "", credito: x.lado === "credito" ? String(x.valor ?? l.credito ?? "") : "" })));
+    setCruce(null);
+  };
   async function guardar(e) {
     e.preventDefault();
     try {
       const r = await json("/api/contabilidad/comprobantes/", "POST", {
         ...cab, lineas: lineas.filter((l) => l.cuenta && (Number(l.debito) || Number(l.credito))).map((l) => ({
           cuenta: l.cuenta.id, tercero: l.tercero?.id ?? null, descripcion: l.descripcion || cab.descripcion,
-          debito: l.debito || "0", credito: l.credito || "0", documento: l.documento, vence: l.vence || null })) });
+          debito: l.debito || "0", credito: l.credito || "0", documento: l.documento, vence: l.vence || null })),
+        pago_programado: inicial?.pago_programado ?? null });
       setMensaje({ ok: `Se registró el comprobante ${r.clase}-${r.numero}.` });
       alGuardar();
     } catch (err) {
@@ -202,21 +586,27 @@ function Nuevo({ setMensaje, alGuardar }) {
   return (
     <form className="tarjeta nuevo-comprobante" onSubmit={guardar}>
       <div className="cabecera">
+        <label>Comprobante<select value={cab.clase} onChange={(e) => setCab({ ...cab, clase: e.target.value })}>
+          {CLASES_A_MANO.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
         <label>Fecha<input type="date" required value={cab.fecha} onChange={(e) => setCab({ ...cab, fecha: e.target.value })} /></label>
         <label>Descripción<input required value={cab.descripcion} onChange={(e) => setCab({ ...cab, descripcion: e.target.value })} maxLength={300} /></label>
       </div>
+      {AYUDA_CLASE[cab.clase] && <p className="ayuda">{AYUDA_CLASE[cab.clase]}{inicial ? " Puede cambiar los valores para abonos parciales." : ""}</p>}
       <table className="tabla-contable editable">
         <thead><tr><th>Cuenta</th><th>Tercero</th><th>Detalle</th><th>Documento cruce</th><th>Vence</th><th className="num">Débito</th><th className="num">Crédito</th><th /></tr></thead>
         <tbody>
           {lineas.map((l, i) => (
             <tr key={l.k}>
-              <td><BuscaCuenta alElegir={(x) => cambia(i, "cuenta", x)} /></td>
-              <td><BuscaTercero alElegir={(x) => cambia(i, "tercero", x)} /></td>
+              <td><BuscaCuenta valor={l.cuenta} alElegir={(x) => cambia(i, "cuenta", x)} /></td>
+              <td><BuscaTercero valor={l.tercero} alElegir={(x) => cambia(i, "tercero", x)} /></td>
               <td><input value={l.descripcion} onChange={(e) => cambia(i, "descripcion", e.target.value)} /></td>
-              <td><input value={l.documento} maxLength={40} placeholder="FE-123" onChange={(e) => cambia(i, "documento", e.target.value)} /></td>
+              <td>{tipoCartera(l.cuenta?.codigo) ? (
+                <button type="button" className="campo-cruce" onClick={() => abrirCruce(i)} title="Ver estado de cuenta">
+                  {l.documento || "Elegir documento…"}</button>
+              ) : <input value={l.documento} maxLength={40} placeholder="FE-123" onChange={(e) => cambia(i, "documento", e.target.value)} />}</td>
               <td><input type="date" value={l.vence} onChange={(e) => cambia(i, "vence", e.target.value)} /></td>
-              <td><input className="num" type="number" min="0" step="0.01" value={l.debito} onChange={(e) => (cambia(i, "debito", e.target.value))} disabled={!!Number(l.credito)} /></td>
-              <td><input className="num" type="number" min="0" step="0.01" value={l.credito} onChange={(e) => cambia(i, "credito", e.target.value)} disabled={!!Number(l.debito)} /></td>
+              <td><input className="num" type="number" min="0" step="0.01" value={l.debito} onChange={(e) => (cambia(i, "debito", e.target.value))} disabled={l.lado === "credito" || !!Number(l.credito)} /></td>
+              <td><input className="num" type="number" min="0" step="0.01" value={l.credito} onChange={(e) => cambia(i, "credito", e.target.value)} disabled={l.lado === "debito" || !!Number(l.debito)} /></td>
               <td>{lineas.length > 2 && <button type="button" className="enlace" onClick={() => setLineas(lineas.filter((_, j) => j !== i))}>Quitar</button>}</td>
             </tr>
           ))}
@@ -224,9 +614,10 @@ function Nuevo({ setMensaje, alGuardar }) {
         <tfoot><tr><td colSpan={5}><button type="button" className="enlace" onClick={() => setLineas([...lineas, vacia()])}>+ Línea</button></td>
           <td className="num">{pesos(d)}</td><td className="num">{pesos(c)}</td><td /></tr></tfoot>
       </table>
+      {cruce !== null && <CruceCartera linea={lineas[cruce]} fecha={cab.fecha} alElegir={elegirCruce} alCerrar={() => setCruce(null)} />}
       <div className="pie">
         <span className={d === c && d > 0 ? "cuadra" : "descuadra"}>{d === c && d > 0 ? "Cuadra" : `Diferencia ${pesos(d - c)}`}</span>
-        <button disabled={d !== c || d === 0}>Registrar comprobante</button>
+        <button disabled={d !== c || d === 0}>Registrar {CLASES_A_MANO.find(([v]) => v === cab.clase)[1].toLowerCase()}</button>
       </div>
     </form>
   );
@@ -279,61 +670,162 @@ function Balance({ setMensaje, irAuxiliar }) {
   );
 }
 
+const AGRUPAR = [["normal", "Normal"], ["tercero", "Agrupado por tercero"], ["mes", "Agrupado por mes"],
+  ["mes_tercero", "Agrupado por mes y tercero"], ["centro", "Por centro de costo"], ["retenciones", "Retenciones y bases"]];
+
 function Auxiliar({ setMensaje }) {
-  const [f, setF] = useState({ cuenta: auxInicial, desde: inicioAnio(), hasta: hoyISO(), tercero: "" });
+  const [f, setF] = useState({ cuenta_desde: auxInicial, cuenta_hasta: auxInicial, desde: inicioAnio(), hasta: hoyISO(),
+    agrupar: "normal", tercero: "", centro: "" });
   const [a, setA] = useState(null);
-  const cargar = (filtros = f) => filtros.cuenta && api(`/api/contabilidad/auxiliar/?${new URLSearchParams(filtros)}`).then(setA).catch((e) => setMensaje({ error: e.message }));
-  useEffect(() => { if (auxInicial) cargar(); auxInicial = ""; }, []);
+  const [centros, setCentros] = useState([]);
+  const params = (extra = {}) => new URLSearchParams(Object.fromEntries(Object.entries({ ...f, ...extra }).filter(([, v]) => v !== "")));
+  const cargar = (filtros = f) => (filtros.cuenta_desde || filtros.cuenta_hasta || filtros.agrupar === "retenciones")
+    && api(`/api/contabilidad/libro-auxiliar/?${params()}`).then(setA).catch((e) => setMensaje({ error: e.message }));
+  const excel = () => descargar(`/api/contabilidad/libro-auxiliar/?${params({ formato: "xlsx" })}`, `libro-auxiliar-${f.hasta}.xlsx`)
+    .catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => {
+    api("/api/contabilidad/cuentas/?q=__ninguna__").then((r) => setCentros(r.centros)).catch(() => {});
+    if (auxInicial) cargar();
+    auxInicial = "";
+  }, []);
+  const solo = (v) => v.replace(/\D/g, "");
+  const detalle = a && (a.agrupar === "normal" || a.agrupar === "retenciones");
+  const ret = a?.agrupar === "retenciones";
+  const columnas = detalle ? (ret ? 10 : 8) : 7;
   return (
-    <div className="tarjeta">
-      <form className="filtros" onSubmit={(e) => (e.preventDefault(), cargar())}>
-        <input required placeholder="Cuenta (1105, 110505…)" value={f.cuenta} onChange={(e) => setF({ ...f, cuenta: e.target.value.replace(/\D/g, "") })} />
-        <input type="date" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} />
-        <input type="date" value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} />
-        <BuscaTercero alElegir={(t) => setF({ ...f, tercero: t?.id ?? "" })} />
+    <div className="tarjeta libro-auxiliar">
+      <form className="filtros" onSubmit={(e) => (e.preventDefault(), setA(null), cargar())}>
+        <label>Cuenta desde<input placeholder="1" value={f.cuenta_desde} onChange={(e) => setF({ ...f, cuenta_desde: solo(e.target.value) })} /></label>
+        <label>Cuenta hasta<input placeholder="96" value={f.cuenta_hasta} onChange={(e) => setF({ ...f, cuenta_hasta: solo(e.target.value) })} /></label>
+        <label>Desde<input type="date" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
+        <label>Hasta<input type="date" value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
+        <label>Tipo de informe<select value={f.agrupar} onChange={(e) => setF({ ...f, agrupar: e.target.value })}>
+          {AGRUPAR.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
+        <label>Tercero<BuscaTercero alElegir={(t) => setF({ ...f, tercero: t?.id ?? "" })} /></label>
+        {centros.length > 0 && <label>Centro de costo<select value={f.centro} onChange={(e) => setF({ ...f, centro: e.target.value })}>
+          <option value="">Todos</option>{centros.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>}
         <button>Consultar</button>
+        {a && <button type="button" className="secundario" onClick={excel}>Exportar a Excel</button>}
       </form>
-      {a && (
-        <table className="tabla-contable">
-          <thead><tr><th>Fecha</th><th>Comprobante</th><th>Cuenta</th><th>Tercero</th><th>Detalle</th><th className="num">Débito</th><th className="num">Crédito</th><th className="num">Saldo</th></tr></thead>
-          <tbody>
-            <tr className="saldo-inicial"><td colSpan={7}>Saldo inicial</td><td className="num">{pesos(a.saldo_inicial)}</td></tr>
-            {a.movimientos.map((m, i) => (
-              <tr key={i} className={m.anulado ? "anulado" : ""}>
-                <td>{fecha(m.fecha)}</td><td>{m.comprobante}</td><td>{m.cuenta}</td><td>{m.nit} {m.tercero}</td><td>{m.descripcion}</td>
-                <td className="num">{Number(m.debito) ? pesos(m.debito) : ""}</td><td className="num">{Number(m.credito) ? pesos(m.credito) : ""}</td><td className="num">{pesos(m.saldo)}</td>
-              </tr>
+      {a && (a.cuentas.length === 0 ? <p className="vacio">No hay movimientos con esos filtros.</p> : (
+        <div className="desplazable">
+          <table className="tabla-contable">
+            <thead>{detalle ? (
+              <tr><th>Fecha</th><th>Comprobante</th><th>Tercero</th><th>Detalle</th><th>Documento</th>
+                {ret && <><th className="num">Base</th><th className="num">Tarifa</th></>}
+                <th className="num">Débito</th><th className="num">Crédito</th><th className="num">Saldo</th></tr>
+            ) : (
+              <tr>{a.agrupar.startsWith("mes") && <th>Mes</th>}{a.agrupar.includes("tercero") && <th>Tercero</th>}
+                {a.agrupar === "centro" && <th>Centro de costo</th>}<th className="num">Movimientos</th>
+                <th className="num">Débito</th><th className="num">Crédito</th><th className="num">Neto</th></tr>
+            )}</thead>
+            {a.cuentas.map((b) => (
+              <tbody key={b.cuenta}>
+                <tr className="encabezado-cuenta"><td colSpan={columnas - 1}><b>{b.cuenta} {b.nombre}</b> · saldo inicial</td>
+                  <td className="num">{pesos(b.saldo_inicial)}</td></tr>
+                {b.filas.map((m, i) => detalle ? (
+                  <tr key={i} className={m.anulado ? "anulado" : ""}>
+                    <td>{fecha(m.fecha)}</td><td>{m.comprobante}</td><td>{m.nit} {m.tercero}</td><td>{m.descripcion}</td><td>{m.documento}</td>
+                    {ret && <><td className="num" title={m.base_estimada ? "Base tomada del comprobante" : ""}>{pesos(m.base)}{m.base_estimada ? "*" : ""}</td>
+                      <td className="num">{m.tarifa != null ? `${Number(m.tarifa)} %` : ""}</td></>}
+                    <td className="num">{Number(m.debito) ? pesos(m.debito) : ""}</td><td className="num">{Number(m.credito) ? pesos(m.credito) : ""}</td>
+                    <td className="num">{pesos(m.saldo)}</td>
+                  </tr>
+                ) : (
+                  <tr key={i}>{a.agrupar.startsWith("mes") && <td>{m.mes}</td>}{a.agrupar.includes("tercero") && <td>{m.nit} {m.tercero}</td>}
+                    {a.agrupar === "centro" && <td>{m.centro_costo}</td>}<td className="num">{m.movimientos}</td>
+                    <td className="num">{pesos(m.debito)}</td><td className="num">{pesos(m.credito)}</td><td className="num">{pesos(m.neto)}</td></tr>
+                ))}
+                <tr className="total-cuenta"><td colSpan={columnas - 3}>Total {b.cuenta}</td><td className="num">{pesos(b.debitos)}</td>
+                  <td className="num">{pesos(b.creditos)}</td><td className="num">{pesos(b.saldo_final)}</td></tr>
+              </tbody>
             ))}
-          </tbody>
-          <tfoot><tr><td colSpan={5}>Totales</td><td className="num">{pesos(a.debitos)}</td><td className="num">{pesos(a.creditos)}</td><td className="num">{pesos(a.saldo_final)}</td></tr></tfoot>
-        </table>
-      )}
+            <tfoot><tr><td colSpan={columnas - 3}>Totales</td><td className="num">{pesos(a.debitos)}</td><td className="num">{pesos(a.creditos)}</td><td /></tr></tfoot>
+          </table>
+          {ret && <p className="ayuda">* Base tomada del comprobante (compras y gastos, o ingresos para 1355), porque la cuenta no tiene una sola tarifa configurada.</p>}
+        </div>
+      ))}
     </div>
   );
 }
 
 function Cierre({ resumen, setMensaje, recargar }) {
   const [anio, setAnio] = useState(new Date().getFullYear());
+  const [auditoria, setAuditoria] = useState(null);
+  const [justificacion, setJustificacion] = useState("");
+  const [ocupado, setOcupado] = useState(false);
   const estado = (m) => resumen.meses.find((x) => x.anio === anio && x.mes === m)?.cerrado;
-  const cambiar = (mes, cerrar) => {
-    if (cerrar && !confirm(`¿Cerrar ${MESES[mes - 1]} ${anio}? Ya no se podrán registrar movimientos en ese mes.`)) return;
-    json("/api/contabilidad/periodos/", "POST", { anio, mes, cerrar })
-      .then(() => (setMensaje({ ok: `${MESES[mes - 1]} ${anio} ${cerrar ? "cerrado" : "reabierto"}.` }), recargar()))
+  const auditar = (mes) => {
+    setOcupado(true);
+    setJustificacion("");
+    return api(`/api/contabilidad/auditoria/?anio=${anio}&mes=${mes}`)
+      .then((a) => (setAuditoria(a), a))
+      .catch((e) => setMensaje({ error: e.message }))
+      .finally(() => setOcupado(false));
+  };
+  const cambiar = async (mes, cerrar, conJustificacion = "") => {
+    if (cerrar && !conJustificacion) {
+      const a = await auditar(mes);
+      if (!a) return;
+      if (a.criticos) {
+        setMensaje({ error: `${MESES[mes - 1]} ${anio} tiene ${a.criticos} hallazgo(s) crítico(s): corríjalos antes de cerrar.` });
+        return;
+      }
+      if (!confirm(`¿Cerrar ${MESES[mes - 1]} ${anio}? Ya no se podrán registrar movimientos en ese mes.`)) return;
+    }
+    json("/api/contabilidad/periodos/", "POST", { anio, mes, cerrar, justificacion: conJustificacion })
+      .then(() => (setMensaje({ ok: `${MESES[mes - 1]} ${anio} ${cerrar ? "cerrado" : "reabierto"}.` }), setAuditoria(null), recargar()))
       .catch((e) => setMensaje({ error: e.message }));
   };
   return (
     <div className="tarjeta cierre">
       <div className="barra"><h4>Meses de {anio}</h4>
         <div><button className="secundario" onClick={() => setAnio(anio - 1)}>‹</button> <button className="secundario" onClick={() => setAnio(anio + 1)}>›</button></div></div>
-      <p className="ayuda">Un mes cerrado no admite movimientos: las correcciones se hacen con un comprobante en un mes abierto. Solo el administrador reabre.</p>
+      <p className="ayuda">Antes de cerrar, Kaizen audita el mes. Con hallazgos <b>críticos</b> el mes no se cierra: se corrigen, o el administrador
+        cierra dejando una justificación que queda en la bitácora. Un mes cerrado no admite movimientos; solo el administrador reabre.</p>
       <div className="meses">
         {MESES.map((n, i) => (
           <div key={n} className={estado(i + 1) ? "mes cerrado" : "mes"}>
             <b>{n}</b><span>{estado(i + 1) ? "Cerrado" : "Abierto"}</span>
-            <button className="enlace" onClick={() => cambiar(i + 1, !estado(i + 1))}>{estado(i + 1) ? "Reabrir" : "Cerrar"}</button>
+            <button className="enlace" disabled={ocupado} onClick={() => auditar(i + 1)}>Auditar</button>
+            <button className="enlace" disabled={ocupado} onClick={() => cambiar(i + 1, !estado(i + 1))}>{estado(i + 1) ? "Reabrir" : "Cerrar"}</button>
           </div>
         ))}
       </div>
+      {auditoria && <ResultadoAuditoria a={auditoria} justificacion={justificacion} setJustificacion={setJustificacion}
+        cerrar={() => cambiar(auditoria.mes, true, justificacion)} cerrado={estado(auditoria.mes)} />}
+    </div>
+  );
+}
+
+const MIN_JUSTIFICACION = 20;
+
+function ResultadoAuditoria({ a, justificacion, setJustificacion, cerrar, cerrado }) {
+  const pesos = (v) => Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+  return (
+    <div className="auditoria">
+      <div className="barra">
+        <h4>Auditoría de {MESES[a.mes - 1]} {a.anio}</h4>
+        <span><b className={a.criticos ? "malo" : "bueno"}>{a.criticos} crítico(s)</b> · {a.advertencias} advertencia(s) · {a.reglas} reglas revisadas</span>
+      </div>
+      {!a.hallazgos.length && <p className="bueno">Sin hallazgos: el mes cumple todas las reglas.</p>}
+      {a.hallazgos.map((h, i) => (
+        <details key={i} className={`hallazgo ${h.gravedad === "CRITICO" ? "critico" : "advertencia"}`} open={h.gravedad === "CRITICO"}>
+          <summary><b>{h.gravedad === "CRITICO" ? "Crítico" : "Advertencia"}</b> · {h.titulo}{Number(h.valor) ? ` · ${pesos(h.valor)}` : ""}</summary>
+          <p>{h.detalle}</p>
+          {h.norma && <p className="ayuda">Norma: {h.norma}</p>}
+          {!!h.evidencia.length && <ul>{h.evidencia.slice(0, 20).map((ev, j) => <li key={j}>{ev.texto}</li>)}
+            {h.evidencia.length > 20 && <li>… y {h.evidencia.length - 20} más</li>}</ul>}
+        </details>
+      ))}
+      {!!a.errores?.length && <p className="ayuda">Reglas que no se pudieron revisar: {a.errores.join("; ")}</p>}
+      {a.criticos > 0 && !cerrado && (
+        <div className="justificar">
+          <label>Cierre con hallazgos (solo administrador). Justificación, mínimo {MIN_JUSTIFICACION} caracteres:
+            <textarea rows={3} value={justificacion} onChange={(e) => setJustificacion(e.target.value)} /></label>
+          <button disabled={justificacion.trim().length < MIN_JUSTIFICACION} onClick={cerrar}>Cerrar con justificación</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -404,10 +896,31 @@ function MigrarWO({ setMensaje, recargar }) {
 }
 
 /** Cartera (lo que deben los clientes) o proveedores (lo que se les debe), por tercero y edad de vencimiento. */
-function Cartera({ tipo, setMensaje }) {
+function Cartera({ tipo, setMensaje, armar, irFormatos }) {
   const [corte, setCorte] = useState(hoyISO());
   const [d, setD] = useState(null);
   const [abierto, setAbierto] = useState(null);
+  const [sel, setSel] = useState({}); // "tercero|documento" → { t, x }
+  const clave = (t, x) => `${t.tercero_id}|${x.documento}`;
+  const marcar = (t, x) => setSel((s) => { const n = { ...s }; const k = clave(t, x); if (n[k]) delete n[k]; else n[k] = { t, x }; return n; });
+  const elegidos = Object.values(sel);
+  const totalSel = elegidos.reduce((s, { x }) => s + Number(x.saldo), 0);
+  const esCobro = tipo === "CXC";
+  const [archivo, setArchivo] = useState(false);
+  function armarComprobante() {
+    const lineas = elegidos.map(({ t, x }) => ({
+      cuenta: x.cuenta && { id: x.cuenta.id, texto: `${x.cuenta.codigo} ${x.cuenta.nombre}` },
+      tercero: t.tercero_id ? { id: t.tercero_id, nit: t.nit, nombre: t.nombre } : null,
+      documento: x.documento === "Sin documento" ? "" : x.documento,
+      descripcion: `${esCobro ? "Abono" : "Pago"} ${x.documento}`,
+      debito: esCobro ? "" : String(x.saldo), credito: esCobro ? String(x.saldo) : "",
+    }));
+    lineas.push({ cuenta: null, tercero: null, descripcion: esCobro ? "Recaudo" : "Pago",
+      debito: esCobro ? String(totalSel.toFixed(2)) : "", credito: esCobro ? "" : String(totalSel.toFixed(2)) });
+    const nombres = [...new Set(elegidos.map(({ t }) => t.nombre))];
+    armar({ k: Math.random(), clase: esCobro ? "RC" : "CE", lineas,
+      descripcion: `${esCobro ? "Recaudo de" : "Pago a"} ${nombres.slice(0, 2).join(", ")}${nombres.length > 2 ? ` y ${nombres.length - 2} más` : ""}` });
+  }
   useEffect(() => {
     api(`/api/contabilidad/cartera/?tipo=${tipo}&corte=${corte}`).then(setD).catch((e) => setMensaje({ error: e.message }));
   }, [tipo, corte]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -424,6 +937,14 @@ function Cartera({ tipo, setMensaje }) {
         <div className={vencida > 0 ? "vencida" : ""}><span>Vencida</span><b>{pesos(vencida)}</b></div>
         {d.edades.filter((x) => Number(d.totales[x]) !== 0).map((x) => <div key={x}><span>{x}</span><b>{pesos(d.totales[x])}</b></div>)}
       </div>
+      {elegidos.length > 0 && (
+        <div className="barra-seleccion">
+          <span>{elegidos.length} {elegidos.length === 1 ? "documento" : "documentos"} · <b>{pesos(totalSel)}</b></span>
+          <button onClick={armarComprobante}>{esCobro ? "Cobrar en recibo de caja" : "Pagar en comprobante de egreso"}</button>
+          {!esCobro && <button className="secundario" onClick={() => setArchivo(true)}>Archivo para el banco</button>}
+          <button className="secundario" onClick={() => setSel({})}>Quitar selección</button>
+        </div>
+      )}
       {d.terceros.length === 0 ? <p className="sub">No hay saldos a esta fecha.</p> : (
         <table className="tabla">
           <thead><tr><th>Tercero</th>{d.edades.map((x) => <th key={x} className="num">{x}</th>)}<th className="num">Total</th></tr></thead>
@@ -436,9 +957,12 @@ function Cartera({ tipo, setMensaje }) {
               </tr>,
               abierto === t.tercero_id && (
                 <tr key={`${t.tercero_id}-d`} className="detalle-docs"><td colSpan={d.edades.length + 2}>
-                  <table><thead><tr><th>Documento</th><th>Fecha</th><th>Vence</th><th className="num">Días vencido</th><th className="num">Saldo</th><th>Comprobantes</th></tr></thead>
+                  <table><thead><tr><th /><th>Documento</th><th>Fecha</th><th>Vence</th><th className="num">Días vencido</th><th className="num">Saldo</th><th>Comprobantes</th></tr></thead>
                     <tbody>{t.documentos.map((x) => (
-                      <tr key={x.documento}><td>{x.documento}</td><td>{fecha(x.fecha)}</td><td>{fecha(x.vence)}</td>
+                      <tr key={x.documento}>
+                        <td>{Number(x.saldo) > 0 && x.cuenta && <input type="checkbox" checked={!!sel[clave(t, x)]} onChange={() => marcar(t, x)}
+                          title={esCobro ? "Cobrar en un recibo de caja" : "Pagar en un comprobante de egreso"} />}</td>
+                        <td>{x.documento}</td><td>{fecha(x.fecha)}</td><td>{fecha(x.vence)}</td>
                         <td className="num">{x.dias_vencido || ""}</td><td className="num">{pesos(x.saldo)}</td><td><small>{x.comprobantes.join(", ")}</small></td></tr>
                     ))}</tbody></table>
                 </td></tr>
@@ -447,7 +971,11 @@ function Cartera({ tipo, setMensaje }) {
           </tbody>
         </table>
       )}
-      <p className="ayuda">Para abonar o pagar una factura, registre el recibo o egreso con el mismo <b>documento cruce</b> y el tercero en la línea de la cuenta de {tipo === "CXC" ? "clientes (13)" : "proveedores (22/23)"}.</p>
+      {archivo && <ArchivoBanco setMensaje={setMensaje} alCerrar={() => setArchivo(false)} irFormatos={() => (setArchivo(false), irFormatos?.())}
+        pagos={elegidos.map(({ t, x }) => ({ tercero: t.tercero_id ? { id: t.tercero_id, nit: t.nit, nombre: t.nombre } : null,
+          valor: x.saldo, referencia: x.documento === "Sin documento" ? "" : x.documento }))} />}
+      <p className="ayuda">Abra un tercero, marque los documentos y pulse «{esCobro ? "Cobrar en recibo de caja" : "Pagar en comprobante de egreso"}»:
+        el comprobante sale armado con el documento cruce; solo falta elegir la cuenta de caja o bancos.</p>
     </div>
   );
 }
@@ -533,8 +1061,9 @@ function PlanCuentas({ puede, setMensaje }) {
   );
 }
 
-function Arranque({ resumen, setMensaje, recargar }) {
-  const [plan, setPlan] = useState(null);
+/** Saldos iniciales (antes «Arranque»): migración completa desde World Office o balance por tercero a la fecha de corte.
+ * Se muestra en Administración › Cargas masivas, junto con las demás cargas. */
+export function SaldosIniciales({ setMensaje, recargar = () => {} }) {
   const [saldos, setSaldos] = useState(null);
   const [corte, setCorte] = useState(`${new Date().getFullYear() - 1}-12-31`);
   const subir = async (ruta, archivo, extra = {}) => {
@@ -546,20 +1075,12 @@ function Arranque({ resumen, setMensaje, recargar }) {
   return (
     <div className="arranque">
       <MigrarWO setMensaje={setMensaje} recargar={recargar} />
-      <form className="tarjeta" onSubmit={(e) => (e.preventDefault(), subir("/api/contabilidad/importar/plan/", plan)
-        .then((r) => (setMensaje({ ok: `Plan de cuentas: ${r.creadas} cuentas nuevas y ${r.actualizadas} actualizadas.` }), recargar()))
-        .catch((x) => setMensaje({ error: x.message })))}>
-        <h4>1. Plan de cuentas</h4>
-        <p className="ayuda">Excel con las columnas <b>código</b> y <b>nombre</b> (y opcional «acepta movimiento» sí/no), exportado de SIIGO o World Office.
-          Hoy la empresa tiene {resumen.cuentas} cuentas. Se puede volver a importar: actualiza sin duplicar.</p>
-        <input type="file" accept=".xlsx" onChange={(e) => setPlan(e.target.files[0])} /> <button disabled={!plan}>Importar plan</button>
-      </form>
       <form className="tarjeta" onSubmit={(e) => (e.preventDefault(), subir("/api/contabilidad/importar/saldos/", saldos, { fecha: corte })
         .then((r) => (setMensaje({ ok: `Saldos iniciales registrados en el comprobante ${r.clase}-${r.numero}.` }), recargar()))
         .catch((x) => setMensaje({ error: x.message })))}>
-        <h4>2. Saldos iniciales</h4>
+        <h4>Saldos iniciales desde Excel</h4>
         <p className="ayuda">Excel con <b>cuenta</b>, <b>NIT del tercero</b> (si la cuenta lo maneja), <b>débito</b> y <b>crédito</b>: el balance de prueba por tercero
-          a la fecha de corte. Debe cuadrar; si algo falla no se registra nada.</p>
+          a la fecha de corte. Debe cuadrar; si algo falla no se registra nada. Suba uno de los dos: la migración de World Office o este Excel.</p>
         <label>Fecha de corte <input type="date" value={corte} onChange={(e) => setCorte(e.target.value)} /></label>
         <input type="file" accept=".xlsx" onChange={(e) => setSaldos(e.target.files[0])} /> <button disabled={!saldos}>Registrar saldos</button>
       </form>
@@ -1057,7 +1578,7 @@ function ExtractoDetalle({ inicial, puede, setMensaje, cerrar }) {
   );
 }
 
-// ============================================================================ ventas de otros POS
+// ============================================================================ importación de ingresos
 const CAMPOS_VX = [["cuenta_ingresos", "Ingresos (base sin impuesto)"], ["cuenta_impuesto", "Impoconsumo / IVA"],
   ["cuenta_propinas", "Propinas (cuenta 28)"], ["cuenta_domicilios", "Recargo de domicilio (opcional)"],
   ["cuenta_descuentos", "Descuentos (opcional: vacía = ingresos netos)"], ["cuenta_por_identificar", "Total del día si el reporte no trae formas de pago"]];
@@ -1085,9 +1606,9 @@ function VentasOtrosPOS({ puede, setMensaje }) {
   const nuevos = r?.dias.filter((d) => d.estado === "nuevo").length || 0;
   return (
     <div className="tarjeta">
-      <h4>Ventas de otros POS</h4>
-      <p className="sub">Suba el reporte diario del mes: Gama «Reporte Ventas por Punto», SoftRestaurant «Ventas por día sin impuestos» o Intuipos
-        «Matriz de caja x día». Se reconoce solo; se registra un comprobante POS por día y volver a subirlo no duplica nada.</p>
+      <h4>Importación de ingresos</h4>
+      <p className="sub">Suba en Excel el reporte de ventas diarias del mes que exporta el sistema de punto de venta del cliente. El formato se
+        reconoce solo; se registra un comprobante POS por día y volver a subirlo no duplica nada.</p>
       <div className="acciones">
         <input type="file" accept=".xlsx,.xls" onChange={(e) => (setArchivo(e.target.files[0]), setR(null))} />
         <button className="secundario" disabled={!archivo || ocupado} onClick={() => subir(false)}>Vista previa</button>
@@ -1164,33 +1685,106 @@ function SeccionEF({ sec, ant, comparar }) {
   );
 }
 
+function SeccionMensual({ sec, n }) {
+  const [abiertos, setAbiertos] = useState({});
+  return (
+    <>
+      <tr className="ef-seccion"><td colSpan={n + 2}>{sec.titulo}</td></tr>
+      {sec.lineas.map((x) => {
+        const k = `${x.codigo}${x.nombre}`;
+        return [
+          <tr key={`g${k}`} className="ef-grupo" onClick={() => x.cuentas.length && setAbiertos({ ...abiertos, [k]: !abiertos[k] })}
+            style={{ cursor: x.cuentas.length ? "pointer" : "default" }}>
+            <td>{x.cuentas.length > 0 && (abiertos[k] ? "▾ " : "▸ ")}{x.codigo}</td>
+            <td>{x.nombre}{x.calculado && <small className="sub"> (calculado)</small>}</td>
+            {x.valores.map((v, i) => <td key={i} className="num">{pesos(v)}</td>)}</tr>,
+          ...(abiertos[k] ? x.cuentas.map((c) => (
+            <tr key={c.codigo} className="ef-cuenta"><td>{c.codigo}</td><td>{c.nombre}</td>
+              {c.valores.map((v, i) => <td key={i} className="num">{pesos(v)}</td>)}</tr>)) : []),
+        ];
+      })}
+      <tr className="ef-total"><td /><td>Total {sec.titulo.toLowerCase()}</td>{sec.totales.map((v, i) => <td key={i} className="num">{pesos(v)}</td>)}</tr>
+    </>
+  );
+}
+
+function EstadosMensuales({ d, hoja }) {
+  const meses = d.meses.map((m) => m.etiqueta);
+  const fila = (texto, vs) => <tr className="ef-gran-total"><td /><td>{texto}</td>{vs.map((v, i) => <td key={i} className="num">{pesos(v)}</td>)}</tr>;
+  if (hoja === "situacion") {
+    const s = d.situacion, t = s.totales;
+    return (
+      <div className="hoja-ef ancha">
+        <h3>{d.empresa.razon_social}<br /><small>NIT {d.empresa.nit}</small></h3>
+        <h4>Estado de situación financiera mes a mes (al cierre de cada mes)</h4>
+        {t.diferencia.some((x) => Number(x)) && <p className="error">Algún mes no cuadra: revise el balance de prueba de ese corte.</p>}
+        <div className="desplazable"><table className="tabla-ef">
+          <thead><tr><th /><th />{meses.map((m) => <th key={m} className="num">{m}</th>)}</tr></thead>
+          <tbody>
+            <SeccionMensual sec={s.secciones.activo_corriente} n={meses.length} />
+            <SeccionMensual sec={s.secciones.activo_no_corriente} n={meses.length} />
+            {fila("TOTAL ACTIVO", t.activo)}
+            <SeccionMensual sec={s.secciones.pasivo_corriente} n={meses.length} />
+            <SeccionMensual sec={s.secciones.pasivo_no_corriente} n={meses.length} />
+            {fila("TOTAL PASIVO", t.pasivo)}
+            <SeccionMensual sec={s.secciones.patrimonio} n={meses.length} />
+            {fila("TOTAL PASIVO Y PATRIMONIO", t.pasivo_y_patrimonio)}
+          </tbody>
+        </table></div>
+      </div>
+    );
+  }
+  const r = d.resultados, cols = [...meses, "Total"];
+  return (
+    <div className="hoja-ef ancha">
+      <h3>{d.empresa.razon_social}<br /><small>NIT {d.empresa.nit}</small></h3>
+      <h4>Estado de resultados mes a mes</h4>
+      <div className="desplazable"><table className="tabla-ef">
+        <thead><tr><th /><th />{cols.map((m) => <th key={m} className="num">{m}</th>)}</tr></thead>
+        <tbody>
+          {ORDEN_RESULTADOS.map(([clave, titulo, u]) => [
+            r.secciones[clave].lineas.length > 0 && <SeccionMensual key={clave} sec={r.secciones[clave]} n={cols.length} />,
+            titulo && <tr key={`u-${u}`} className="ef-gran-total"><td /><td>{titulo}</td>
+              {r.utilidades[u].map((v, i) => <td key={i} className="num">{pesos(v)}</td>)}</tr>,
+          ])}
+        </tbody>
+      </table></div>
+    </div>
+  );
+}
+
 function EstadosFinancieros({ setMensaje }) {
-  const [f, setF] = useState({ desde: inicioAnio(), corte: hoyISO(), nivel: "4", comparar: "1" });
+  const [f, setF] = useState({ desde: inicioAnio(), corte: hoyISO(), nivel: "4", comparar: "1", vista: "corte" });
   const [d, setD] = useState(null);
   const [hoja, setHoja] = useState("situacion");
   const cargar = () => api(`/api/contabilidad/estados-financieros/?${new URLSearchParams(f)}`).then(setD).catch((e) => setMensaje({ error: e.message }));
   useEffect(() => { cargar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const comparar = !!d?.situacion_anterior;
+  const mensual = !!d?.mensual;
   const fechaCorta = (v) => fecha(v);
   return (
     <div className="tarjeta estados-financieros">
       <form className="filtros no-imprimir" onSubmit={(e) => (e.preventDefault(), cargar())}>
         <label>Desde <input type="date" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
         <label>Corte <input type="date" value={f.corte} onChange={(e) => setF({ ...f, corte: e.target.value })} /></label>
-        <select value={f.nivel} onChange={(e) => setF({ ...f, nivel: e.target.value })}>
-          <option value="2">Grupo</option><option value="4">Cuenta</option><option value="6">Subcuenta</option>
+        <select value={f.vista} onChange={(e) => setF({ ...f, vista: e.target.value })} title="Cómo comparar">
+          <option value="corte">Al corte</option><option value="mensual">Mes a mes</option>
         </select>
-        <label className="campo-si"><input type="checkbox" checked={f.comparar === "1"} onChange={(e) => setF({ ...f, comparar: e.target.checked ? "1" : "0" })} />Comparar con el año anterior</label>
+        <select value={f.nivel} onChange={(e) => setF({ ...f, nivel: e.target.value })} title="Nivel de detalle">
+          <option value="2">Grupo</option><option value="4">Cuenta</option><option value="6">Subcuenta</option><option value="8">Auxiliar</option>
+        </select>
+        {f.vista === "corte" && <label className="campo-si"><input type="checkbox" checked={f.comparar === "1"} onChange={(e) => setF({ ...f, comparar: e.target.checked ? "1" : "0" })} />Comparar con el año anterior</label>}
         <button>Consultar</button>
         <button type="button" className="secundario" onClick={() => descargar(`/api/contabilidad/estados-financieros/?${new URLSearchParams({ ...f, formato: "xlsx" })}`,
-          `estados-financieros-${f.corte}.xlsx`).catch((e) => setMensaje({ error: e.message }))}>Excel</button>
+          `estados-financieros${f.vista === "mensual" ? "-mes-a-mes" : ""}-${f.corte}.xlsx`).catch((e) => setMensaje({ error: e.message }))}>Excel</button>
         <button type="button" className="secundario" onClick={() => window.print()}>Imprimir / PDF</button>
       </form>
       <div className="vistas no-imprimir">
         <button className={hoja === "situacion" ? "activa" : ""} onClick={() => setHoja("situacion")}>Situación financiera</button>
         <button className={hoja === "resultados" ? "activa" : ""} onClick={() => setHoja("resultados")}>Resultados</button>
       </div>
-      {d && hoja === "situacion" && (() => {
+      {d && mensual && <EstadosMensuales d={d} hoja={hoja} />}
+      {d && !mensual && hoja === "situacion" && (() => {
         const s = d.situacion, a = d.situacion_anterior;
         return (
           <div className="hoja-ef">
@@ -1214,7 +1808,7 @@ function EstadosFinancieros({ setMensaje }) {
           </div>
         );
       })()}
-      {d && hoja === "resultados" && (() => {
+      {d && !mensual && hoja === "resultados" && (() => {
         const r = d.resultados, a = d.resultados_anterior;
         return (
           <div className="hoja-ef">

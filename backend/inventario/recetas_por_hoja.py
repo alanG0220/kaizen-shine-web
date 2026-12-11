@@ -12,6 +12,7 @@ Mejoras sobre el Excel:
 - Cada ingrediente se clasifica en un grupo de inventario con código automático (CAR001, FRU001…); el grupo
   se puede corregir después.
 - Se vuelve a importar sin duplicar: actualiza costos e ingredientes de las recetas con el mismo nombre.
+- Cada subreceta queda con su producto en proceso (grupo Preparaciones, en gramos) para producirla por orden.
 """
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
@@ -78,6 +79,30 @@ def grupo_sugerido(nombre):
     return "ABA"
 
 
+def _producto_preparacion(rec, empresa, org, gramo, grupos):
+    """Producto en proceso (1410) que entra a la bodega al producir una subreceta: así aparece en
+    Producción › Nueva orden. Se maneja en gramos, como el rinde de la preparación."""
+    grupo = grupos.get("PRE")
+    if grupo is None:
+        grupo, _ = GrupoInventario.objects.get_or_create(
+            organizacion=org, codigo="PRE",
+            defaults={"nombre": "Preparaciones", "prefijo": "PRE", "es_materia_prima": True,
+                      "cuenta_inventario_sugerida": "1410", "orden": 90})
+        grupos["PRE"] = grupo
+    nombre = rec.nombre.strip()
+    for quitar in ("SUB-", "SUB -", "SUB "):
+        if nombre.upper().startswith(quitar):
+            nombre = nombre[len(quitar):].strip()
+    nombre = nombre.capitalize()[:150]
+    maestro = ProductoMaestro.objects.filter(organizacion=org, grupo=grupo, nombre=nombre).first()
+    if maestro is None:
+        maestro = ProductoMaestro.objects.create(organizacion=org, nombre=nombre, grupo=grupo, unidad=gramo,
+                                                 sinonimos=normalizar(rec.nombre))
+    pe, _ = ProductoEmpresa.objects.get_or_create(empresa=empresa, producto=maestro,
+                                                  defaults={"clase": ProductoEmpresa.Clase.EN_PROCESO, "activo": True})
+    return pe
+
+
 def _clave_receta(nombre):
     """'SUB-LECHE DE TIGRE' y 'SUB - LECHE TIGRE' apuntan a la misma subreceta."""
     n = normalizar(nombre).replace("SUB -", "SUB-").replace("SUB- ", "SUB-")
@@ -134,11 +159,27 @@ def importar(archivo, empresa) -> Resultado:
     import openpyxl
 
     r = Resultado()
-    libro = openpyxl.load_workbook(archivo, data_only=True, read_only=False)
+    import io
+
+    contenido = archivo.read()
+    libro = openpyxl.load_workbook(io.BytesIO(contenido), data_only=True, read_only=False)
     base, recetas = leer_libro(libro)
     if not base and not recetas:
         r.errores.append("El libro no tiene la hoja BASE INGREDIENTES ni hojas de recetas reconocibles.")
         return r
+    # Excel guarda el resultado de cada fórmula; si el archivo se generó con otro programa y nadie lo abrió y guardó en
+    # Excel, las fórmulas llegan sin valor y las cantidades quedarían vacías. No se toca nada: se pide guardar en Excel.
+    sin_valor = [f"{d['nombre']} · {l['nombre']}" for d in recetas for l in d["lineas"] if l["cantidad"] is None]
+    if sin_valor:
+        formulas = openpyxl.load_workbook(io.BytesIO(contenido), data_only=False, read_only=False)
+        con_formula = any(isinstance(c, str) and c.startswith("=") for d in recetas if d["hoja"] in formulas.sheetnames
+                          for fila in formulas[d["hoja"]].iter_rows(min_row=1, max_row=120, min_col=7, max_col=7, values_only=True)
+                          for c in fila)
+        if con_formula or len(sin_valor) > 5:
+            r.errores.append(
+                f"{len(sin_valor)} ingredientes llegaron sin cantidad (ej. {', '.join(sin_valor[:3])}). El Excel tiene fórmulas sin "
+                "calcular: ábralo en Excel, guárdelo y vuelva a subirlo. No se cambió ninguna receta.")
+            return r
     org = empresa.organizacion
     unidades = {u.codigo: u for u in UnidadMedida.objects.all()}
     grupos = {g.codigo: g for g in GrupoInventario.objects.filter(organizacion__isnull=True)}
@@ -207,6 +248,10 @@ def importar(archivo, empresa) -> Resultado:
             total = sum((l["cantidad"] or 0) for l in d["lineas"] if UNIDADES.get(l["unidad"]) in ("GRM", "MLT"))
             rec.rinde_cantidad, rec.rinde_unidad = (Decimal(total) or Decimal("1")), gramo
         rec.save()
+        if d["preparacion"] and not rec.producto_resultado_id:
+            rec.producto_resultado = _producto_preparacion(rec, empresa, org, gramo, grupos)
+            rec.save(update_fields=["producto_resultado"])
+            r.productos_creados.append(f"{rec.producto_resultado.producto.codigo} {rec.producto_resultado.producto.nombre}")
         objetos[clave] = (rec, d)
         if d["titulo"]:
             alias.setdefault(_clave_receta(d["titulo"]), (rec, d))

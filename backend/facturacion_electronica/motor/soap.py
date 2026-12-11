@@ -161,3 +161,55 @@ def estado(track_id, certificado, ambiente):
 
 def enviar_evento(nombre_zip, zip_bytes, certificado, ambiente):
     return llamar("SendEventUpdateStatus", [("contentFile", base64.b64encode(zip_bytes).decode())], certificado, ambiente)
+
+
+# --------------------------------------------------------------------------- consultas con el certificado
+# Anexo técnico 1.9 (Res. 165 de 2023), 7.14: «el usuario autenticado con certificado digital corresponda al NIT de la
+# empresa emisora o receptora del UBL consultado». Sirve para lo emitido y para lo recibido, sin portal ni captcha.
+def descargar_xml(cufe, certificado, ambiente="1", timeout=60):
+    """XML (UBL) de un documento electrónico por su CUFE/CUDE (GetXmlByDocumentKey)."""
+    cuerpo = sobre("GetXmlByDocumentKey", [("trackId", cufe)], certificado, ambiente)
+    try:
+        r = requests.post(URL[ambiente], data=cuerpo, timeout=timeout,
+                          headers={"Content-Type": f'application/soap+xml; charset=utf-8; action="{ACCION}GetXmlByDocumentKey"'})
+    except requests.RequestException as e:
+        raise ErrorDIAN(f"No hubo conexión con la DIAN: {e}")
+    try:
+        raiz = etree.fromstring(r.content)
+    except etree.XMLSyntaxError:
+        raise ErrorDIAN(f"Respuesta no válida de la DIAN (HTTP {r.status_code}).")
+    falla = raiz.find(".//{*}Fault")
+    if falla is not None:
+        raise ErrorDIAN("La DIAN rechazó la consulta: " + " ".join(t.strip() for t in falla.itertext() if t.strip())[:300])
+    contenido = _texto(raiz, "XmlBytesBase64")
+    if not contenido:
+        codigo, mensaje = _texto(raiz, "Code"), _texto(raiz, "Message")
+        raise ErrorDIAN(f"La DIAN no entregó el XML ({codigo} {mensaje})".strip())
+    return base64.b64decode(contenido)
+
+
+EVENTOS = {"030": "Acuse de recibo", "031": "Reclamo", "032": "Recibo del bien o servicio", "033": "Aceptación expresa",
+           "034": "Aceptación tácita", "035": "Aval", "036": "Inscripción como título valor", "037": "Endoso en propiedad",
+           "038": "Endoso en garantía", "039": "Endoso en procuración", "040": "Cancelación de endoso",
+           "041": "Limitación de circulación", "042": "Terminación de limitación", "043": "Mandato",
+           "044": "Terminación de mandato", "045": "Pago", "046": "Informe para el pago", "047": "Endoso con efectos de cesión"}
+
+
+def eventos_factura(cufe, certificado, ambiente="1"):
+    """Eventos registrados de una factura (GetStatusEvent): [{"codigo", "nombre", "fecha", "emisor"}]."""
+    r = llamar("GetStatusEvent", [("trackId", cufe)], certificado, ambiente)
+    if not r.application_response:
+        return []
+    try:
+        raiz = etree.fromstring(r.application_response)
+    except etree.XMLSyntaxError:
+        return []
+    salida = []
+    for resp in raiz.iter("{*}DocumentResponse"):
+        codigo = _texto(resp, "ResponseCode")
+        if not codigo:
+            continue
+        salida.append({"codigo": codigo, "nombre": EVENTOS.get(codigo, codigo),
+                       "fecha": _texto(resp, "EffectiveDate") or _texto(raiz, "IssueDate"),
+                       "emisor": _texto(resp, "IssuerParty") or ""})
+    return salida

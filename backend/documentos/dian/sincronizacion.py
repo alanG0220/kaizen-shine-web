@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from ..importador import Resultado, guardar_factura, registrar_fila_listado
 from ..models import Documento, SincronizacionDIAN
-from .cliente import ErrorDIAN, TokenInvalido, crear_cliente
+from .cliente import ErrorDIAN, TokenInvalido, VerificacionHumana, crear_cliente
 
 log = logging.getLogger(__name__)
 PAUSA_ENTRE_DESCARGAS_SEG = getattr(settings, "DIAN_PAUSA_SEG", 0.5)
@@ -26,6 +26,14 @@ def ejecutar(sinc: SincronizacionDIAN, token: str):
     del token  # desde aquí solo lo tiene el cliente
     r = Resultado()
     cufes = set()
+    try:  # con certificado, el XML se descarga por el servicio web de la DIAN (sin captcha)
+        from facturacion_electronica.motor import soap
+
+        from .certificado import certificado_de
+
+        cert = certificado_de(sinc.empresa)
+    except Exception:  # noqa: BLE001
+        cert = None
     sinc.estado = SincronizacionDIAN.Estado.EJECUTANDO
     sinc.save(update_fields=["estado"])
     try:
@@ -34,9 +42,9 @@ def ejecutar(sinc: SincronizacionDIAN, token: str):
         sinc.save(update_fields=["listados"])
         for i, d in enumerate(recibidos, start=1):
             doc = registrar_fila_listado(sinc.empresa, d.como_fila(), r, cufes)
-            if doc is not None and not doc.tiene_xml:
+            if doc is not None and not doc.tiene_xml and (cert or cliente.descarga_xml):
                 try:
-                    xml = cliente.descargar_xml(d.cufe)
+                    xml = soap.descargar_xml(d.cufe, cert) if cert else cliente.descargar_xml(d.cufe)
                     guardar_factura(sinc.empresa, f"DIAN {d.prefijo}{d.folio}", xml, r)
                     sinc.descargados += 1
                     if PAUSA_ENTRE_DESCARGAS_SEG:
@@ -45,16 +53,22 @@ def ejecutar(sinc: SincronizacionDIAN, token: str):
                     raise
                 except ErrorDIAN as e:
                     r.errores.append(cliente.ocultar(e))
-            elif doc is not None:
-                r.repetidos += 1
+                except Exception as e:  # noqa: BLE001 - error del servicio web con certificado
+                    r.errores.append(f"{d.prefijo}{d.folio}: {e}"[:300])
             if i % 10 == 0 or i == len(recibidos):
                 sinc.procesados = i
                 sinc.save(update_fields=["procesados", "descargados"])
         sinc.estado = SincronizacionDIAN.Estado.TERMINADA
     except TokenInvalido as e:
         sinc.estado = SincronizacionDIAN.Estado.ERROR
-        sinc.mensaje = "La DIAN rechazó el token o pidió validación. Genere un token nuevo e intente otra vez."
-        log.warning("Sincronización %s: token rechazado (%s)", sinc.id, cliente.ocultar(e))
+        texto = cliente.ocultar(e)
+        sinc.mensaje = (texto if texto.startswith("Pegue el enlace") else
+                        "La DIAN rechazó el token. Genere un token nuevo y pegue el enlace completo del correo.")
+        log.warning("Sincronización %s: token rechazado (%s)", sinc.id, texto)
+    except VerificacionHumana as e:
+        sinc.estado = SincronizacionDIAN.Estado.ERROR
+        sinc.mensaje = cliente.ocultar(e)[:250]
+        log.warning("Sincronización %s: la DIAN pidió verificación humana", sinc.id)
     except Exception as e:  # noqa: BLE001 - se informa sin datos sensibles
         sinc.estado = SincronizacionDIAN.Estado.ERROR
         sinc.mensaje = cliente.ocultar(e)[:250]

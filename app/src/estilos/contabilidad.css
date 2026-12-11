@@ -26,7 +26,7 @@
 .detalle-comprobante .anular { display: flex; gap: 8px; margin-top: 12px; }
 .detalle-comprobante .anular input { flex: 1; }
 button.peligro { background: #e2445c; }
-.nuevo-comprobante .cabecera { display: grid; grid-template-columns: 180px 1fr; gap: 12px; margin-bottom: 12px; }
+.nuevo-comprobante .cabecera { display: grid; grid-template-columns: 220px 180px 1fr; gap: 12px; margin-bottom: 12px; }
 .nuevo-comprobante label { display: grid; gap: 4px; font-size: 12px; color: var(--suave); }
 .nuevo-comprobante input { width: 100%; min-width: 0; }
 .nuevo-comprobante .pie { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 12px; }
@@ -119,3 +119,22 @@ button.peligro { background: #e2445c; }
   header, nav, .vistas, .alarmas-trib, .no-imprimir { display: none !important; }
   .certificado { border: 0; margin: 0; }
 }
+.cartera .barra-seleccion { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0; padding: 10px 14px;
+  border: 1px solid var(--borde, #d6dde5); border-radius: 8px; background: var(--fondo-suave, #f4f7fa); position: sticky; top: 8px; z-index: 2; }
+.cartera .barra-seleccion span { margin-right: auto; }
+.nuevo-comprobante select { width: 100%; min-width: 0; }
+@media (max-width: 700px) { .nuevo-comprobante .cabecera { grid-template-columns: 1fr; } }
+.estados-financieros .hoja-ef.ancha { max-width: none; }
+.estados-financieros .desplazable { overflow-x: auto; }
+.estados-financieros .desplazable .tabla-ef td.num, .estados-financieros .desplazable .tabla-ef th.num { white-space: nowrap; min-width: 110px; }
+.estados-financieros .desplazable .tabla-ef td:nth-child(2) { min-width: 240px; }
+
+.cierre .auditoria { margin-top: 1rem; border-top: 1px solid var(--borde, #ddd); padding-top: .75rem; }
+.cierre .auditoria .bueno { color: #1b7f3b; }
+.cierre .auditoria .malo { color: #b3261e; }
+.cierre .hallazgo { border-left: 4px solid #e0a800; padding: .4rem .75rem; margin: .5rem 0; background: #fffbea; border-radius: 4px; }
+.cierre .hallazgo.critico { border-left-color: #b3261e; background: #fdecea; }
+.cierre .hallazgo summary { cursor: pointer; }
+.cierre .hallazgo ul { margin: .25rem 0 0 1rem; font-size: .9em; }
+.cierre .justificar { display: grid; gap: .5rem; margin-top: .75rem; }
+.cierre .justificar textarea { width: 100%; }

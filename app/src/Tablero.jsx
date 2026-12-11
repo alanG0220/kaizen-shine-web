@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { TableroCaja, TableroContador, TableroGerente, TableroGrupo, TableroRestaurantero } from "./TablerosRol";
 import "./estilos/tablero.css";
 
 /** Inicio de la empresa: recordatorios, indicadores del mes contra el anterior, tendencia y ventas del POS. */
@@ -13,13 +14,25 @@ const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "o
 export default function Tablero({ empresa, ir }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
+  const [rol, setRol] = useState("resumen");
   useEffect(() => { api("/api/tablero/").then(setD).catch((e) => setError(e.message)); }, [empresa.id]);
   if (error) return <p className="error">{error}</p>;
   if (!d) return <p className="centro">Cargando…</p>;
+  const m = d.modulos || [];
+  const roles = [["resumen", "Resumen"], ["gerente", "Gerente"],
+    ...(m.includes("POS") && m.includes("COST") ? [["restaurantero", "Restaurantero"]] : []),
+    ...(m.includes("POS") ? [["caja", "Caja"]] : []), ["contador", "Contador (todas)"], ["grupo", "Grupo consolidado"]];
   return (
     <section className="tablero-inicio">
       <h2>{d.empresa} <small>al {d.hoy}</small></h2>
-      <div className="rejilla-inicio">
+      <div className="roles-tablero">{roles.map(([id, n]) => (
+        <button key={id} className={rol === id ? "tab activa" : "tab"} onClick={() => setRol(id)}>{n}</button>))}</div>
+      {rol === "gerente" && <TableroGerente ir={ir} />}
+      {rol === "restaurantero" && <TableroRestaurantero />}
+      {rol === "caja" && <TableroCaja />}
+      {rol === "contador" && <TableroContador />}
+      {rol === "grupo" && <TableroGrupo />}
+      {rol === "resumen" && <div className="rejilla-inicio">
         <aside className="tarjeta recordatorios">
           <h4>Recordatorios</h4>
           {d.recordatorios.length === 0 ? <p className="sub">Todo al día. 👌</p> : (
@@ -33,7 +46,7 @@ export default function Tablero({ empresa, ir }) {
           {d.pos && <Pos p={d.pos} />}
           {!d.contable && !d.pos && <p className="tarjeta sub">Los indicadores aparecen cuando la empresa tiene activa la contabilidad en Kaizen o el POS.</p>}
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

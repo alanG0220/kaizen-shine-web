@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, descargar } from "./api";
+import { SaldosIniciales } from "./Contabilidad";
 import { ConciliacionDeclaraciones } from "./Impuestos";
 import "./estilos/administracion.css";
 
@@ -63,9 +64,14 @@ function Cargas({ empresa, yo, ir, setMensaje }) {
       <div className="tarjetas-admin">
         {visibles.map((c) => <Carga key={c.id} carga={c} yo={yo} setMensaje={setMensaje} />)}
       </div>
+      {empresa && modulos.includes("CONT") && (
+        <section className="saldos-iniciales">
+          <h3>Saldos iniciales</h3>
+          <SaldosIniciales setMensaje={setMensaje} />
+        </section>
+      )}
       <p className="sub">
-        Saldos contables, migración completa desde World Office y apertura: <button className="enlace" onClick={() => ir("contabilidad", "arranque")}>Contabilidad › Arranque</button>.
-        {" "}Ventas de Gama, SoftRestaurant o Intuipos: <button className="enlace" onClick={() => ir("contabilidad", "ventas-pos")}>Contabilidad › Ventas otros POS</button>.
+        Importación de ingresos: <button className="enlace" onClick={() => ir("contabilidad", "ventas-pos")}>Contabilidad › Importación de ingresos</button>.
         {" "}Activos fijos: <button className="enlace" onClick={() => ir("contabilidad", "activos")}>Contabilidad › Activos fijos</button>.
       </p>
     </>
@@ -77,11 +83,14 @@ function Carga({ carga, yo, setMensaje }) {
   const [actualizar, setActualizar] = useState(false);
   const [resultado, setResultado] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+  const campo = useRef(null);
 
   async function subir(registrar) {
-    if (!archivo) return setMensaje({ error: true, texto: "Elija el archivo de Excel." });
+    // El campo puede mostrar un archivo que el estado perdió (p. ej., al cambiar de empresa): se toma del campo
+    const elegido = archivo || campo.current?.files?.[0];
+    if (!elegido) return setMensaje({ error: true, texto: "Elija el archivo de Excel." });
     const f = new FormData();
-    f.append("archivo", archivo);
+    f.append("archivo", elegido);
     if (registrar) f.append("registrar", "1");
     if (actualizar) f.append("actualizar", "1");
     setOcupado(true);
@@ -107,7 +116,8 @@ function Carga({ carga, yo, setMensaje }) {
           Descargar plantilla
         </button>
       )}
-      <input type="file" accept=".xlsx,.xlsm" onChange={(e) => (setArchivo(e.target.files[0]), setResultado(null))} />
+      <input ref={campo} type="file" accept=".xlsx,.xlsm" onClick={(e) => { e.target.value = ""; }}
+        onChange={(e) => (setArchivo(e.target.files[0]), setResultado(null))} />
       {carga.id === "terceros" && yo.plataforma && (
         <label><input type="checkbox" checked={actualizar} onChange={(e) => setActualizar(e.target.checked)} /> Reemplazar datos de terceros existentes</label>
       )}
@@ -360,8 +370,7 @@ function Configuraciones({ empresa, yo, ir }) {
     ["CONT", "Formas de cobro y recaudos", "Subcuentas 1305 de tarjetas, Rappi, DiDi y su abono al banco.", () => ir("contabilidad", "recaudos")],
     ["CONT", "Exógena: conceptos y topes", "Reglas cuenta → formato y concepto (nacional y Bogotá) que valida el contador.", () => ir("contabilidad", "exogena")],
     ["CONT", "Conciliación bancaria", "Extractos de los bancos cruzados contra la contabilidad.", () => ir("contabilidad", "conciliacion")],
-    ["CONT", "Ventas de otros POS", "Reportes diarios de Gama, SoftRestaurant e Intuipos a la contabilidad.", () => ir("contabilidad", "ventas-pos")],
-    ["CONT", "Apertura y migración", "Saldos iniciales y migración desde World Office.", () => ir("contabilidad", "arranque")],
+    ["CONT", "Importación de ingresos", "Reportes de ventas diarias de otros sistemas de punto de venta a la contabilidad.", () => ir("contabilidad", "ventas-pos")],
     ["CONT", "Activos fijos", "Grupos, vidas útiles y depreciación.", () => ir("contabilidad", "activos")],
     ["FACT", "Facturación electrónica", "Emisor, certificado, numeración y cuentas contables de las facturas.", () => ir("fe")],
     ["POS", "Punto de venta", "Carta, listas de precios por canal, impuestos, puntos y cajas.", () => ir("caja")],

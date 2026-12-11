@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, enviar } from "./api";
+import InformesCostos from "./InformesCostos";
+import TomaFisica from "./TomaFisica";
 import "./estilos/produccion.css";
 
 const pesos = (v) =>
@@ -30,7 +32,7 @@ export default function Produccion({ empresa }) {
       <div className="barra">
         <h2>Producción</h2>
         <nav className="subtabs">
-          {[["ordenes", "Órdenes"], ["nueva", "Nueva orden"], ["ensamble", "Ensamble"], ["recetas", "Recetas y costos"], ["existencias", "Existencias"]].map(([id, n]) => (
+          {[["ordenes", "Órdenes"], ["nueva", "Nueva orden"], ["ensamble", "Ensamble"], ["recetas", "Recetas y costos"], ["existencias", "Existencias"], ["toma", "Toma física y ABC"], ["informes", "Informes"]].map(([id, n]) => (
             <button key={id} className={vista === id ? "tab activa" : "tab"} onClick={() => (setVista(id), setMensaje(null))}>{n}</button>
           ))}
         </nav>
@@ -43,6 +45,8 @@ export default function Produccion({ empresa }) {
       {vista === "ensamble" && <Ensamble empresa={empresa} setMensaje={setMensaje}
         alCrear={(o) => (listo(`Ensamble ${o.numero}: ${num(o.cantidad_real)} ${o.unidad} de ${o.producto}.`), setVista("ordenes"))} />}
       {vista === "recetas" && <Recetas key={recarga} empresa={empresa} setMensaje={setMensaje} listo={listo} />}
+      {vista === "informes" && <InformesCostos setMensaje={setMensaje} />}
+      {vista === "toma" && <TomaFisica setMensaje={setMensaje} />}
       {vista === "existencias" && <Existencias key={recarga} empresa={empresa} setMensaje={setMensaje} listo={listo} />}
     </section>
   );
@@ -301,7 +305,7 @@ function NuevaOrden({ empresa, setMensaje, alCrear }) {
     <form className="tarjeta formulario" onSubmit={crear}>
       <h3>Nueva orden de producción</h3>
       <p className="ayuda">La orden se crea igual a la receta estándar. Al iniciarla podrá ajustar las cantidades reales.</p>
-      {producibles.length === 0 && <p className="alerta">Ninguna receta tiene producto resultado. En Costos, indique en la receta qué producto en proceso o terminado produce.</p>}
+      {producibles.length === 0 && <p className="alerta">Ninguna receta se puede producir todavía. Las subrecetas (SUB-…) quedan listas para producir al cargar las recetas en Administración › Cargas masivas › Recetas.</p>}
       <label>Receta
         <select required value={receta} onChange={(e) => setReceta(e.target.value)}>
           <option value="">Elija la receta…</option>
@@ -350,11 +354,15 @@ function Ensamble({ empresa, setMensaje, alCrear }) {
   return (
     <form className="tarjeta formulario" onSubmit={crear}>
       <h3>Ensamble</h3>
-      <p className="ayuda">Arma un producto con otros que ya están en inventario (ej. combo, kit, ancheta). Los componentes salen al costo promedio y el resultado entra con ese costo.</p>
+      <p className="ayuda">Arma un producto terminado, una subreceta o una mercancía para la venta con otros que ya están en inventario
+        (ej. combo, kit, salsa base). Los componentes salen al costo promedio y el resultado entra con ese costo.</p>
       <label>Producto que se arma
         <select required value={resultado} onChange={(e) => setResultado(e.target.value)}>
           <option value="">Elija…</option>
-          {productos.map(opcion)}
+          {["PT", "PP", "RV"].map((cl) => {
+            const grupo = productos.filter((p) => p.clase_codigo === cl);
+            return grupo.length > 0 && <optgroup key={cl} label={{ PT: "Producto terminado", PP: "Subrecetas (en proceso)", RV: "Mercancía para la venta" }[cl]}>{grupo.map(opcion)}</optgroup>;
+          })}
         </select>
       </label>
       <label>Cantidad<input required type="number" min="0" step="any" value={cantidad} onChange={(e) => setCantidad(e.target.value)} /></label>

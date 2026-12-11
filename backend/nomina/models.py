@@ -46,6 +46,10 @@ class ConfiguracionNomina(models.Model):
         "Exonerada de salud, SENA e ICBF (art. 114-1 E.T.)", default=True,
         help_text="Personas jurídicas declarantes de renta: no pagan salud del empleador (8,5 %), SENA ni ICBF por los "
                   "trabajadores que ganan menos de 10 salarios mínimos.")
+    arl = models.CharField("ARL", max_length=80, blank=True,
+                           help_text="La elige el empleador y cubre a todos sus trabajadores (Decreto 1072 de 2015).")
+    caja = models.CharField("Caja de compensación", max_length=80, blank=True,
+                            help_text="La de la empresa; un trabajador de otro departamento puede tener la suya en su ficha.")
     tipo_comprobante = models.ForeignKey("empresas.TipoComprobante", on_delete=models.SET_NULL, null=True, blank=True,
                                          related_name="+", help_text="Comprobante contable de la nómina en SIIGO / WO.")
     history = HistoricalRecords()
@@ -127,6 +131,11 @@ class Empleado(models.Model):
         APRENDIZAJE = "APR", "Aprendizaje SENA · etapa lectiva"
         APRENDIZAJE_PRODUCTIVA = "APP", "Aprendizaje SENA · etapa productiva"
 
+    class Area(models.TextChoices):
+        ADMINISTRACION = "ADM", "Administración (gasto 5105)"
+        VENTAS = "VEN", "Ventas (gasto 5205)"
+        COSTO = "COS", "Producción · costo (7205)"
+
     class Riesgo(models.TextChoices):
         I = "1", "Clase I (0,522 %)"
         II = "2", "Clase II (1,044 %)"
@@ -149,10 +158,13 @@ class Empleado(models.Model):
     salario = models.DecimalField(max_digits=14, decimal_places=0)
     salario_integral = models.BooleanField(default=False, help_text="Mínimo 13 salarios mínimos; no causa cesantías ni prima.")
     clase_riesgo = models.CharField("Riesgo ARL", max_length=1, choices=Riesgo.choices, default=Riesgo.I)
+    area = models.CharField("Área (cuenta del gasto)", max_length=3, choices=Area.choices, default=Area.ADMINISTRACION,
+                            help_text="Define si la nómina va a gastos de administración, de ventas o al costo.")
     eps = models.CharField("EPS", max_length=80, blank=True)
     fondo_pension = models.CharField(max_length=80, blank=True)
     fondo_cesantias = models.CharField(max_length=80, blank=True)
-    caja = models.CharField("Caja de compensación", max_length=80, blank=True)
+    caja = models.CharField("Caja de compensación (otro departamento)", max_length=80, blank=True,
+                            help_text="Vacío: la caja de la empresa (Nómina › Configuración).")
     pensionado = models.BooleanField(default=False, help_text="Ya pensionado: no cotiza pensión.")
     # Depuración de la retención en la fuente (procedimiento 1, art. 383 E.T.)
     dependientes = models.BooleanField("Tiene dependientes", default=False)

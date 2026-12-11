@@ -53,6 +53,19 @@ def _produccion(clave):
     return Asiento(o.empresa, timezone.localdate(), Clase.PRODUCCION, f"Orden {o.numero} · {etapa}", lineas)
 
 
+def _toma_fisica(pk):
+    from inventario.models import TomaFisica
+    from inventario.toma_fisica import asiento
+
+    t = TomaFisica.objects.select_related("empresa", "cuenta_faltante", "cuenta_sobrante").get(pk=pk)
+    filas = asiento(t)
+    falta = [desc for cuenta, desc, *_ in filas if cuenta is None]
+    lineas = [Linea(cuenta=c, debito=d, credito=cr, descripcion=desc[:200], documento=t.numero) for c, desc, d, cr in filas if c]
+    error = ("Falta la cuenta para: " + "; ".join(falta) + ".") if falta else ""
+    fecha = timezone.localdate(t.aplicada) if t.aplicada else timezone.localdate()
+    return Asiento(t.empresa, fecha, Clase.PRODUCCION, f"Toma física {t.numero} · {t.alcance}", lineas, error)
+
+
 def _causacion(pk):
     from documentos.models import Causacion
 
@@ -75,6 +88,7 @@ def _documento_fe(pk):
 
 
 CARGADORES = {"fe.documento": _documento_fe, "pos.venta": _venta, "nomina.periodo": _periodo_nomina, "inventario.orden": _produccion,
+              "inventario.toma": _toma_fisica,
               "documentos.causacion": _causacion}
 
 
