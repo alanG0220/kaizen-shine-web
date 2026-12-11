@@ -186,6 +186,7 @@ urlpatterns += rutas_contabilidad
 
 from crm.urls import urlpatterns as rutas_crm  # noqa: E402
 from cobros.urls import urlpatterns as rutas_cobros  # noqa: E402
-from empresas.api_tablero import tablero as tablero_empresa  # noqa: E402
+from empresas.api_tablero import tablero as tablero_empresa, tablero_contador, tablero_rol  # noqa: E402
 
-urlpatterns += rutas_crm + rutas_cobros + [path("api/tablero/", tablero_empresa)]
+urlpatterns += rutas_crm + rutas_cobros + [path("api/tablero/", tablero_empresa), path("api/tableros/", tablero_rol),
+                                              path("api/tableros/contador/", tablero_contador)]
