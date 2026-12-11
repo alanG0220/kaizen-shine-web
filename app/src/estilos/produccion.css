@@ -59,3 +59,7 @@ button.cerrar-detalle { background: transparent; color: var(--suave); border: 0;
 .informes-costos .barra-valor { background: #2563eb; border-radius: 4px; height: 12px; }
 .informes-costos .barra-fila b { text-align: right; font-variant-numeric: tabular-nums; }
 .informes-costos .aviso { background: #fff8e6; border: 1px solid #f0d58a; padding: 8px 10px; border-radius: 8px; }
+
+.toma-fisica .en-linea { flex-direction: row !important; align-items: center; gap: 4px; }
+.toma-fisica .barra { display: flex; justify-content: space-between; align-items: center; }
+.toma-fisica input.cantidad { width: 90px; text-align: right; }

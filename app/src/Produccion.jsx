@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, enviar } from "./api";
 import InformesCostos from "./InformesCostos";
+import TomaFisica from "./TomaFisica";
 import "./estilos/produccion.css";
 
 const pesos = (v) =>
@@ -31,7 +32,7 @@ export default function Produccion({ empresa }) {
       <div className="barra">
         <h2>Producción</h2>
         <nav className="subtabs">
-          {[["ordenes", "Órdenes"], ["nueva", "Nueva orden"], ["ensamble", "Ensamble"], ["recetas", "Recetas y costos"], ["existencias", "Existencias"], ["informes", "Informes"]].map(([id, n]) => (
+          {[["ordenes", "Órdenes"], ["nueva", "Nueva orden"], ["ensamble", "Ensamble"], ["recetas", "Recetas y costos"], ["existencias", "Existencias"], ["toma", "Toma física y ABC"], ["informes", "Informes"]].map(([id, n]) => (
             <button key={id} className={vista === id ? "tab activa" : "tab"} onClick={() => (setVista(id), setMensaje(null))}>{n}</button>
           ))}
         </nav>
@@ -45,6 +46,7 @@ export default function Produccion({ empresa }) {
         alCrear={(o) => (listo(`Ensamble ${o.numero}: ${num(o.cantidad_real)} ${o.unidad} de ${o.producto}.`), setVista("ordenes"))} />}
       {vista === "recetas" && <Recetas key={recarga} empresa={empresa} setMensaje={setMensaje} listo={listo} />}
       {vista === "informes" && <InformesCostos setMensaje={setMensaje} />}
+      {vista === "toma" && <TomaFisica setMensaje={setMensaje} />}
       {vista === "existencias" && <Existencias key={recarga} empresa={empresa} setMensaje={setMensaje} listo={listo} />}
     </section>
   );
