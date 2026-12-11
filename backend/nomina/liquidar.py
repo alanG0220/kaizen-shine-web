@@ -306,11 +306,6 @@ class _Cuentas:
         self.cache = {}
         self.faltan = set()
 
-    def _norm(self, t):
-        import unicodedata
-
-        return " ".join(unicodedata.normalize("NFKD", str(t)).encode("ascii", "ignore").decode().upper().replace(".", " ").split())
-
     def subcuenta(self, codigo, nombre):
         """(cuenta de movimiento o None, etiqueta). Si la subcuenta tiene auxiliares, la primera activa."""
         if codigo in self.cache:
@@ -339,28 +334,23 @@ class _Cuentas:
         return self.cache[codigo]
 
     def auxiliar(self, codigo, entidad):
-        from empresas.puc import ErrorPUC, crear_auxiliar
+        """Auxiliar fija de la entidad (catálogo de nomina/entidades.py). None si la entidad no se reconoce."""
+        from . import entidades as E
 
-        clave = (codigo, self._norm(entidad))
-        if clave in self.cache:
-            return self.cache[clave]
-        sub, _ = self.subcuenta(codigo, NOMBRE_PASIVO.get(codigo, codigo))
-        existente = next((a for a in self.M.objects.filter(empresa=self.empresa, codigo__startswith=codigo,
-                                                           codigo__regex=r"^\d{8}$")
-                          if self._norm(a.nombre) == clave[1]), None)
-        if existente:
-            r = (existente, str(existente))
-        elif not self.crear:
-            r = (None, f"{codigo}xx {entidad} (auxiliar nueva al aprobar)")
-        else:
-            try:
-                a = crear_auxiliar(self.empresa, codigo, entidad)
-                self.cache.pop(codigo, None)
-                r = (a, str(a))
-            except ErrorPUC:  # la subcuenta ya tiene movimientos sin auxiliares: se usa la subcuenta
-                r = (sub, str(sub)) if sub else (None, codigo)
-        self.cache[clave] = r
-        return r
+        r = E.codigo(codigo, entidad)
+        if r is None:
+            return None
+        cod, oficial = r
+        if cod in self.cache:
+            return self.cache[cod]
+        c = self.M.objects.filter(empresa=self.empresa, codigo=cod).first()
+        if c is None and self.crear and self.M.objects.filter(empresa=self.empresa, codigo=codigo).exists():
+            E.crear_auxiliares(self.empresa.pk, self.M)
+            c = self.M.objects.filter(empresa=self.empresa, codigo=cod).first()
+        if c is None and not self.M.objects.filter(empresa=self.empresa, codigo=codigo).exists():
+            self.faltan.add(f"la cuenta {codigo} en el plan de cuentas")
+        self.cache[cod] = (c, str(c) if c else f"{cod} {oficial} (se crea al aprobar)")
+        return self.cache[cod]
 
 
 def asiento(periodo, crear=False):
@@ -401,8 +391,12 @@ def asiento(periodo, crear=False):
             if not (nombre or "").strip():
                 faltan.add(f"{que} de {emp.nombre}" if "empresa" not in que else que)
                 c, etiqueta = None, f"{codigo} (falta {que})"
+            elif (r := cuentas.auxiliar(codigo, nombre)) is None:
+                faltan.add(f"{que} «{nombre}» de {emp.nombre} no está en la lista oficial (corrija el nombre)"
+                           if "empresa" not in que else f"{que} «{nombre}» no está en la lista oficial")
+                c, etiqueta = None, f"{codigo} ({nombre} no reconocida)"
             else:
-                c, etiqueta = cuentas.auxiliar(codigo, " ".join(nombre.split()).upper())
+                c, etiqueta = r
             descripcion = f"{Concepto(concepto).label} · {nombre}" if nombre else Concepto(concepto).label
         poner(concepto, c, etiqueta, descripcion, credito=valor,
               empleado=emp if concepto == C.SALARIOS_POR_PAGAR else None)

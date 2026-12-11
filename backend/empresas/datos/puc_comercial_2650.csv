@@ -803,6 +803,7 @@ codigo,nombre,activa
 2368,Impuesto de industria y comercio retenido,1
 2370,Retenciones y aportes de nómina,1
 237005,Aportes al ISS,1
+237006,Aportes a riesgos laborales ARL,1
 237010,"Aportes al ICBF, sena y cajas de compensacion",1
 237015,Aportes al FIC,1
 237025,Embargos judiciales,1
@@ -1660,7 +1661,9 @@ codigo,nombre,activa
 510560,Indemnizaciones laborales,1
 510563,Capacitación al personal,1
 510566,Gastos deportivos y de recreacion,1
+510568,Aportes a administradoras de riesgos laborales ARL,1
 510569,Aportes al ISS,1
+510570,Aportes a fondos de pensiones,1
 510572,Aportes cajas de compensación familiar,1
 510575,Aportes ICBF,1
 510578,Sena,1
@@ -1853,7 +1856,9 @@ codigo,nombre,activa
 520560,Indemnizaciones laborales,1
 520563,Capacitación al personal,1
 520566,Gastos deportivos y de recreacion,1
+520568,Aportes a administradoras de riesgos laborales ARL,1
 520569,Aportes al ISS,1
+520570,Aportes a fondos de pensiones,1
 520572,Aportes cajas de compensación familiar,1
 520575,Aportes ICBF,1
 520578,Sena,1
@@ -2360,6 +2365,23 @@ codigo,nombre,activa
 7,Costos de producción o de operación,1
 71,Materia prima,1
 72,Mano de obra directa,1
+7205,Mano de obra directa - nómina,1
+720503,Salario integral,1
+720506,Sueldos,1
+720515,Horas extras y recargos,1
+720524,Incapacidades,1
+720527,Auxilio de transporte,1
+720530,Cesantías,1
+720533,Intereses sobre cesantías,1
+720536,Prima de servicios,1
+720539,Vacaciones,1
+720548,Bonificaciones,1
+720568,Aportes a administradoras de riesgos laborales ARL,1
+720569,Aportes a EPS,1
+720570,Aportes a fondos de pensiones,1
+720572,Aportes cajas de compensación familiar,1
+720575,Aportes ICBF,1
+720578,Sena,1
 73,Costos indirectos,1
 74,Contratos de servicios,1
 8,Cuentas de orden deudoras,1

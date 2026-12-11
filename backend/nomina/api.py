@@ -14,6 +14,7 @@ from empresas.models import Sede
 from empresas.modulos import NOMINA, ConModulo
 from empresas.tenancy import ConEmpresaActiva, empresa_activa, rol_en
 
+from . import entidades as ENT
 from . import liquidar as L
 from . import reglas as R
 from .models import (Concepto, ConfiguracionNomina, Empleado, Liquidacion, Novedad, ParametroAnual,
@@ -80,6 +81,7 @@ def _resumen(request, e):
                              "uvt": p.uvt, "horas_semana": R.horas_semana(hoy), "recargo_dominical": R.recargo_dominical(hoy) * 100},
         "config": {"exonerada_aportes": config.exonerada_aportes, "arl": config.arl, "caja": config.caja},
         "esquema_cuentas": _esquema_cuentas(),
+        "entidades": {k: [n for n, _ in v] for k, v in ENT.LISTAS.items()},
         "sedes": [{"id": s.id, "nombre": str(s)} for s in Sede.objects.filter(empresa=e)],
         "opciones": {"tipo_documento": _opciones(Empleado.TipoDocumento.choices), "contrato": _opciones(Empleado.Contrato.choices),
                      "clase_riesgo": _opciones(Empleado.Riesgo.choices), "area": _opciones(Empleado.Area.choices), "novedad": _opciones(Novedad.Tipo.choices),

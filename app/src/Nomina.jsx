@@ -305,8 +305,8 @@ const CAMPOS_EMPLEADO = [
   ["contrato", "Contrato", "contrato"], ["fecha_ingreso", "Ingreso", "fecha", true], ["fecha_retiro", "Retiro", "fecha"],
   ["salario", "Salario mensual", "dinero", true], ["salario_integral", "Salario integral", "si"], ["clase_riesgo", "Riesgo ARL", "clase_riesgo"],
   ["area", "Área (gasto de administración, ventas o costo)", "area"],
-  ["sede", "Centro de costo", "sede"], ["eps", "EPS", "texto"], ["fondo_pension", "Fondo de pensión", "texto"],
-  ["fondo_cesantias", "Fondo de cesantías", "texto"], ["caja", "Caja (solo si es de otro departamento)", "texto"], ["pensionado", "Pensionado", "si"],
+  ["sede", "Centro de costo", "sede"], ["eps", "EPS", "entidad:eps"], ["fondo_pension", "Fondo de pensión", "entidad:pension"],
+  ["fondo_cesantias", "Fondo de cesantías", "entidad:cesantias"], ["caja", "Caja (solo si es de otro departamento)", "entidad:caja"], ["pensionado", "Pensionado", "si"],
   ["dependientes", "Tiene dependientes (retención)", "si"], ["medicina_prepagada", "Medicina prepagada mensual", "dinero"],
   ["intereses_vivienda", "Intereses de vivienda mensuales", "dinero"], ["aportes_voluntarios", "Aportes voluntarios / AFC", "dinero"],
   ["activo", "Activo", "si"],
@@ -463,6 +463,7 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
   }
   return (
     <form className="tarjeta ficha-empleado" onSubmit={guardar}>
+      <ListasEntidades entidades={resumen.entidades} />
       <h4>{inicial.id ? `Editar ${inicial.nombre}` : "Nuevo empleado"}</h4>
       <DesdeAdres datos={datos} setDatos={setDatos} />
       {(resumen.config.arl || resumen.config.caja)
@@ -480,7 +481,8 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
                 {listas[tipo].map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}
               </select>
             ) : (
-              <input required={requerido} type={{ fecha: "date", dinero: "number", correo: "email" }[tipo] || "text"} min={tipo === "dinero" ? 0 : undefined}
+              <input required={requerido} list={tipo.startsWith("entidad:") ? `lista-${tipo.slice(8)}` : undefined}
+                type={{ fecha: "date", dinero: "number", correo: "email" }[tipo] || "text"} min={tipo === "dinero" ? 0 : undefined}
                 value={datos[k] ?? ""} onChange={(e) => setDatos({ ...datos, [k]: e.target.value })} />
             )}
             {errores[k] && <small className="error">{[].concat(errores[k]).join(" ")}</small>}
@@ -491,6 +493,13 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
       <div className="acciones"><button type="button" className="secundario" onClick={cerrar}>Cancelar</button><button>Guardar</button></div>
     </form>
   );
+}
+
+// Sugerencias con la lista oficial: la entidad debe coincidir para usar su auxiliar fija del PUC.
+function ListasEntidades({ entidades }) {
+  return Object.entries(entidades || {}).map(([k, lista]) => (
+    <datalist key={k} id={`lista-${k}`}>{lista.map((n) => <option key={n} value={n} />)}</datalist>
+  ));
 }
 
 // ------------------------------------------------------------------------------------------- configuración
@@ -516,8 +525,9 @@ function Configuracion({ resumen, setResumen, setMensaje }) {
         Exonerada de salud del empleador, SENA e ICBF (art. 114-1 E.T.: persona jurídica, trabajadores con menos de 10 salarios mínimos)
       </label>
       <div className="campos-empresa-nomina">
-        <label>ARL de la empresa<input value={arl} onChange={(e) => setArl(e.target.value)} placeholder="Ej. Positiva, Sura, Colmena…" /></label>
-        <label>Caja de compensación<input value={caja} onChange={(e) => setCaja(e.target.value)} placeholder="Ej. Compensar, Cafam, Comfenalco…" /></label>
+        <ListasEntidades entidades={resumen.entidades} />
+        <label>ARL de la empresa<input list="lista-arl" value={arl} onChange={(e) => setArl(e.target.value)} placeholder="Ej. Positiva, Sura, Colmena…" /></label>
+        <label>Caja de compensación<input list="lista-caja" value={caja} onChange={(e) => setCaja(e.target.value)} placeholder="Ej. Compensar, Cafam, Comfenalco…" /></label>
       </div>
       <p className="ayuda">La ARL la elige el empleador y cubre a todos los trabajadores; la clase de riesgo va en cada empleado.
         La caja es la de la empresa; si un trabajador labora en otro departamento, su caja va en su ficha.</p>

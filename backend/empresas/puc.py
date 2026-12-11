@@ -76,6 +76,9 @@ def aplicar(empresa):
             c.save(update_fields=["nombre"])
             renombradas += 1
     CuentaPUC.objects.bulk_create(nuevas, batch_size=500)
+    from nomina.entidades import crear_auxiliares
+
+    crear_auxiliares(empresa.pk, CuentaPUC)
     ajustar_movimiento(empresa)
     no_estandar = sorted(c for c in propias if len(c) <= 6 and c not in base)
     return {"creadas": len(nuevas), "renombradas": renombradas, "no_estandar": no_estandar,
@@ -100,7 +103,12 @@ def ajustar_movimiento(empresa):
 @transaction.atomic
 def crear_auxiliar(empresa, padre_codigo, nombre, sufijo=None):
     """Auxiliar de 8 dígitos debajo de una subcuenta (o de una cuenta de 4 dígitos sin subcuentas)."""
+    from nomina.entidades import protegida
+
     from .models import CuentaPUC
+
+    if protegida(padre_codigo):
+        raise ErrorPUC(f"Las auxiliares de {padre_codigo} (fondos y entidades de nómina) las crea Kaizen y no se modifican.")
 
     padre = CuentaPUC.objects.select_for_update().filter(empresa=empresa, codigo=padre_codigo).first()
     if padre is None:
@@ -153,9 +161,13 @@ def activar(empresa, codigo, activa):
     No se desactiva lo que tiene saldo ni lo que usa una retención o un concepto de la empresa."""
     from .models import CuentaPUC, Impuesto
 
+    from nomina.entidades import SUBCUENTAS, protegida
+
     cuenta = CuentaPUC.objects.filter(empresa=empresa, codigo=codigo).first()
     if cuenta is None:
         raise ErrorPUC(f"La cuenta {codigo} no está en el plan de la empresa.")
+    if not activa and (protegida(codigo) or any(s.startswith(codigo) for s in SUBCUENTAS)):
+        raise ErrorPUC(f"La cuenta {codigo} lleva las auxiliares de fondos de nómina: la administra Kaizen y no se desactiva.")
     if activa:
         padres = [codigo[:n] for n in (1, 2, 4, 6) if n < len(codigo)]
         n = CuentaPUC.objects.filter(empresa=empresa, codigo__in=padres + [codigo], activa=False).update(activa=True)

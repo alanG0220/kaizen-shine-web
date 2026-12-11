@@ -176,10 +176,10 @@ class IntegracionNominaTest(TestCase):
         org = P.org()
         e = P.empresa(org, "900111222", programa="KAI")
         puc.aplicar(e)
-        ConfiguracionNomina.objects.update_or_create(empresa=e, defaults={"arl": "ARL Ficticia", "caja": "Caja Ficticia"})
+        ConfiguracionNomina.objects.update_or_create(empresa=e, defaults={"arl": "ARL Sura", "caja": "Comfenalco Cartagena"})
         Empleado.objects.create(empresa=e, documento="1", nombres="Ana", apellidos="Prueba", fecha_ingreso=date(2026, 1, 1),
-                                salario=2000000, eps="EPS Ficticia", fondo_pension="Fondo Ficticio",
-                                fondo_cesantias="Fondo Ficticio")
+                                salario=2000000, eps="Sanitas", fondo_pension="Porvenir",
+                                fondo_cesantias="Porvenir")
         pn = PN.objects.create(empresa=e, desde=date(2026, 12, 1), hasta=date(2026, 12, 31))
         NL.liquidar(pn)
         NL.aprobar(pn, None)
