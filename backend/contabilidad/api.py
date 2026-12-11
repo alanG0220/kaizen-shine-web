@@ -249,7 +249,8 @@ def periodo(request):
     try:
         anio, mes = int(request.data["anio"]), int(request.data["mes"])
         assert 1 <= mes <= 12
-        p = S.cerrar_mes(e, anio, mes, request.user, cerrar)
+        p = S.cerrar_mes(e, anio, mes, request.user, cerrar, justificacion=request.data.get("justificacion", ""),
+                         es_admin=rol_en(request, e) == "ADM")
     except (KeyError, ValueError, AssertionError):
         return _error("Indique el año y el mes.")
     except S.ErrorContable as err:
@@ -1268,3 +1269,17 @@ def consolidado(request):
     if nivel not in (1, 2, 4, 6):
         return _error("Nivel no válido (1, 2, 4 o 6).")
     return Response(consolidar(visibles.order_by("razon_social"), desde, hasta, nivel, request.query_params.get("eliminar") == "1"))
+@permission_classes(PERMISOS)
+def auditoria(request):
+    """?anio&mes — auditoría estricta del mes: hallazgos críticos (bloquean el cierre) y advertencias, con su norma y evidencia."""
+    from .auditoria import auditar
+
+    e = _empresa(request)
+    hoy = date.today()
+    try:
+        anio = int(request.query_params.get("anio") or hoy.year)
+        mes = int(request.query_params.get("mes") or hoy.month)
+        assert 1 <= mes <= 12
+    except (ValueError, AssertionError):
+        return _error("Indique el año y el mes.")
+    return Response(auditar(e, anio, mes))

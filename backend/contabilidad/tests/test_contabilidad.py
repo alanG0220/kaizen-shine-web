@@ -148,6 +148,11 @@ class ApiContabilidadTest(TestCase):
         self.assertTrue(b["cuadra"])
         a = self.aux.get("/api/contabilidad/auxiliar/?cuenta=1105&desde=2027-01-01&hasta=2027-01-31").data
         self.assertEqual(a["saldo_final"], D("-50000"))
+        r = self.conta.post("/api/contabilidad/periodos/", {"anio": 2027, "mes": 1}, format="json")
+        self.assertIn("Caja con saldo negativo", str(r.data))  # auditoría estricta: no cierra con la caja en rojo
+        ingreso = CuentaPUC.objects.create(empresa=self.e, codigo="414005", nombre="Ventas")
+        self.aux.post("/api/contabilidad/comprobantes/", {"fecha": "2027-01-05", "descripcion": "Venta", "lineas": [
+            {"cuenta": self.caja.id, "debito": "80000"}, {"cuenta": ingreso.id, "credito": "80000"}]}, format="json")
         self.assertEqual(self.conta.post("/api/contabilidad/periodos/", {"anio": 2027, "mes": 1}, format="json").data["cerrado"], True)
         r = self.aux.post("/api/contabilidad/comprobantes/", {"fecha": "2027-01-11", "descripcion": "x", "lineas": lineas}, format="json")
         self.assertIn("cerrado", r.data["error"])
