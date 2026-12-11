@@ -75,12 +75,33 @@ def cuentas(request):
     e = _empresa(request)
     q = request.query_params.get("q", "").strip()
     qs = CuentaPUC.objects.filter(empresa=e)
-    if request.query_params.get("movimiento") == "1":
-        qs = qs.filter(movimiento=True, activa=True)
+    if request.query_params.get("movimiento") == "1":  # para registrar: subcuenta (6) o auxiliar (8), nunca la cuenta
+        qs = qs.filter(movimiento=True, activa=True, codigo__regex=r"^\d{6,}$")
     if q:
         qs = qs.filter(Q(codigo__startswith=q) | Q(nombre__icontains=q))
     return Response({"cuentas": [{"id": c.id, "codigo": c.codigo, "nombre": c.nombre, "movimiento": c.movimiento} for c in qs[:300]],
                      "centros": [{"id": s.id, "nombre": f"{s.centro_costo} {s.nombre}"} for s in Sede.objects.filter(empresa=e)]})
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def saldos_cruce(request):
+    """Documentos con saldo de un tercero en una cuenta de cartera, para el «documento cruce» del comprobante.
+    ?cuenta=<id>&tercero=<id>&corte=AAAA-MM-DD. Responde la naturaleza: CXC (activo) o CXP (pasivo)."""
+    e = _empresa(request)
+    cuenta = CuentaPUC.objects.filter(empresa=e, pk=request.query_params.get("cuenta")).first()
+    tercero = Tercero.objects.filter(pk=request.query_params.get("tercero")).first()
+    if cuenta is None:
+        return _error("Elija la cuenta.")
+    tipo = S.tipo_cartera(cuenta.codigo)
+    if tipo is None:
+        return Response({"tipo": None, "documentos": []})
+    if tercero is None:
+        return Response({"tipo": tipo, "documentos": []})
+    corte = _fecha(request.query_params.get("corte"), date.today())
+    r = S.cartera(e, tipo, corte, tercero=tercero, cuentas=[cuenta.codigo])
+    docs = [d for f in r["terceros"] for d in f["documentos"] if d["saldo"] > 0 and d["documento"] != "Sin documento"]
+    return Response({"tipo": tipo, "documentos": docs})
 
 
 @api_view(["GET"])
@@ -136,6 +157,9 @@ def comprobantes(request):
         for l in d["lineas"]:
             if l["cuenta"] not in cuentas:
                 return _error("Hay una cuenta que no es de esta empresa.")
+            if len(cuentas[l["cuenta"]].codigo) < 6:
+                return _error(f"La cuenta {cuentas[l['cuenta']].codigo} es una cuenta principal: registre en una subcuenta "
+                              "(6 dígitos) o auxiliar (8). Si no existen, aplique el PUC en «Plan de cuentas».")
             if l.get("centro_costo") and l["centro_costo"] not in centros:
                 return _error("Hay un centro de costo que no es de esta empresa.")
             lineas.append(S.Linea(cuenta=cuentas[l["cuenta"]], debito=l["debito"], credito=l["credito"],

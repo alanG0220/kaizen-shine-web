@@ -189,12 +189,80 @@ const AYUDA_CLASE = {
   CE: "Sale dinero: débito a la cuenta del proveedor con su documento cruce y crédito a caja o bancos (11).",
 };
 
+// Cuentas de cartera (como contabilidad/servicios.CUENTAS_CARTERA): llevan documento cruce con el estado de cuenta.
+const CARTERA = { CXC: ["1305", "1310", "1325", "1330", "1380"], CXP: ["2205", "2210", "2335", "2380"] };
+const tipoCartera = (codigo) => Object.keys(CARTERA).find((t) => CARTERA[t].some((p) => String(codigo || "").startsWith(p))) || null;
+// Lado que aumenta el saldo según la naturaleza (CXC débito, CXP crédito); el cruce va al lado contrario.
+const LADO = { CXC: { nuevo: "debito", cruce: "credito" }, CXP: { nuevo: "credito", cruce: "debito" } };
+
+function CruceCartera({ linea, fecha, alElegir, alCerrar }) {
+  const tipo = tipoCartera(linea.cuenta?.codigo);
+  const [modo, setModo] = useState("cruzar");
+  const [docs, setDocs] = useState(null);
+  const [nuevo, setNuevo] = useState({ documento: linea.documento || "", vence: linea.vence || "" });
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    api(`/api/contabilidad/saldos-cruce/?${new URLSearchParams({ cuenta: linea.cuenta.id, tercero: linea.tercero.id, corte: fecha })}`)
+      .then((r) => (setDocs(r.documentos), r.documentos.length === 0 && setModo("nuevo"))).catch(() => setDocs([]));
+  }, []);
+  const visibles = (docs || []).filter((d) => d.documento.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <div className="modal" onMouseDown={(e) => e.target === e.currentTarget && alCerrar()}>
+      <div className="tarjeta cruce-cartera">
+        <h3>{tipo === "CXC" ? "Estado de cuenta del cliente" : "Estado de cuenta del proveedor"}</h3>
+        <p><b>{linea.tercero.nombre}</b> · {linea.cuenta.texto}</p>
+        <div className="opciones-cruce">
+          <label><input type="radio" checked={modo === "cruzar"} onChange={() => setModo("cruzar")} /> Cruzar con saldo existente</label>
+          <label><input type="radio" checked={modo === "nuevo"} onChange={() => setModo("nuevo")} /> Crear documento nuevo</label>
+        </div>
+        {modo === "cruzar" ? (
+          docs === null ? <p className="vacio">Cargando…</p> : docs.length === 0 ? <p className="vacio">Este tercero no tiene saldos abiertos en esta cuenta.</p> : (
+            <>
+              <input placeholder="Buscar documento" value={q} onChange={(e) => setQ(e.target.value)} />
+              <table className="tabla">
+                <thead><tr><th>Documento</th><th>Vence</th><th className="num">Saldo</th></tr></thead>
+                <tbody>{visibles.map((d) => (
+                  <tr key={d.documento} className="clicable" onClick={() => alElegir({ documento: d.documento, vence: d.vence || "",
+                    lado: LADO[tipo].cruce, valor: Number(d.saldo) })}>
+                    <td>{d.documento}</td><td>{d.vence}</td><td className="num">{pesos(d.saldo)}</td></tr>))}</tbody>
+              </table>
+              <p className="ayuda">Al elegirlo se pone el saldo en {LADO[tipo].cruce === "debito" ? "débito" : "crédito"}; puede bajarlo para un abono parcial.</p>
+            </>)
+        ) : (
+          <div className="campos-cruce">
+            <label>Documento<input autoFocus maxLength={40} placeholder="FE-123" value={nuevo.documento}
+              onChange={(e) => setNuevo({ ...nuevo, documento: e.target.value })} /></label>
+            <label>Vence<input type="date" value={nuevo.vence} onChange={(e) => setNuevo({ ...nuevo, vence: e.target.value })} /></label>
+          </div>
+        )}
+        <div className="acciones">
+          <button type="button" className="secundario" onClick={alCerrar}>Cancelar</button>
+          {modo === "nuevo" && <button type="button" disabled={!nuevo.documento.trim()}
+            onClick={() => alElegir({ ...nuevo, documento: nuevo.documento.trim(), lado: LADO[tipo].nuevo })}>Aceptar</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Nuevo({ inicial, setMensaje, alGuardar }) {
   const vacia = () => ({ k: Math.random(), cuenta: null, tercero: null, descripcion: "", debito: "", credito: "", documento: "", vence: "" });
   const [cab, setCab] = useState({ clase: inicial?.clase || "MAN", fecha: hoyISO(), descripcion: inicial?.descripcion || "" });
   const [lineas, setLineas] = useState(inicial?.lineas?.map((l) => ({ ...vacia(), ...l })) || [vacia(), vacia()]);
   const d = lineas.reduce((s, l) => s + Number(l.debito || 0), 0), c = lineas.reduce((s, l) => s + Number(l.credito || 0), 0);
-  const cambia = (i, k, v) => setLineas(lineas.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+  const cambia = (i, k, v) => setLineas(lineas.map((l, j) => (j === i ? { ...l, [k]: v, ...(k === "cuenta" || k === "tercero" ? { lado: null } : {}) } : l)));
+  const [cruce, setCruce] = useState(null);  // índice de la línea con el estado de cuenta abierto
+  const abrirCruce = (i) => {
+    const l = lineas[i];
+    if (!tipoCartera(l.cuenta?.codigo)) return;
+    if (!l.tercero) return setMensaje({ error: "Elija primero el tercero para ver su estado de cuenta." });
+    setCruce(i);
+  };
+  const elegirCruce = (x) => {
+    setLineas(lineas.map((l, j) => (j !== cruce ? l : { ...l, documento: x.documento, vence: x.vence, lado: x.lado,
+      debito: x.lado === "debito" ? String(x.valor ?? l.debito ?? "") : "", credito: x.lado === "credito" ? String(x.valor ?? l.credito ?? "") : "" })));
+    setCruce(null);
+  };
   async function guardar(e) {
     e.preventDefault();
     try {
@@ -225,10 +293,13 @@ function Nuevo({ inicial, setMensaje, alGuardar }) {
               <td><BuscaCuenta valor={l.cuenta} alElegir={(x) => cambia(i, "cuenta", x)} /></td>
               <td><BuscaTercero valor={l.tercero} alElegir={(x) => cambia(i, "tercero", x)} /></td>
               <td><input value={l.descripcion} onChange={(e) => cambia(i, "descripcion", e.target.value)} /></td>
-              <td><input value={l.documento} maxLength={40} placeholder="FE-123" onChange={(e) => cambia(i, "documento", e.target.value)} /></td>
+              <td>{tipoCartera(l.cuenta?.codigo) ? (
+                <button type="button" className="campo-cruce" onClick={() => abrirCruce(i)} title="Ver estado de cuenta">
+                  {l.documento || "Elegir documento…"}</button>
+              ) : <input value={l.documento} maxLength={40} placeholder="FE-123" onChange={(e) => cambia(i, "documento", e.target.value)} />}</td>
               <td><input type="date" value={l.vence} onChange={(e) => cambia(i, "vence", e.target.value)} /></td>
-              <td><input className="num" type="number" min="0" step="0.01" value={l.debito} onChange={(e) => (cambia(i, "debito", e.target.value))} disabled={!!Number(l.credito)} /></td>
-              <td><input className="num" type="number" min="0" step="0.01" value={l.credito} onChange={(e) => cambia(i, "credito", e.target.value)} disabled={!!Number(l.debito)} /></td>
+              <td><input className="num" type="number" min="0" step="0.01" value={l.debito} onChange={(e) => (cambia(i, "debito", e.target.value))} disabled={l.lado === "credito" || !!Number(l.credito)} /></td>
+              <td><input className="num" type="number" min="0" step="0.01" value={l.credito} onChange={(e) => cambia(i, "credito", e.target.value)} disabled={l.lado === "debito" || !!Number(l.debito)} /></td>
               <td>{lineas.length > 2 && <button type="button" className="enlace" onClick={() => setLineas(lineas.filter((_, j) => j !== i))}>Quitar</button>}</td>
             </tr>
           ))}
@@ -236,6 +307,7 @@ function Nuevo({ inicial, setMensaje, alGuardar }) {
         <tfoot><tr><td colSpan={5}><button type="button" className="enlace" onClick={() => setLineas([...lineas, vacia()])}>+ Línea</button></td>
           <td className="num">{pesos(d)}</td><td className="num">{pesos(c)}</td><td /></tr></tfoot>
       </table>
+      {cruce !== null && <CruceCartera linea={lineas[cruce]} fecha={cab.fecha} alElegir={elegirCruce} alCerrar={() => setCruce(null)} />}
       <div className="pie">
         <span className={d === c && d > 0 ? "cuadra" : "descuadra"}>{d === c && d > 0 ? "Cuadra" : `Diferencia ${pesos(d - c)}`}</span>
         <button disabled={d !== c || d === 0}>Registrar {CLASES_A_MANO.find(([v]) => v === cab.clase)[1].toLowerCase()}</button>

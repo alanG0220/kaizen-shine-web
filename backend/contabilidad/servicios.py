@@ -251,6 +251,14 @@ def q_texto(texto):
 
 
 # ---------------------------------------------------------------------------------------------- cartera y proveedores
+def tipo_cartera(codigo):
+    """CXC si la cuenta es de cartera por cobrar, CXP si es por pagar, None si no lleva documento cruce."""
+    for tipo, prefijos in CUENTAS_CARTERA.items():
+        if any(str(codigo).startswith(p) for p in prefijos):
+            return tipo
+    return None
+
+
 CUENTAS_CARTERA = {
     "CXC": ("1305", "1310", "1325", "1330", "1380"),  # clientes, vinculados, socios, anticipos, deudores varios
     "CXP": ("2205", "2210", "2335", "2380"),  # proveedores, costos y gastos por pagar, acreedores varios

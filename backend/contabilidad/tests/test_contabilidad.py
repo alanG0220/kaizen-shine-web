@@ -233,6 +233,23 @@ class CarteraTest(TestCase):
     def L(self, cuenta, d=0, c=0, **kw):
         return S.Linea(cuenta=cuenta, debito=D(d), credito=D(c), **kw)
 
+    def test_saldos_para_documento_cruce_y_cuentas_principales(self):
+        S.contabilizar(self.e, date(2026, 11, 5), "MAN", [self.L(self.gasto, d=500), self.L(self.prov, c=500, tercero=self.pro,
+                                                          documento="FE-616", vence=date(2026, 12, 26))], "Compra")
+        S.contabilizar(self.e, date(2026, 11, 20), "MAN", [self.L(self.prov, d=200, tercero=self.pro, documento="FE-616"),
+                                                           self.L(self.caja, c=200)], "Abono")
+        c = P.cliente("conta", self.e)
+        r = c.get("/api/contabilidad/saldos-cruce/", {"cuenta": self.prov.id, "tercero": self.pro.id, "corte": "2026-12-10"}).data
+        self.assertEqual((r["tipo"], [(d["documento"], d["saldo"]) for d in r["documentos"]]), ("CXP", [("FE-616", D(300))]))
+        self.assertEqual(c.get("/api/contabilidad/saldos-cruce/", {"cuenta": self.gasto.id}).data["tipo"], None)
+        principal = CuentaPUC.objects.create(empresa=self.e, codigo="2205", nombre="Nacionales")
+        nombres = [x["codigo"] for x in c.get("/api/contabilidad/cuentas/", {"q": "22", "movimiento": "1"}).data["cuentas"]]
+        self.assertEqual(nombres, ["220501"])
+        r = c.post("/api/contabilidad/comprobantes/", {"clase": "MAN", "fecha": "2026-12-10", "descripcion": "x", "lineas": [
+            {"cuenta": principal.id, "debito": "1", "credito": "0"}, {"cuenta": self.caja.id, "debito": "0", "credito": "1"}]},
+            format="json")
+        self.assertIn("cuenta principal", str(r.data))
+
     def test_edades_y_abonos(self):
         S.contabilizar(self.e, date(2027, 1, 5), Clase.MANUAL, [
             self.L(self.clientes, 1000, tercero=self.cli, documento="FE-1", vence=date(2027, 2, 4)),

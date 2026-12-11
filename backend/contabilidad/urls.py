@@ -5,6 +5,7 @@ from . import api
 urlpatterns = [
     path("api/contabilidad/", api.resumen),
     path("api/contabilidad/cuentas/", api.cuentas),
+    path("api/contabilidad/saldos-cruce/", api.saldos_cruce),
     path("api/contabilidad/terceros/", api.terceros),
     path("api/contabilidad/comprobantes/", api.comprobantes),
     path("api/contabilidad/comprobantes/<int:pk>/", api.comprobante),
