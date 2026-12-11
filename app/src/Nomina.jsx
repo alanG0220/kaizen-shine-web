@@ -144,7 +144,7 @@ function Periodo({ id, resumen, recargar, setMensaje, alBorrar }) {
             <button disabled={trabajando} onClick={() => accion("liquidar", "Nómina liquidada.")}>{p.estado === "LIQ" ? "Volver a liquidar" : "Liquidar"}</button>
             {resumen.puede_aprobar && p.estado === "LIQ" && (
               <button disabled={trabajando || p.faltan_cuentas.length > 0} onClick={() => accion("aprobar", "Nómina aprobada y contabilizada.")}
-                title={p.faltan_cuentas.length ? "Configure las cuentas que faltan" : ""}>Aprobar y contabilizar</button>
+                title={p.faltan_cuentas.length ? "Complete los datos que faltan" : ""}>Aprobar y contabilizar</button>
             )}
           </div>
         )}
@@ -176,7 +176,7 @@ function Periodo({ id, resumen, recargar, setMensaje, alBorrar }) {
       {p.asiento.length > 0 && (
         <div className="tarjeta">
           <h4>{aprobado ? "Asiento contable" : "Asiento que se va a contabilizar"}</h4>
-          {p.faltan_cuentas.length > 0 && <p className="alerta">Faltan cuentas para: {p.faltan_cuentas.join(", ")}. Configúrelas en «Configuración».</p>}
+          {p.faltan_cuentas.length > 0 && <p className="alerta">Para aprobar falta: {p.faltan_cuentas.join(", ")}. Complete la ficha del empleado o «Configuración».</p>}
           <table className="tabla-nomina asiento-nomina">
             <thead><tr><th>Cuenta</th><th>Descripción</th><th>Débito</th><th>Crédito</th></tr></thead>
             <tbody>
@@ -304,8 +304,9 @@ const CAMPOS_EMPLEADO = [
   ["documento", "Documento", "texto", true], ["cargo", "Cargo", "texto"], ["correo", "Correo (desprendibles)", "correo"],
   ["contrato", "Contrato", "contrato"], ["fecha_ingreso", "Ingreso", "fecha", true], ["fecha_retiro", "Retiro", "fecha"],
   ["salario", "Salario mensual", "dinero", true], ["salario_integral", "Salario integral", "si"], ["clase_riesgo", "Riesgo ARL", "clase_riesgo"],
-  ["sede", "Centro de costo", "sede"], ["eps", "EPS", "texto"], ["fondo_pension", "Fondo de pensión", "texto"],
-  ["fondo_cesantias", "Fondo de cesantías", "texto"], ["caja", "Caja (solo si es de otro departamento)", "texto"], ["pensionado", "Pensionado", "si"],
+  ["area", "Área (gasto de administración, ventas o costo)", "area"],
+  ["sede", "Centro de costo", "sede"], ["eps", "EPS", "entidad:eps"], ["fondo_pension", "Fondo de pensión", "entidad:pension"],
+  ["fondo_cesantias", "Fondo de cesantías", "entidad:cesantias"], ["caja", "Caja (solo si es de otro departamento)", "entidad:caja"], ["pensionado", "Pensionado", "si"],
   ["dependientes", "Tiene dependientes (retención)", "si"], ["medicina_prepagada", "Medicina prepagada mensual", "dinero"],
   ["intereses_vivienda", "Intereses de vivienda mensuales", "dinero"], ["aportes_voluntarios", "Aportes voluntarios / AFC", "dinero"],
   ["activo", "Activo", "si"],
@@ -318,7 +319,7 @@ function Empleados({ resumen, setMensaje }) {
   const cargar = () => api("/api/nomina/empleados/").then(setLista).catch((e) => setMensaje({ error: e.message }));
   useEffect(() => { cargar(); }, []);
   if (!lista) return <p className="vacio">Cargando…</p>;
-  const nuevo = { tipo_documento: "13", contrato: "IND", clase_riesgo: "1", activo: true, salario_integral: false, pensionado: false,
+  const nuevo = { tipo_documento: "13", contrato: "IND", clase_riesgo: "1", area: "ADM", activo: true, salario_integral: false, pensionado: false,
     dependientes: false, medicina_prepagada: 0, intereses_vivienda: 0, aportes_voluntarios: 0 };
   return (
     <div className="empleados-nomina">
@@ -462,6 +463,7 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
   }
   return (
     <form className="tarjeta ficha-empleado" onSubmit={guardar}>
+      <ListasEntidades entidades={resumen.entidades} />
       <h4>{inicial.id ? `Editar ${inicial.nombre}` : "Nuevo empleado"}</h4>
       <DesdeAdres datos={datos} setDatos={setDatos} />
       {(resumen.config.arl || resumen.config.caja)
@@ -479,7 +481,8 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
                 {listas[tipo].map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}
               </select>
             ) : (
-              <input required={requerido} type={{ fecha: "date", dinero: "number", correo: "email" }[tipo] || "text"} min={tipo === "dinero" ? 0 : undefined}
+              <input required={requerido} list={tipo.startsWith("entidad:") ? `lista-${tipo.slice(8)}` : undefined}
+                type={{ fecha: "date", dinero: "number", correo: "email" }[tipo] || "text"} min={tipo === "dinero" ? 0 : undefined}
                 value={datos[k] ?? ""} onChange={(e) => setDatos({ ...datos, [k]: e.target.value })} />
             )}
             {errores[k] && <small className="error">{[].concat(errores[k]).join(" ")}</small>}
@@ -492,29 +495,25 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
   );
 }
 
+// Sugerencias con la lista oficial: la entidad debe coincidir para usar su auxiliar fija del PUC.
+function ListasEntidades({ entidades }) {
+  return Object.entries(entidades || {}).map(([k, lista]) => (
+    <datalist key={k} id={`lista-${k}`}>{lista.map((n) => <option key={n} value={n} />)}</datalist>
+  ));
+}
+
 // ------------------------------------------------------------------------------------------- configuración
 function Configuracion({ resumen, setResumen, setMensaje }) {
-  const [cuentas, setCuentas] = useState(Object.fromEntries(resumen.cuentas.map((c) => [c.concepto, c.cuenta?.id || ""])));
   const [exonerada, setExonerada] = useState(resumen.config.exonerada_aportes);
   const [arl, setArl] = useState(resumen.config.arl || "");
   const [caja, setCaja] = useState(resumen.config.caja || "");
+  const esquema = resumen.esquema_cuentas;
 
   async function guardar(e) {
     e.preventDefault();
     try {
-      setResumen(await enviarJSON("/api/nomina/configuracion/", "PUT", { exonerada_aportes: exonerada, arl, caja, cuentas }));
+      setResumen(await enviarJSON("/api/nomina/configuracion/", "PUT", { exonerada_aportes: exonerada, arl, caja }));
       setMensaje({ ok: "Configuración guardada." });
-    } catch (err) {
-      setMensaje({ error: err.message });
-    }
-  }
-  async function sugerir() {
-    try {
-      const r = await enviarJSON("/api/nomina/configuracion/sugerir/", "POST");
-      const nuevo = await api("/api/nomina/");
-      setResumen(nuevo);
-      setCuentas(Object.fromEntries(nuevo.cuentas.map((c) => [c.concepto, c.cuenta?.id || ""])));
-      setMensaje({ ok: r.asignadas ? `Se asignaron ${r.asignadas} cuentas del PUC.` : "No se encontraron más cuentas habituales en el PUC de la empresa." });
     } catch (err) {
       setMensaje({ error: err.message });
     }
@@ -526,23 +525,29 @@ function Configuracion({ resumen, setResumen, setMensaje }) {
         Exonerada de salud del empleador, SENA e ICBF (art. 114-1 E.T.: persona jurídica, trabajadores con menos de 10 salarios mínimos)
       </label>
       <div className="campos-empresa-nomina">
-        <label>ARL de la empresa<input value={arl} onChange={(e) => setArl(e.target.value)} placeholder="Ej. Positiva, Sura, Colmena…" /></label>
-        <label>Caja de compensación<input value={caja} onChange={(e) => setCaja(e.target.value)} placeholder="Ej. Compensar, Cafam, Comfenalco…" /></label>
+        <ListasEntidades entidades={resumen.entidades} />
+        <label>ARL de la empresa<input list="lista-arl" value={arl} onChange={(e) => setArl(e.target.value)} placeholder="Ej. Positiva, Sura, Colmena…" /></label>
+        <label>Caja de compensación<input list="lista-caja" value={caja} onChange={(e) => setCaja(e.target.value)} placeholder="Ej. Compensar, Cafam, Comfenalco…" /></label>
       </div>
       <p className="ayuda">La ARL la elige el empleador y cubre a todos los trabajadores; la clase de riesgo va en cada empleado.
         La caja es la de la empresa; si un trabajador labora en otro departamento, su caja va en su ficha.</p>
-      <div className="barra"><h4>Cuentas contables</h4><button type="button" className="secundario" onClick={sugerir}>Proponer cuentas del PUC</button></div>
-      <div className="cuentas-nomina">
-        {resumen.cuentas.map((c) => (
-          <label key={c.concepto}>{c.nombre}
-            <select value={cuentas[c.concepto]} onChange={(e) => setCuentas({ ...cuentas, [c.concepto]: e.target.value })}>
-              <option value="">Sin cuenta</option>
-              {resumen.catalogo_cuentas.map((x) => <option key={x.id} value={x.id}>{x.texto}</option>)}
-            </select>
-          </label>
-        ))}
-      </div>
       <button>Guardar configuración</button>
+
+      <h4>Cuentas contables (fijas)</h4>
+      <p className="ayuda">Kaizen contabiliza la nómina con el PUC y no se editan. El gasto va a la cuenta del <b>área</b> que tiene cada
+        empleado en su ficha. Los pasivos van a su cuenta, con una auxiliar por fondo o entidad que Kaizen crea al aprobar.</p>
+      <div className="desplazable">
+        <table className="tabla">
+          <thead><tr><th>Gasto</th><th>Administración</th><th>Ventas</th><th>Costo</th></tr></thead>
+          <tbody>{esquema.gastos.map((g) => (
+            <tr key={g.concepto}><td>{g.concepto}</td><td>{g.adm}</td><td>{g.ven}</td><td>{g.cos}</td></tr>))}</tbody>
+        </table>
+        <table className="tabla">
+          <thead><tr><th>Pasivo</th><th>Cuenta</th><th>Auxiliar</th></tr></thead>
+          <tbody>{esquema.pasivos.map((p) => (
+            <tr key={p.concepto}><td>{p.concepto}</td><td>{p.cuenta}</td><td>{p.auxiliar}</td></tr>))}</tbody>
+        </table>
+      </div>
     </form>
   );
 }

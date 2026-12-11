@@ -257,38 +257,173 @@ CONTRAPARTIDA = {C.SALUD_EMPLEADOR: C.SALUD_POR_PAGAR, C.PENSION_EMPLEADOR: C.PE
                  C.VACACIONES: C.VACACIONES_POR_PAGAR}
 
 
-def asiento(periodo):
-    """Movimientos del periodo (sin guardar) y los conceptos que no tienen cuenta."""
-    cuentas = {c.concepto: c.cuenta for c in CuentaNomina.objects.filter(empresa=periodo.empresa).select_related("cuenta")}
-    debitos, creditos, netos = {}, {}, []
+# ---------------------------------------------------------------------------------------- cuentas automáticas
+# Gasto: cuenta del área del empleado + subcuenta del concepto (PUC, Decreto 2650). No se configuran a mano.
+BASE_AREA = {"ADM": "5105", "VEN": "5205", "COS": "7205"}
+SUBCUENTA_GASTO = {"SAL": "06", "EXT": "15", "AUX": "27", "INC": "24", "VAP": "39", "BON": "48", "CES": "30", "INT": "33",
+                   "PRI": "36", "VAC": "39", "SAE": "69", "PEE": "70", "ARL": "68", "CCF": "72", "ICB": "75", "SEN": "78"}
+NOMBRE_SUBCUENTA = {"03": "Salario integral", "06": "Sueldos", "15": "Horas extras y recargos", "24": "Incapacidades",
+                    "27": "Auxilio de transporte", "30": "Cesantías", "33": "Intereses sobre cesantías", "36": "Prima de servicios",
+                    "39": "Vacaciones", "48": "Bonificaciones", "68": "Aportes a riesgos laborales", "69": "Aportes a salud",
+                    "70": "Aportes a fondos de pensión", "72": "Aportes cajas de compensación familiar", "75": "Aportes ICBF",
+                    "78": "SENA"}
+NOMBRE_CUENTA = {"7205": "Mano de obra directa · sueldos y prestaciones", "2505": "Salarios por pagar"}
+# Pasivo: subcuenta fija; las de fondos y entidades llevan una auxiliar por entidad (la crea Kaizen).
+PASIVO = {"SPP": "250505", "SAP": "237005", "PEP": "238030", "ARP": "237006", "PAP": "237010", "RET": "236505",
+          "ODE": "237095", "CEP": "251010", "INP": "251505", "PRP": "252005", "VCP": "252505"}
+NOMBRE_PASIVO = {"250505": "Salarios por pagar", "237005": "Aportes a EPS", "238030": "Fondos de cesantías y/o pensiones",
+                 "237006": "Aportes a ARL", "237010": "Aportes parafiscales", "236505": "Retención en la fuente salarios",
+                 "237095": "Otras retenciones y aportes de nómina", "251010": "Cesantías consolidadas (Ley 50 de 1990)",
+                 "251505": "Intereses sobre cesantías", "252005": "Prima de servicios", "252505": "Vacaciones consolidadas"}
+
+
+def _entidad(concepto, empleado, config, origen=None):
+    """Entidad de la auxiliar del pasivo (None si la subcuenta no se divide por entidad)."""
+    if concepto == C.SALUD_POR_PAGAR:
+        return ("EPS", empleado.eps)
+    if concepto == C.PENSION_POR_PAGAR:
+        return ("fondo de pensión", empleado.fondo_pension)
+    if concepto == C.ARL_POR_PAGAR:
+        return ("ARL de la empresa", config.arl if config else "")
+    if concepto == C.CESANTIAS_POR_PAGAR:
+        return ("fondo de cesantías", empleado.fondo_cesantias)
+    if concepto == C.PARAFISCALES_POR_PAGAR:
+        if origen == C.ICBF:
+            return ("ICBF", "ICBF")
+        if origen == C.SENA:
+            return ("SENA", "SENA")
+        return ("caja de compensación", empleado.caja or (config.caja if config else ""))
+    return None
+
+
+class _Cuentas:
+    """Ubica (y al aprobar, crea) las cuentas de movimiento de la nómina en el PUC de la empresa."""
+
+    def __init__(self, empresa, crear):
+        from empresas.models import CuentaPUC
+
+        self.empresa, self.crear, self.M = empresa, crear, CuentaPUC
+        self.cache = {}
+        self.faltan = set()
+
+    def subcuenta(self, codigo, nombre):
+        """(cuenta de movimiento o None, etiqueta). Si la subcuenta tiene auxiliares, la primera activa."""
+        if codigo in self.cache:
+            return self.cache[codigo]
+        c = self.M.objects.filter(empresa=self.empresa, codigo=codigo).first()
+        if c is None:
+            padre = self.M.objects.filter(empresa=self.empresa, codigo=codigo[:4]).first()
+            grupo = self.M.objects.filter(empresa=self.empresa, codigo=codigo[:2]).exists()
+            if padre is None and not grupo:
+                self.faltan.add(f"la cuenta {codigo[:4]} en el plan de cuentas")
+                return None, f"{codigo} (falta la cuenta {codigo[:4]})"
+            if not self.crear:
+                return None, f"{codigo} {nombre} (se crea al aprobar)"
+            if padre is None:  # p. ej. 7205: el PUC trae el grupo 72 (mano de obra directa) sin cuentas
+                padre = self.M.objects.create(empresa=self.empresa, codigo=codigo[:4], nombre=NOMBRE_CUENTA.get(codigo[:4], codigo[:4]),
+                                              movimiento=False, activa=True)
+            c = self.M.objects.create(empresa=self.empresa, codigo=codigo, nombre=nombre, movimiento=True, activa=True)
+            if padre.movimiento:
+                padre.movimiento = False
+                padre.save(update_fields=["movimiento"])
+        if not c.movimiento:
+            aux = self.M.objects.filter(empresa=self.empresa, codigo__startswith=codigo, codigo__regex=r"^\d{8}$",
+                                        activa=True).order_by("codigo").first()
+            c = aux or c
+        self.cache[codigo] = (c, str(c))
+        return self.cache[codigo]
+
+    def auxiliar(self, codigo, entidad):
+        """Auxiliar fija de la entidad (catálogo de nomina/entidades.py). None si la entidad no se reconoce."""
+        from . import entidades as E
+
+        r = E.codigo(codigo, entidad)
+        if r is None:
+            return None
+        cod, oficial = r
+        if cod in self.cache:
+            return self.cache[cod]
+        c = self.M.objects.filter(empresa=self.empresa, codigo=cod).first()
+        if c is None and self.crear and self.M.objects.filter(empresa=self.empresa, codigo=codigo).exists():
+            E.crear_auxiliares(self.empresa.pk, self.M)
+            c = self.M.objects.filter(empresa=self.empresa, codigo=cod).first()
+        if c is None and not self.M.objects.filter(empresa=self.empresa, codigo=codigo).exists():
+            self.faltan.add(f"la cuenta {codigo} en el plan de cuentas")
+        self.cache[cod] = (c, str(c) if c else f"{cod} {oficial} (se crea al aprobar)")
+        return self.cache[cod]
+
+
+def asiento(periodo, crear=False):
+    """
+    Movimientos del periodo (sin guardar) y lo que falta para aprobarlo.
+    Gasto: 5105 / 5205 / 7205 según el área del empleado y la subcuenta del concepto.
+    Pasivo: subcuenta fija; EPS, pensión, ARL, caja, ICBF, SENA y cesantías en una auxiliar por entidad.
+    """
+    from .models import ConfiguracionNomina
+
+    config = ConfiguracionNomina.objects.filter(empresa=periodo.empresa).first()
+    cuentas = _Cuentas(periodo.empresa, crear)
+    faltan = set()
+    agrupados = {}  # (clave de cuenta, concepto, empleado) -> [cuenta, etiqueta, descripcion, debito, credito]
+
+    def poner(concepto, cuenta, etiqueta, descripcion, debito=CERO, credito=CERO, empleado=None):
+        k = (etiqueta, concepto, empleado.pk if empleado else None)
+        fila = agrupados.setdefault(k, [cuenta, etiqueta, descripcion, CERO, CERO, empleado, concepto])
+        fila[3] += debito
+        fila[4] += credito
+
+    def gasto(concepto, emp, valor):
+        sub = SUBCUENTA_GASTO[concepto]
+        if concepto == C.SALARIO and emp.salario_integral:
+            sub = "03"
+        codigo = BASE_AREA.get(emp.area, "5105") + sub
+        c, etiqueta = cuentas.subcuenta(codigo, NOMBRE_SUBCUENTA.get(sub, Concepto(concepto).label))
+        poner(concepto, c, etiqueta, Concepto(concepto).label, debito=valor)
+
+    def pasivo(concepto, emp, valor, origen=None):
+        codigo = PASIVO[concepto]
+        ent = _entidad(concepto, emp, config, origen)
+        if ent is None:
+            c, etiqueta = cuentas.subcuenta(codigo, NOMBRE_PASIVO[codigo])
+            descripcion = Concepto(concepto).label
+        else:
+            que, nombre = ent
+            if not (nombre or "").strip():
+                faltan.add(f"{que} de {emp.nombre}" if "empresa" not in que else que)
+                c, etiqueta = None, f"{codigo} (falta {que})"
+            elif (r := cuentas.auxiliar(codigo, nombre)) is None:
+                faltan.add(f"{que} «{nombre}» de {emp.nombre} no está en la lista oficial (corrija el nombre)"
+                           if "empresa" not in que else f"{que} «{nombre}» no está en la lista oficial")
+                c, etiqueta = None, f"{codigo} ({nombre} no reconocida)"
+            else:
+                c, etiqueta = r
+            descripcion = f"{Concepto(concepto).label} · {nombre}" if nombre else Concepto(concepto).label
+        poner(concepto, c, etiqueta, descripcion, credito=valor,
+              empleado=emp if concepto == C.SALARIOS_POR_PAGAR else None)
+
     for liq in periodo.liquidaciones.select_related("empleado").prefetch_related("lineas"):
+        emp = liq.empleado
         for l in liq.lineas.all():
             if l.clase == Clase.DEVENGO:
-                debitos[l.concepto] = debitos.get(l.concepto, CERO) + l.valor
+                gasto(l.concepto, emp, l.valor)
             elif l.clase == Clase.DEDUCCION:
-                creditos[l.concepto] = creditos.get(l.concepto, CERO) + l.valor
+                pasivo(l.concepto, emp, l.valor)
             else:
-                debitos[l.concepto] = debitos.get(l.concepto, CERO) + l.valor
-                par = CONTRAPARTIDA[l.concepto]
-                creditos[par] = creditos.get(par, CERO) + l.valor
+                gasto(l.concepto, emp, l.valor)
+                pasivo(CONTRAPARTIDA[l.concepto], emp, l.valor, origen=l.concepto)
         if liq.neto:
-            netos.append(liq)
-    movs, faltan = [], set()
-
-    def m(concepto, debito=CERO, credito=CERO, empleado=None, descripcion=None):
-        if concepto not in cuentas:
-            faltan.add(Concepto(concepto).label)
-        movs.append(MovimientoNomina(periodo=periodo, orden=len(movs), concepto=concepto, cuenta=cuentas.get(concepto),
-                                     empleado=empleado, descripcion=descripcion or Concepto(concepto).label,
-                                     debito=debito, credito=credito))
-
-    for concepto, valor in debitos.items():
-        m(concepto, debito=valor)
-    for concepto, valor in creditos.items():
-        m(concepto, credito=valor)
-    for liq in netos:
-        m(C.SALARIOS_POR_PAGAR, credito=liq.neto, empleado=liq.empleado, descripcion=f"Neto a pagar {liq.empleado.nombre}")
-    return movs, sorted(faltan)
+            c, etiqueta = cuentas.subcuenta(PASIVO["SPP"], NOMBRE_PASIVO["250505"])
+            poner(C.SALARIOS_POR_PAGAR, c, etiqueta, f"Neto a pagar {emp.nombre}", credito=liq.neto, empleado=emp)
+    movs = []
+    for cuenta, etiqueta, descripcion, debito, credito, empleado, concepto in agrupados.values():
+        m = MovimientoNomina(periodo=periodo, orden=len(movs), concepto=concepto, cuenta=cuenta, empleado=empleado,
+                             descripcion=descripcion[:200], debito=debito, credito=credito)
+        m.etiqueta = etiqueta
+        movs.append(m)
+    movs.sort(key=lambda m: (m.credito > 0, m.etiqueta))
+    for i, m in enumerate(movs):
+        m.orden = i
+    return movs, sorted(faltan | cuentas.faltan)
 
 
 @transaction.atomic
@@ -297,9 +432,9 @@ def aprobar(periodo, usuario):
     if periodo.estado != Periodo.Estado.LIQUIDADO:
         raise ErrorNomina("Liquide el periodo antes de aprobarlo." if periodo.estado == Periodo.Estado.BORRADOR
                           else "El periodo ya está aprobado.")
-    movs, faltan = asiento(periodo)
+    movs, faltan = asiento(periodo, crear=True)
     if faltan:
-        raise ErrorNomina("Faltan las cuentas contables de: " + ", ".join(faltan) + ". Configúrelas antes de aprobar.")
+        raise ErrorNomina("Falta definir: " + ", ".join(faltan) + ". Complete la ficha del empleado o Nómina › Configuración.")
     debito, credito = sum(m.debito for m in movs), sum(m.credito for m in movs)
     if debito != credito:  # no debería pasar: cada línea tiene su contrapartida
         raise ErrorNomina(f"El asiento no cuadra (débitos {miles(debito)}, créditos {miles(credito)}).")

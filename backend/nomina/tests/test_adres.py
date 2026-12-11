@@ -80,7 +80,7 @@ class ImportarEmpleadosTest(TestCase):
         from nomina.models import Empleado
 
         fila = ["Laura Patricia", "Gómez Ruiz", "CC", "1020304050", "Auxiliar", "laura@ejemplo.co", "Fijo", "01/02/2026", "",
-                "1.750.905", "No", 2, "02", "EPS Ficticia", "Fondo Ficticio", "Fondo Ficticio", "", "No", "Sí", 0, 0, 0]
+                "1.750.905", "No", 2, "Ventas", "02", "EPS Ficticia", "Fondo Ficticio", "Fondo Ficticio", "", "No", "Sí", 0, 0, 0]
         mala = ["Pedro", "Pérez", "XX", "123", "", "", "", "01/02/2026", "", 1800000]
         r = self.c.post("/api/nomina/empleados/importar/", {"archivo": self.archivo(fila, mala)}, format="multipart")
         self.assertEqual((len(r.data["nuevos"]), len(r.data["errores"])), (1, 1))
@@ -89,7 +89,8 @@ class ImportarEmpleadosTest(TestCase):
         self.assertEqual(Empleado.objects.filter(empresa=self.e).count(), 0)  # todo o nada
         r = self.c.post("/api/nomina/empleados/importar/", {"archivo": self.archivo(fila), "registrar": "1"}, format="multipart")
         x = Empleado.objects.get(empresa=self.e, documento="1020304050")
-        self.assertEqual((x.contrato, x.salario, x.clase_riesgo, x.sede.centro_costo, x.dependientes), ("FIJ", 1750905, "2", "02", True))
+        self.assertEqual((x.contrato, x.salario, x.clase_riesgo, x.area, x.sede.centro_costo, x.dependientes),
+                         ("FIJ", 1750905, "2", "VEN", "02", True))
         r = self.c.post("/api/nomina/empleados/importar/", {"archivo": self.archivo(fila), "registrar": "1"}, format="multipart")
         self.assertEqual((r.data["sin_cambios"], r.data["nuevos"]), (1, []))  # no duplica
         self.assertEqual(self.c.get("/api/nomina/empleados/importar/").status_code, 200)  # plantilla

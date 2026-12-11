@@ -131,6 +131,11 @@ class Empleado(models.Model):
         APRENDIZAJE = "APR", "Aprendizaje SENA · etapa lectiva"
         APRENDIZAJE_PRODUCTIVA = "APP", "Aprendizaje SENA · etapa productiva"
 
+    class Area(models.TextChoices):
+        ADMINISTRACION = "ADM", "Administración (gasto 5105)"
+        VENTAS = "VEN", "Ventas (gasto 5205)"
+        COSTO = "COS", "Producción · costo (7205)"
+
     class Riesgo(models.TextChoices):
         I = "1", "Clase I (0,522 %)"
         II = "2", "Clase II (1,044 %)"
@@ -153,6 +158,8 @@ class Empleado(models.Model):
     salario = models.DecimalField(max_digits=14, decimal_places=0)
     salario_integral = models.BooleanField(default=False, help_text="Mínimo 13 salarios mínimos; no causa cesantías ni prima.")
     clase_riesgo = models.CharField("Riesgo ARL", max_length=1, choices=Riesgo.choices, default=Riesgo.I)
+    area = models.CharField("Área (cuenta del gasto)", max_length=3, choices=Area.choices, default=Area.ADMINISTRACION,
+                            help_text="Define si la nómina va a gastos de administración, de ventas o al costo.")
     eps = models.CharField("EPS", max_length=80, blank=True)
     fondo_pension = models.CharField(max_length=80, blank=True)
     fondo_cesantias = models.CharField(max_length=80, blank=True)

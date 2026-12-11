@@ -170,15 +170,16 @@ class ApiContabilidadTest(TestCase):
 class IntegracionNominaTest(TestCase):
     def test_nomina_aprobada_queda_en_el_libro(self):
         from nomina import liquidar as NL
-        from nomina.models import CUENTA_SUGERIDA, Empleado, Periodo as PN
+        from empresas import puc
+        from nomina.models import ConfiguracionNomina, Empleado, Periodo as PN
 
         org = P.org()
         e = P.empresa(org, "900111222", programa="KAI")
-        for codigo in set(CUENTA_SUGERIDA.values()):
-            CuentaPUC.objects.create(empresa=e, codigo=codigo, nombre=f"Cuenta {codigo}")
-        NL.sugerir_cuentas(e)
+        puc.aplicar(e)
+        ConfiguracionNomina.objects.update_or_create(empresa=e, defaults={"arl": "ARL Sura", "caja": "Comfenalco Cartagena"})
         Empleado.objects.create(empresa=e, documento="1", nombres="Ana", apellidos="Prueba", fecha_ingreso=date(2026, 1, 1),
-                                salario=2000000)
+                                salario=2000000, eps="Sanitas", fondo_pension="Porvenir",
+                                fondo_cesantias="Porvenir")
         pn = PN.objects.create(empresa=e, desde=date(2026, 12, 1), hasta=date(2026, 12, 31))
         NL.liquidar(pn)
         NL.aprobar(pn, None)
