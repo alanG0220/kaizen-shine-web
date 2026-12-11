@@ -264,14 +264,17 @@ def terminar(orden: OrdenProduccion, cantidad_real=None):
     return r
 
 
+ENSAMBLABLES = ("PT", "PP", "RV")  # terminado, subreceta / en proceso, mercancía para la venta
+
+
 @transaction.atomic
 def ensamblar(resultado: ProductoEmpresa, cantidad, componentes, usuario=None, bodega=None, notas=""):
     """
-    Ensamble de un producto para la venta con productos terminados y empaques, en un paso.
-    componentes = [(ProductoEmpresa, cantidad por unidad ensamblada)]
+    Ensamble en un paso: arma un producto terminado, una mercancía para la venta o una subreceta (en proceso, 1410)
+    con productos que ya están en inventario. componentes = [(ProductoEmpresa, cantidad por unidad ensamblada)]
     """
-    if resultado.clase not in ("PT", "RV"):
-        raise ErrorProduccion("El resultado de un ensamble debe ser producto terminado o mercancía para la venta.")
+    if resultado.clase not in ENSAMBLABLES:
+        raise ErrorProduccion("El resultado de un ensamble debe ser producto terminado, subreceta (en proceso) o mercancía para la venta.")
     if not componentes:
         raise ErrorProduccion("Indique los componentes del ensamble.")
     cantidad = Decimal(cantidad)

@@ -350,11 +350,15 @@ function Ensamble({ empresa, setMensaje, alCrear }) {
   return (
     <form className="tarjeta formulario" onSubmit={crear}>
       <h3>Ensamble</h3>
-      <p className="ayuda">Arma un producto con otros que ya están en inventario (ej. combo, kit, ancheta). Los componentes salen al costo promedio y el resultado entra con ese costo.</p>
+      <p className="ayuda">Arma un producto terminado, una subreceta o una mercancía para la venta con otros que ya están en inventario
+        (ej. combo, kit, salsa base). Los componentes salen al costo promedio y el resultado entra con ese costo.</p>
       <label>Producto que se arma
         <select required value={resultado} onChange={(e) => setResultado(e.target.value)}>
           <option value="">Elija…</option>
-          {productos.map(opcion)}
+          {["PT", "PP", "RV"].map((cl) => {
+            const grupo = productos.filter((p) => p.clase_codigo === cl);
+            return grupo.length > 0 && <optgroup key={cl} label={{ PT: "Producto terminado", PP: "Subrecetas (en proceso)", RV: "Mercancía para la venta" }[cl]}>{grupo.map(opcion)}</optgroup>;
+          })}
         </select>
       </label>
       <label>Cantidad<input required type="number" min="0" step="any" value={cantidad} onChange={(e) => setCantidad(e.target.value)} /></label>

@@ -159,11 +159,27 @@ def importar(archivo, empresa) -> Resultado:
     import openpyxl
 
     r = Resultado()
-    libro = openpyxl.load_workbook(archivo, data_only=True, read_only=False)
+    import io
+
+    contenido = archivo.read()
+    libro = openpyxl.load_workbook(io.BytesIO(contenido), data_only=True, read_only=False)
     base, recetas = leer_libro(libro)
     if not base and not recetas:
         r.errores.append("El libro no tiene la hoja BASE INGREDIENTES ni hojas de recetas reconocibles.")
         return r
+    # Excel guarda el resultado de cada fórmula; si el archivo se generó con otro programa y nadie lo abrió y guardó en
+    # Excel, las fórmulas llegan sin valor y las cantidades quedarían vacías. No se toca nada: se pide guardar en Excel.
+    sin_valor = [f"{d['nombre']} · {l['nombre']}" for d in recetas for l in d["lineas"] if l["cantidad"] is None]
+    if sin_valor:
+        formulas = openpyxl.load_workbook(io.BytesIO(contenido), data_only=False, read_only=False)
+        con_formula = any(isinstance(c, str) and c.startswith("=") for d in recetas if d["hoja"] in formulas.sheetnames
+                          for fila in formulas[d["hoja"]].iter_rows(min_row=1, max_row=120, min_col=7, max_col=7, values_only=True)
+                          for c in fila)
+        if con_formula or len(sin_valor) > 5:
+            r.errores.append(
+                f"{len(sin_valor)} ingredientes llegaron sin cantidad (ej. {', '.join(sin_valor[:3])}). El Excel tiene fórmulas sin "
+                "calcular: ábralo en Excel, guárdelo y vuelva a subirlo. No se cambió ninguna receta.")
+            return r
     org = empresa.organizacion
     unidades = {u.codigo: u for u in UnidadMedida.objects.all()}
     grupos = {g.codigo: g for g in GrupoInventario.objects.filter(organizacion__isnull=True)}
