@@ -932,3 +932,27 @@ def exogena_configuracion(request):
     return Response({"mapeo": c.mapeo, "topes": c.topes, "validada_en": c.validada_en,
                      "validada_por": c.validada_por.get_username() if c.validada_por_id else "",
                      "formatos": [{"formato": f, "nombre": v["nombre"], "con_concepto": v["con_concepto"]} for f, v in EX.FORMATOS.items()]})
+
+
+@api_view(["GET"])
+def consolidado(request):
+    """?empresas=1,2,3&desde&hasta&nivel=4&eliminar=1 — EEFF consolidados de empresas que el usuario puede ver."""
+    from datetime import date
+
+    from empresas.models import empresas_de
+
+    from .consolidado import consolidar
+
+    ids = [int(x) for x in request.query_params.get("empresas", "").split(",") if x.strip().isdigit()]
+    if len(ids) < 2:
+        return _error("Elija al menos dos empresas para consolidar.")
+    visibles = empresas_de(request.user).filter(pk__in=ids, programa_contable="KAI")
+    if visibles.count() != len(set(ids)):
+        return _error("Alguna empresa no está a su alcance o no lleva la contabilidad en Kaizen.")
+    hoy = date.today()
+    desde = _fecha(request.query_params.get("desde"), hoy.replace(month=1, day=1))
+    hasta = _fecha(request.query_params.get("hasta"), hoy)
+    nivel = int(request.query_params.get("nivel") or 4)
+    if nivel not in (1, 2, 4, 6):
+        return _error("Nivel no válido (1, 2, 4 o 6).")
+    return Response(consolidar(visibles.order_by("razon_social"), desde, hasta, nivel, request.query_params.get("eliminar") == "1"))
