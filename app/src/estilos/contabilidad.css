@@ -119,3 +119,7 @@ button.peligro { background: #e2445c; }
   header, nav, .vistas, .alarmas-trib, .no-imprimir { display: none !important; }
   .certificado { border: 0; margin: 0; }
 }
+.estados-financieros .hoja-ef.ancha { max-width: none; }
+.estados-financieros .desplazable { overflow-x: auto; }
+.estados-financieros .desplazable .tabla-ef td.num, .estados-financieros .desplazable .tabla-ef th.num { white-space: nowrap; min-width: 110px; }
+.estados-financieros .desplazable .tabla-ef td:nth-child(2) { min-width: 240px; }

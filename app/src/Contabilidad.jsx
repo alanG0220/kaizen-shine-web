@@ -1164,33 +1164,106 @@ function SeccionEF({ sec, ant, comparar }) {
   );
 }
 
+function SeccionMensual({ sec, n }) {
+  const [abiertos, setAbiertos] = useState({});
+  return (
+    <>
+      <tr className="ef-seccion"><td colSpan={n + 2}>{sec.titulo}</td></tr>
+      {sec.lineas.map((x) => {
+        const k = `${x.codigo}${x.nombre}`;
+        return [
+          <tr key={`g${k}`} className="ef-grupo" onClick={() => x.cuentas.length && setAbiertos({ ...abiertos, [k]: !abiertos[k] })}
+            style={{ cursor: x.cuentas.length ? "pointer" : "default" }}>
+            <td>{x.cuentas.length > 0 && (abiertos[k] ? "▾ " : "▸ ")}{x.codigo}</td>
+            <td>{x.nombre}{x.calculado && <small className="sub"> (calculado)</small>}</td>
+            {x.valores.map((v, i) => <td key={i} className="num">{pesos(v)}</td>)}</tr>,
+          ...(abiertos[k] ? x.cuentas.map((c) => (
+            <tr key={c.codigo} className="ef-cuenta"><td>{c.codigo}</td><td>{c.nombre}</td>
+              {c.valores.map((v, i) => <td key={i} className="num">{pesos(v)}</td>)}</tr>)) : []),
+        ];
+      })}
+      <tr className="ef-total"><td /><td>Total {sec.titulo.toLowerCase()}</td>{sec.totales.map((v, i) => <td key={i} className="num">{pesos(v)}</td>)}</tr>
+    </>
+  );
+}
+
+function EstadosMensuales({ d, hoja }) {
+  const meses = d.meses.map((m) => m.etiqueta);
+  const fila = (texto, vs) => <tr className="ef-gran-total"><td /><td>{texto}</td>{vs.map((v, i) => <td key={i} className="num">{pesos(v)}</td>)}</tr>;
+  if (hoja === "situacion") {
+    const s = d.situacion, t = s.totales;
+    return (
+      <div className="hoja-ef ancha">
+        <h3>{d.empresa.razon_social}<br /><small>NIT {d.empresa.nit}</small></h3>
+        <h4>Estado de situación financiera mes a mes (al cierre de cada mes)</h4>
+        {t.diferencia.some((x) => Number(x)) && <p className="error">Algún mes no cuadra: revise el balance de prueba de ese corte.</p>}
+        <div className="desplazable"><table className="tabla-ef">
+          <thead><tr><th /><th />{meses.map((m) => <th key={m} className="num">{m}</th>)}</tr></thead>
+          <tbody>
+            <SeccionMensual sec={s.secciones.activo_corriente} n={meses.length} />
+            <SeccionMensual sec={s.secciones.activo_no_corriente} n={meses.length} />
+            {fila("TOTAL ACTIVO", t.activo)}
+            <SeccionMensual sec={s.secciones.pasivo_corriente} n={meses.length} />
+            <SeccionMensual sec={s.secciones.pasivo_no_corriente} n={meses.length} />
+            {fila("TOTAL PASIVO", t.pasivo)}
+            <SeccionMensual sec={s.secciones.patrimonio} n={meses.length} />
+            {fila("TOTAL PASIVO Y PATRIMONIO", t.pasivo_y_patrimonio)}
+          </tbody>
+        </table></div>
+      </div>
+    );
+  }
+  const r = d.resultados, cols = [...meses, "Total"];
+  return (
+    <div className="hoja-ef ancha">
+      <h3>{d.empresa.razon_social}<br /><small>NIT {d.empresa.nit}</small></h3>
+      <h4>Estado de resultados mes a mes</h4>
+      <div className="desplazable"><table className="tabla-ef">
+        <thead><tr><th /><th />{cols.map((m) => <th key={m} className="num">{m}</th>)}</tr></thead>
+        <tbody>
+          {ORDEN_RESULTADOS.map(([clave, titulo, u]) => [
+            r.secciones[clave].lineas.length > 0 && <SeccionMensual key={clave} sec={r.secciones[clave]} n={cols.length} />,
+            titulo && <tr key={`u-${u}`} className="ef-gran-total"><td /><td>{titulo}</td>
+              {r.utilidades[u].map((v, i) => <td key={i} className="num">{pesos(v)}</td>)}</tr>,
+          ])}
+        </tbody>
+      </table></div>
+    </div>
+  );
+}
+
 function EstadosFinancieros({ setMensaje }) {
-  const [f, setF] = useState({ desde: inicioAnio(), corte: hoyISO(), nivel: "4", comparar: "1" });
+  const [f, setF] = useState({ desde: inicioAnio(), corte: hoyISO(), nivel: "4", comparar: "1", vista: "corte" });
   const [d, setD] = useState(null);
   const [hoja, setHoja] = useState("situacion");
   const cargar = () => api(`/api/contabilidad/estados-financieros/?${new URLSearchParams(f)}`).then(setD).catch((e) => setMensaje({ error: e.message }));
   useEffect(() => { cargar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const comparar = !!d?.situacion_anterior;
+  const mensual = !!d?.mensual;
   const fechaCorta = (v) => fecha(v);
   return (
     <div className="tarjeta estados-financieros">
       <form className="filtros no-imprimir" onSubmit={(e) => (e.preventDefault(), cargar())}>
         <label>Desde <input type="date" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
         <label>Corte <input type="date" value={f.corte} onChange={(e) => setF({ ...f, corte: e.target.value })} /></label>
-        <select value={f.nivel} onChange={(e) => setF({ ...f, nivel: e.target.value })}>
-          <option value="2">Grupo</option><option value="4">Cuenta</option><option value="6">Subcuenta</option>
+        <select value={f.vista} onChange={(e) => setF({ ...f, vista: e.target.value })} title="Cómo comparar">
+          <option value="corte">Al corte</option><option value="mensual">Mes a mes</option>
         </select>
-        <label className="campo-si"><input type="checkbox" checked={f.comparar === "1"} onChange={(e) => setF({ ...f, comparar: e.target.checked ? "1" : "0" })} />Comparar con el año anterior</label>
+        <select value={f.nivel} onChange={(e) => setF({ ...f, nivel: e.target.value })} title="Nivel de detalle">
+          <option value="2">Grupo</option><option value="4">Cuenta</option><option value="6">Subcuenta</option><option value="8">Auxiliar</option>
+        </select>
+        {f.vista === "corte" && <label className="campo-si"><input type="checkbox" checked={f.comparar === "1"} onChange={(e) => setF({ ...f, comparar: e.target.checked ? "1" : "0" })} />Comparar con el año anterior</label>}
         <button>Consultar</button>
         <button type="button" className="secundario" onClick={() => descargar(`/api/contabilidad/estados-financieros/?${new URLSearchParams({ ...f, formato: "xlsx" })}`,
-          `estados-financieros-${f.corte}.xlsx`).catch((e) => setMensaje({ error: e.message }))}>Excel</button>
+          `estados-financieros${f.vista === "mensual" ? "-mes-a-mes" : ""}-${f.corte}.xlsx`).catch((e) => setMensaje({ error: e.message }))}>Excel</button>
         <button type="button" className="secundario" onClick={() => window.print()}>Imprimir / PDF</button>
       </form>
       <div className="vistas no-imprimir">
         <button className={hoja === "situacion" ? "activa" : ""} onClick={() => setHoja("situacion")}>Situación financiera</button>
         <button className={hoja === "resultados" ? "activa" : ""} onClick={() => setHoja("resultados")}>Resultados</button>
       </div>
-      {d && hoja === "situacion" && (() => {
+      {d && mensual && <EstadosMensuales d={d} hoja={hoja} />}
+      {d && !mensual && hoja === "situacion" && (() => {
         const s = d.situacion, a = d.situacion_anterior;
         return (
           <div className="hoja-ef">
@@ -1214,7 +1287,7 @@ function EstadosFinancieros({ setMensaje }) {
           </div>
         );
       })()}
-      {d && hoja === "resultados" && (() => {
+      {d && !mensual && hoja === "resultados" && (() => {
         const r = d.resultados, a = d.resultados_anterior;
         return (
           <div className="hoja-ef">
