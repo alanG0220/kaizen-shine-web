@@ -67,6 +67,9 @@ class FacturaLeida:
 
     def como_dict(self):
         return asdict(self)
+    proveedor_direccion: str = ""
+    proveedor_correo: str = ""
+    proveedor_telefono: str = ""
 
 
 def _dec(valor):
@@ -140,6 +143,10 @@ def leer(contenido: bytes) -> FacturaLeida:
     municipio = _txt(prov, "cac:PhysicalLocation/cac:Address/cbc:ID") or _txt(
         prov, "cac:PartyTaxScheme/cac:RegistrationAddress/cbc:ID"
     )
+    direccion = (_txt(prov, "cac:PhysicalLocation/cac:Address/cac:AddressLine/cbc:Line")
+                 or _txt(prov, "cac:PartyTaxScheme/cac:RegistrationAddress/cac:AddressLine/cbc:Line"))
+    correo = _txt(prov, "cac:Contact/cbc:ElectronicMail")
+    telefono = _txt(prov, "cac:Contact/cbc:Telephone")
     asp = doc.xpath("cac:AccountingSupplierParty", namespaces=NS)[0]
     tipo_persona = _txt(asp, "cbc:AdditionalAccountID")
     # El CIIU puede venir en la parte o en el esquema tributario, separado por ";" si son varios
@@ -192,6 +199,8 @@ def leer(contenido: bytes) -> FacturaLeida:
         proveedor_municipio=municipio,
         proveedor_ciiu=ciiu,
         proveedor_tipo_persona=tipo_persona,
+        proveedor_direccion=" ".join(direccion.split())[:200], proveedor_correo=correo.strip()[:254],
+        proveedor_telefono=telefono.strip()[:50],
         receptor_nit=receptor_nit,
         subtotal=subtotal,
         iva=imp.get(IVA, Decimal(0)),

@@ -11,17 +11,19 @@ export default function SincronizarDIAN({ alTerminar }) {
   const [hasta, setHasta] = useState(fechaLocal(hoy));
   const [lista, setLista] = useState([]);
   const [error, setError] = useState("");
+  const [cert, setCert] = useState(null);  // {certificado, mensaje, sin_xml}
   const enCurso = lista.some((s) => s.estado === "PEN" || s.estado === "EJE");
 
   const cargar = () => api("/api/dian/sincronizar/").then(setLista).catch(() => {});
-  useEffect(() => { cargar(); }, []);
+  const cargarCert = () => api("/api/dian/traer-xml/").then(setCert).catch(() => {});
+  useEffect(() => { cargar(); cargarCert(); }, []);
   useEffect(() => {
     if (!enCurso) return;
     const id = setInterval(async () => {
       const l = await api("/api/dian/sincronizar/").catch(() => null);
       if (l) {
         setLista(l);
-        if (!l.some((s) => s.estado === "PEN" || s.estado === "EJE")) alTerminar();
+        if (!l.some((s) => s.estado === "PEN" || s.estado === "EJE")) (alTerminar(), cargarCert());
       }
     }, 3000);
     return () => clearInterval(id);
@@ -40,6 +42,16 @@ export default function SincronizarDIAN({ alTerminar }) {
     }
   }
 
+  async function traerXml() {
+    setError("");
+    try {
+      await enviar("/api/dian/traer-xml/", { desde, hasta });
+      cargar();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   return (
     <section className="tarjeta">
       <h2>Sincronizar con la DIAN</h2>
@@ -52,6 +64,18 @@ export default function SincronizarDIAN({ alTerminar }) {
         <label>Hasta<input type="date" value={hasta} min={desde} onChange={(e) => setHasta(e.target.value)} /></label>
         <button disabled={enCurso || !token}>{enCurso ? "Sincronizando…" : "Sincronizar"}</button>
       </form>
+      {cert && (
+        <div className="certificado-dian">
+          <b>XML con el certificado de la empresa</b>
+          {cert.certificado ? (
+            <>
+              <p className="sub">Vía oficial de la DIAN (servicio web, sin captcha): trae el XML de los recibidos del periodo que aún no lo tienen
+                ({cert.sin_xml} en total). Con certificado, la sincronización por token también trae el XML de una vez.</p>
+              <button type="button" className="secundario" disabled={enCurso || !cert.sin_xml} onClick={traerXml}>Traer XML del periodo</button>
+            </>
+          ) : <p className="sub">{cert.mensaje} Con el certificado, Kaizen descarga el XML de las compras directo de la DIAN, sin captcha ni ZIP.</p>}
+        </div>
+      )}
       {error && <p className="error">{error}</p>}
       {lista.length > 0 && (
         <table>
@@ -59,7 +83,7 @@ export default function SincronizarDIAN({ alTerminar }) {
           <tbody>
             {lista.map((s) => (
               <tr key={s.id}>
-                <td>{s.desde} a {s.hasta}</td>
+                <td>{s.desde} a {s.hasta}{s.origen === "CER" && <><br /><small>XML con certificado · {s.descargados} descargados</small></>}</td>
                 <td>
                   <span className={`estado ${s.estado === "OK" ? "e-APR" : s.estado === "ERR" ? "e-PEN" : ""}`}>{s.estado_nombre}</span>
                   {s.estado === "EJE" && <small> {s.procesados}/{s.listados}</small>}

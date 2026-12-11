@@ -239,3 +239,5 @@ header select { max-width: min(420px, 50vw); }
 .formatos-banco .acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .formatos-banco .formulario-pago { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .formatos-banco .formulario-pago label { display: flex; flex-direction: column; font-size: .85rem; gap: 2px; }
+.certificado-dian { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--borde); border-radius: 8px; background: var(--fondo-suave, #f6f9ff); }
+.certificado-dian p { margin: 4px 0 8px; }

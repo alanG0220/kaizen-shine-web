@@ -84,6 +84,7 @@ urlpatterns = [
     path("api/documentos/<int:pk>/aprobar/", api.aprobar_documento),
     path("api/cuentas/", api.cuentas),
     path("api/dian/sincronizar/", api.sincronizar_dian),
+    path("api/dian/traer-xml/", api.traer_xml_certificado),
     path("api/radian/lote/", lote_radian),
     path("api/parametrizacion/origenes/", empresas_api.origenes),
     path("api/parametrizacion/copiar/", empresas_api.copiar_parametrizacion),

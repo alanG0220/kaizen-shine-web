@@ -26,6 +26,14 @@ def ejecutar(sinc: SincronizacionDIAN, token: str):
     del token  # desde aquí solo lo tiene el cliente
     r = Resultado()
     cufes = set()
+    try:  # con certificado, el XML se descarga por el servicio web de la DIAN (sin captcha)
+        from facturacion_electronica.motor import soap
+
+        from .certificado import certificado_de
+
+        cert = certificado_de(sinc.empresa)
+    except Exception:  # noqa: BLE001
+        cert = None
     sinc.estado = SincronizacionDIAN.Estado.EJECUTANDO
     sinc.save(update_fields=["estado"])
     try:
@@ -34,9 +42,9 @@ def ejecutar(sinc: SincronizacionDIAN, token: str):
         sinc.save(update_fields=["listados"])
         for i, d in enumerate(recibidos, start=1):
             doc = registrar_fila_listado(sinc.empresa, d.como_fila(), r, cufes)
-            if doc is not None and not doc.tiene_xml and cliente.descarga_xml:
+            if doc is not None and not doc.tiene_xml and (cert or cliente.descarga_xml):
                 try:
-                    xml = cliente.descargar_xml(d.cufe)
+                    xml = soap.descargar_xml(d.cufe, cert) if cert else cliente.descargar_xml(d.cufe)
                     guardar_factura(sinc.empresa, f"DIAN {d.prefijo}{d.folio}", xml, r)
                     sinc.descargados += 1
                     if PAUSA_ENTRE_DESCARGAS_SEG:
@@ -45,6 +53,8 @@ def ejecutar(sinc: SincronizacionDIAN, token: str):
                     raise
                 except ErrorDIAN as e:
                     r.errores.append(cliente.ocultar(e))
+                except Exception as e:  # noqa: BLE001 - error del servicio web con certificado
+                    r.errores.append(f"{d.prefijo}{d.folio}: {e}"[:300])
             if i % 10 == 0 or i == len(recibidos):
                 sinc.procesados = i
                 sinc.save(update_fields=["procesados", "descargados"])
