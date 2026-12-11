@@ -61,3 +61,13 @@ button.enlace { background: none; border: 0; color: #2c6e91; padding: 0; }
   .desprendible { position: absolute; inset: 0; max-height: none; }
   .desprendible .acciones { display: none; }
 }
+.ficha-empleado .desde-adres { margin: 8px 0 14px; padding: 10px 14px; border: 1px dashed var(--borde, #c9d3dd); border-radius: 8px; }
+.ficha-empleado .desde-adres summary { cursor: pointer; font-weight: 600; }
+.ficha-empleado .desde-adres textarea { width: 100%; margin: 6px 0; font: inherit; }
+.ficha-empleado .desde-adres ol { margin: 6px 0 6px 18px; padding: 0; }
+.ficha-empleado .resultado-adres p { margin: 4px 0; }
+.configuracion-nomina .campos-empresa-nomina { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 12px 0 4px; }
+.empleados-nomina .barra .acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+.carga-empleados { margin-bottom: 14px; }
+.carga-empleados input[type="file"] { display: block; margin: 8px 0; }
+.carga-empleados .resultado-carga p { margin: 4px 0; }

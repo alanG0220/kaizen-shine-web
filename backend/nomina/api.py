@@ -5,7 +5,8 @@ from datetime import date
 from django.core.exceptions import ValidationError as ErrorModelo
 from django.db import transaction
 from rest_framework import serializers
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, parser_classes, permission_classes
+from rest_framework.parsers import MultiPartParser
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 
@@ -66,7 +67,7 @@ def _resumen(request, e):
         "puede_aprobar": rol_en(request, e) in APRUEBA,
         "parametros": p and {"anio": p.anio, "salario_minimo": p.salario_minimo, "auxilio_transporte": p.auxilio_transporte,
                              "uvt": p.uvt, "horas_semana": R.horas_semana(hoy), "recargo_dominical": R.recargo_dominical(hoy) * 100},
-        "config": {"exonerada_aportes": config.exonerada_aportes},
+        "config": {"exonerada_aportes": config.exonerada_aportes, "arl": config.arl, "caja": config.caja},
         "cuentas": [{"concepto": c.value, "nombre": c.label,
                      "cuenta": next(({"id": x.cuenta_id, "texto": str(x.cuenta)} for x in e.cuentas_nomina.select_related("cuenta")
                                      if x.concepto == c.value), None)} for c in Concepto],
@@ -80,6 +81,40 @@ def _resumen(request, e):
     }
 
 
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+@parser_classes([MultiPartParser])
+def importar_empleados(request):
+    """GET: plantilla. POST multipart {archivo, registrar, actualizar}: carga de empleados desde Excel."""
+    from django.http import HttpResponse
+
+    from . import importar as I
+
+    e = _rol(request, APRUEBA)
+    if request.method == "GET":
+        r = HttpResponse(I.plantilla(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        r["Content-Disposition"] = 'attachment; filename="plantilla-empleados-kaizen.xlsx"'
+        return r
+    archivo = request.FILES.get("archivo")
+    if archivo is None or not archivo.name.lower().endswith((".xlsx", ".xlsm")):
+        return Response({"error": "Adjunte el Excel de empleados (.xlsx)."}, status=400)
+    si = lambda k: str(request.data.get(k, "")).lower() in ("1", "true", "si")  # noqa: E731
+    return Response(I.importar(e, archivo, registrar=si("registrar"), actualizar=si("actualizar")).dict())
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def leer_adres(request):
+    """Interpreta el resultado de ADRES que la persona pegó (Kaizen no consulta ADRES: tiene captcha)."""
+    from . import adres
+
+    _rol(request)  # quien crea empleados
+    texto = str(request.data.get("texto") or "")
+    if len(texto) > 20000:
+        return Response({"error": "El texto es demasiado largo."}, status=400)
+    return Response(adres.leer(texto, request.data.get("documento") or ""))
+
+
 @api_view(["PUT"])
 @permission_classes(PERMISOS)
 def configuracion(request):
@@ -87,7 +122,10 @@ def configuracion(request):
     config = ConfiguracionNomina.objects.get_or_create(empresa=e)[0]
     if "exonerada_aportes" in request.data:
         config.exonerada_aportes = bool(request.data["exonerada_aportes"])
-        config.save()
+    for campo in ("arl", "caja"):
+        if campo in request.data:
+            setattr(config, campo, " ".join(str(request.data[campo] or "").split())[:80])
+    config.save()
     errores = {}
     with transaction.atomic():
         for concepto, cuenta in (request.data.get("cuentas") or {}).items():
