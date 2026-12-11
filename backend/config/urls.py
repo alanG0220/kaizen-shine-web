@@ -12,7 +12,7 @@ from inventario import api as inventario_api
 from pos import api as pos_api
 from seguridad import api as seguridad_api
 from tareas import api as tareas_api
-from publico.api import contacto
+from publico.api import contacto, indicadores
 from documentos import api
 from tareas import catalogo as tareas_catalogo
 from tareas import expediente as tareas_expediente
@@ -49,6 +49,7 @@ urlpatterns = [
     path("api/plataforma/usuarios/", plataforma.crear_usuario),
     path("api/plataforma/usuarios/<int:pk>/", plataforma.editar_usuario),
     path("api/publico/contacto/", contacto),
+    path("api/publico/indicadores/", indicadores),
     path("api/auth/login/", actividad.EntrarView.as_view()),
     path("api/auth/salir/", actividad.salir),
     path("api/actividad/latido/", actividad.latido),

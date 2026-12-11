@@ -12,6 +12,7 @@ export function Logo({ claro = true, className = "h-14 md:h-[68px]" }: { claro?:
 }
 
 const ENLACES = [
+  { href: "/#indicadores", label: "Indicadores" },
   { href: "/#nosotros", label: "Nosotros" },
   { href: "/#servicios", label: "Servicios" },
   { href: "/#plataforma", label: "Plataforma" },
