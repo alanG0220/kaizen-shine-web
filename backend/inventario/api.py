@@ -281,3 +281,42 @@ def existencias(request):
                        "unidad": p.producto.unidad.nombre, "existencia": cantidad, "costo_promedio": p.costo_promedio,
                        "valor": (cantidad * p.costo_promedio).quantize(Decimal("1")), "negativa": cantidad < 0})
     return Response(sorted(salida, key=lambda x: x["codigo"]))
+
+
+@api_view(["GET"])
+@permission_classes([ConEmpresaActiva, ConModulo(COSTOS)])
+def informes_costos(request):
+    """
+    Informes de gestión de costos: ?informe=resumen|menu|compras|inventario|tiempo|todos&desde&hasta&punto&cobertura.
+    Resumen (food cost teórico y real, prime cost, punto de equilibrio), ingeniería de menú, precios de compra con su
+    impacto en recetas, rotación con pedido sugerido y mermas, ventas por hora, día y canal con tiempos de cocina.
+    """
+    from datetime import date
+
+    from pos.models import PuntoVenta
+
+    from . import informes_restaurante as IR
+
+    e = empresa_activa(request)
+    hoy = date.today()
+    try:
+        desde = date.fromisoformat(request.query_params.get("desde") or hoy.replace(day=1).isoformat())
+        hasta = date.fromisoformat(request.query_params.get("hasta") or hoy.isoformat())
+    except ValueError:
+        return Response({"error": "Fechas no válidas (AAAA-MM-DD)."}, status=400)
+    if hasta < desde or (hasta - desde).days > 400:
+        return Response({"error": "Elija un rango de máximo un año."}, status=400)
+    punto = PuntoVenta.objects.filter(empresa=e, pk=request.query_params.get("punto")).first() if request.query_params.get("punto") else None
+    informe = request.query_params.get("informe", "todos")
+    if informe == "inventario":
+        cobertura = int(request.query_params.get("cobertura") or 7)
+        return Response(IR.rotacion(e, desde, hasta, max(1, min(cobertura, 90))))
+    funciones = {"resumen": IR.resumen, "menu": IR.ingenieria_menu, "tiempo": IR.ventas_tiempo, "todos": IR.todos}
+    if informe == "compras":
+        return Response(IR.precios_compra(e, desde, hasta))
+    if informe not in funciones:
+        return Response({"error": "Informe no válido."}, status=400)
+    datos = funciones[informe](e, desde, hasta, punto)
+    if informe == "todos":
+        datos["puntos"] = [{"id": p.id, "nombre": p.nombre} for p in PuntoVenta.objects.filter(empresa=e, activo=True)]
+    return Response(datos)

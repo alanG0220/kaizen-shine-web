@@ -102,6 +102,7 @@ urlpatterns = [
     path("api/inventario/produccion/<int:pk>/<str:paso>/", inventario_api.ejecutar_orden),
     path("api/inventario/ensamble/", inventario_api.ensamble),
     path("api/inventario/existencias/", inventario_api.existencias),
+    path("api/inventario/informes/", inventario_api.informes_costos),
     path("api/tareas/", tareas_api.lista),
     path("api/tareas/resumen/", tareas_api.resumen),
     path("api/tareas/generar/", tareas_api.generar),
