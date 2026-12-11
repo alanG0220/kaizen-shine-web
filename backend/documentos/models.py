@@ -79,7 +79,12 @@ class SincronizacionDIAN(models.Model):
         TERMINADA = "OK", "Terminada"
         ERROR = "ERR", "Con error"
 
+    class Origen(models.TextChoices):
+        TOKEN = "TOK", "Token (listado)"
+        CERTIFICADO = "CER", "Certificado (XML)"
+
     empresa = models.ForeignKey("empresas.Empresa", on_delete=models.PROTECT, related_name="sincronizaciones")
+    origen = models.CharField(max_length=3, choices=Origen.choices, default=Origen.TOKEN)
     usuario = models.ForeignKey("auth.User", on_delete=models.PROTECT)
     desde = models.DateField()
     hasta = models.DateField()

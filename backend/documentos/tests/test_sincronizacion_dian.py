@@ -153,3 +153,58 @@ class PortalDIANTest(TestCase):
         r.url = "https://catalogo-vpfe.dian.gov.co/User/AuthToken"
         with mock.patch("requests.Session.request", return_value=r), self.assertRaises(VerificacionHumana):
             ClienteDIANPortal(self.ENLACE, "901000111").listar_recibidos(date(2026, 12, 1), date(2026, 12, 2))
+
+
+@override_settings(MEDIA_ROOT="/tmp/kaizen-test-media", DIAN_CLIENTE="documentos.dian.falso.ClienteDIANSoloListado",
+                   DIAN_SINCRONO=True, DIAN_PAUSA_SEG=0, DIAN_CERTIFICADO_PAUSA_SEG=0)
+class CertificadoDIANTest(TestCase):
+    """XML con el certificado de la empresa (servicio web oficial, GetXmlByDocumentKey): sin portal ni captcha."""
+
+    def setUp(self):
+        o = P.org()
+        self.madrid = P.empresa(o, "901000111", "Madrid")
+        P.usuario("aux", o, accesos=[(self.madrid, "AUX")])
+        self.c = P.cliente("aux", self.madrid)
+
+    def test_sin_certificado_lo_dice(self):
+        r = self.c.get("/api/dian/traer-xml/")
+        self.assertFalse(r.data["certificado"])
+        self.assertIn("certificado de firma", r.data["mensaje"])
+        r = self.c.post("/api/dian/traer-xml/", {"desde": "2026-11-01", "hasta": "2026-11-30"}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_listado_y_luego_xml_por_certificado(self):
+        from pathlib import Path
+        from unittest import mock
+
+        xml = (Path(__file__).parent / "datos" / "factura_ejemplo.xml").read_bytes()
+        self.c.post("/api/dian/sincronizar/", {"token": TOKEN_VALIDO, "desde": "2026-11-01", "hasta": "2026-11-30"}, format="json")
+        self.assertEqual(Documento.objects.filter(empresa=self.madrid, tiene_xml=False).count(), 2)
+
+        def descargar(cufe, cert, ambiente="1"):
+            from facturacion_electronica.motor.soap import ErrorDIAN
+
+            if cufe == "cufe-ejemplo-0001":
+                return xml
+            raise ErrorDIAN("La DIAN no entregó el XML (404 No encontrado)")
+
+        with mock.patch("documentos.dian.certificado.certificado_de", return_value=object()), \
+                mock.patch("facturacion_electronica.motor.soap.descargar_xml", side_effect=descargar):
+            r = self.c.post("/api/dian/traer-xml/", {"desde": "2026-11-01", "hasta": "2026-11-30"}, format="json")
+        self.assertEqual((r.status_code, r.data["estado"], r.data["origen"]), (202, "OK", "CER"))
+        self.assertEqual((r.data["listados"], r.data["descargados"], r.data["pendientes_sin_xml"]), (2, 1, 1))
+        self.assertIn("404", r.data["errores"])
+        doc = Documento.objects.get(cufe="cufe-ejemplo-0001")
+        self.assertTrue(doc.tiene_xml)
+        self.assertEqual(doc.lineas.count(), 2)
+
+    def test_sobre_firmado_de_la_consulta(self):
+        """El sobre de GetXmlByDocumentKey lleva el método, el CUFE y la firma WS-Security como el resto de servicios."""
+        from facturacion_electronica.motor import soap
+        from facturacion_electronica.motor import firma as F
+        from facturacion_electronica.tests.test_motor import P12
+
+        cuerpo = soap.sobre("GetXmlByDocumentKey", [("trackId", "abc123")], F.cargar(P12, "clave-p12"), "1").decode()
+        self.assertIn("GetXmlByDocumentKey", cuerpo)
+        self.assertIn("<wcf:trackId>abc123</wcf:trackId>", cuerpo)
+        self.assertIn("SignatureValue", cuerpo)

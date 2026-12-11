@@ -209,3 +209,5 @@ header .tab { flex: 0 0 auto; white-space: nowrap; height: 40px; padding: 0 16px
 header .tab:hover:not(.activa) { color: #e8ecf0; background: rgba(255,255,255,.06); }
 header select { max-width: min(420px, 50vw); }
 @media (max-width: 700px) { header { padding: 8px 12px 0; } header .usuario { display: none; } }
+.certificado-dian { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--borde); border-radius: 8px; background: var(--fondo-suave, #f6f9ff); }
+.certificado-dian p { margin: 4px 0 8px; }

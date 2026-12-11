@@ -179,7 +179,8 @@ def sincronizar_dian(request):
         return Response({"error": "Ya hay una sincronización en curso para esta empresa."}, status=409)
     from django.utils import timezone
 
-    hechas = SincronizacionDIAN.objects.filter(empresa=empresa, estado="OK", iniciada__date=timezone.localdate()).count()
+    hechas = SincronizacionDIAN.objects.filter(empresa=empresa, estado="OK", origen="TOK",
+                                               iniciada__date=timezone.localdate()).count()
     if hechas >= MAX_SINCRONIZACIONES_DIA:
         return Response({"error": f"Ya se hicieron {hechas} sincronizaciones hoy para esta empresa: es el máximo diario "
                                   "para no saturar el portal de la DIAN. Si necesita más, suba el listado en «Cargar archivos»."},
@@ -190,6 +191,46 @@ def sincronizar_dian(request):
     registrar(request.user, Evento.Accion.CARGAR, empresa=empresa, cantidad=0,
               detalle=f"Sincronización DIAN {sinc.desde} a {sinc.hasta}")
     lanzar(sinc, e.validated_data["token"])
+    sinc.refresh_from_db()
+    return Response(SincronizacionSerializer(sinc).data, status=202)
+
+
+class TraerXmlEntrada(serializers.Serializer):
+    desde = serializers.DateField()
+    hasta = serializers.DateField()
+
+
+@api_view(["GET", "POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(CONTABILIDAD)])
+def traer_xml_certificado(request):
+    """
+    GET: si la empresa tiene certificado y cuántos documentos del listado esperan su XML.
+    POST {desde, hasta}: descarga con el certificado (servicio web oficial de la DIAN) el XML de los recibidos sin XML.
+    """
+    from .dian import certificado as C
+
+    empresa = empresa_activa(request)
+    if request.method == "GET":
+        try:
+            C.certificado_de(empresa)
+            estado = {"certificado": True, "mensaje": ""}
+        except Exception as e:  # noqa: BLE001
+            estado = {"certificado": False, "mensaje": str(e) if isinstance(e, C.SinCertificado) else "El certificado no se pudo abrir."}
+        estado["sin_xml"] = Documento.objects.filter(empresa=empresa, tiene_xml=False).count()
+        return Response(estado)
+    e = TraerXmlEntrada(data=request.data)
+    e.is_valid(raise_exception=True)
+    if SincronizacionDIAN.objects.filter(empresa=empresa, estado__in=["PEN", "EJE"]).exists():
+        return Response({"error": "Ya hay una sincronización en curso para esta empresa."}, status=409)
+    try:
+        C.certificado_de(empresa)
+    except C.SinCertificado as err:
+        return Response({"error": str(err)}, status=400)
+    sinc = SincronizacionDIAN.objects.create(empresa=empresa, usuario=request.user, origen=SincronizacionDIAN.Origen.CERTIFICADO,
+                                             desde=e.validated_data["desde"], hasta=e.validated_data["hasta"])
+    registrar(request.user, Evento.Accion.CARGAR, empresa=empresa, cantidad=0,
+              detalle=f"XML con certificado {sinc.desde} a {sinc.hasta}")
+    C.lanzar(sinc)
     sinc.refresh_from_db()
     return Response(SincronizacionSerializer(sinc).data, status=202)
 
