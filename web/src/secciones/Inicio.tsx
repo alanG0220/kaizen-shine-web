@@ -70,8 +70,8 @@ export function Cifras() {
 
 export function Nosotros() {
   const bloques = [
-    { t: "Misión", d: "Brindar servicios contables y financieros de alto nivel que impulsen el crecimiento sostenible de nuestros clientes." },
-    { t: "Visión", d: "Ser la firma de referencia en Colombia en auditoría, control de costos y asesoría financiera." },
+    { t: "Misión", d: "Unimos lo que casi nadie une: la operación y la contabilidad. Acompañamos a restaurantes y empresas de servicios con costos, recetas, inventarios, nómina, contabilidad e impuestos en un solo lugar, con la experiencia de quienes empezaron en el salón y en la caja, y con una plataforma propia que convierte esos datos en decisiones. Cada cierre debe dejar a nuestros clientes mejor que el anterior." },
+    { t: "Visión", d: "Para 2030, ser en Colombia la firma y la plataforma de referencia para negocios que necesitan saber cuánto les cuesta lo que venden y cumplir sin sorpresas ante la DIAN: la primera que audita de forma continua y estricta cada cierre, y una empresa familiar que crece con sus clientes bajo el método Kaizen de mejora continua." },
     { t: "Valores", d: "Integridad, compromiso, excelencia técnica y orientación a resultados." },
     { t: "Método", d: "Mejora continua, tecnología propia y atención cercana al cliente." },
   ];
