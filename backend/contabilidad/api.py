@@ -1333,3 +1333,19 @@ def compras(request):
         return _error(err)
     except ValueError as err:
         return _error(err)
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def informe_gerencial(request):
+    """?corte=AAAA-MM-DD&meta=12&cuentas=61350502,… — informe gerencial en Excel (seis hojas) desde los libros."""
+    from . import informe_gerencial as IG
+
+    e = _empresa(request)
+    corte = _fecha(request.query_params.get("corte"), date.today())
+    try:
+        meta = Decimal(str(request.query_params.get("meta") or "12"))
+    except Exception:  # noqa: BLE001
+        return _error("La meta de crecimiento va en porcentaje, por ejemplo 12.")
+    cuentas = [c.strip() for c in (request.query_params.get("cuentas") or "").split(",") if c.strip().isdigit()]
+    return _xlsx(IG.excel(e, corte, meta, cuentas or None), f"informe-gerencial-{e.nit}-{corte}")

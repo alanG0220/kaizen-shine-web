@@ -22,7 +22,8 @@ const GRUPOS_CONTABLES = [
     opciones: [["cxc", "Cartera"], ["cxp", "Proveedores"], ["pagos", "Pagos programados"], ["recaudos", "Tarjetas y plataformas"],
       ["conciliacion", "Conciliación bancaria"]] },
   { id: "informes", titulo: "Informes", detalle: "Balance, auxiliares y estados",
-    opciones: [["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"], ["estados", "Estados financieros"], ["libros", "Libros"]] },
+    opciones: [["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"], ["estados", "Estados financieros"], ["libros", "Libros"],
+      ["gerencial", "Informe gerencial"]] },
   { id: "tributario", titulo: "Tributario", detalle: "Impuestos, certificados y exógena",
     opciones: [["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"]] },
   { id: "configuracion", titulo: "Configuración", detalle: "Importar, plan de cuentas y cierre",
@@ -91,6 +92,7 @@ export default function Contabilidad({ empresa, inicial }) {
       {vista === "ventas-pos" && <VentasOtrosPOS puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "estados" && <EstadosFinancieros setMensaje={setMensaje} />}
       {vista === "libros" && <Libros setMensaje={setMensaje} />}
+      {vista === "gerencial" && <InformeGerencial setMensaje={setMensaje} />}
       {vista === "activos" && <ActivosFijos puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "saldos" && <SaldosIniciales setMensaje={setMensaje} recargar={recargar} />}
       {vista === "plan" && <PlanCuentas puede={r.puede_aprobar} setMensaje={setMensaje} />}
@@ -580,6 +582,34 @@ function PagosProgramados({ puede, setMensaje, armar, irFormatos }) {
       <p className="ayuda">«Pagar» abre el comprobante de egreso armado: solo falta la cuenta de caja o bancos y ajustar el valor real.
         Al registrarlo, el pago pasa a su siguiente vencimiento.</p>
     </div>
+  );
+}
+
+/** Informe gerencial en Excel: comparativo mes a mes, ventas por producto, ventas por mes y año, una cuenta por tercero,
+ * indicadores financieros e inventario valorizado. */
+function InformeGerencial({ setMensaje }) {
+  const [f, setF] = useState({ corte: hoyISO(), meta: "12", cuentas: "" });
+  const [ocupado, setOcupado] = useState(false);
+  const bajar = (e) => {
+    e.preventDefault();
+    setOcupado(true);
+    descargar(`/api/contabilidad/informe-gerencial/?${new URLSearchParams(f)}`, `informe-gerencial-${f.corte}.xlsx`)
+      .catch((x) => setMensaje({ error: x.message })).finally(() => setOcupado(false));
+  };
+  return (
+    <form className="tarjeta" onSubmit={bajar}>
+      <h4>Informe gerencial (Excel)</h4>
+      <p className="ayuda">Seis hojas desde los libros: estado de resultados comparativo mes a mes con % sobre ingresos; ventas por producto y
+        rentabilidad; ventas por mes y por año con meta y cumplimiento; análisis de una cuenta por tercero (personas jurídicas y naturales);
+        indicadores financieros contra el cierre del año anterior; e inventario valorizado.</p>
+      <div className="filtros">
+        <label>Corte<input type="date" value={f.corte} onChange={(e) => setF({ ...f, corte: e.target.value })} /></label>
+        <label>Meta de crecimiento (%)<input inputMode="decimal" value={f.meta} onChange={(e) => setF({ ...f, meta: e.target.value })} /></label>
+        <label>Cuentas a analizar por tercero<input placeholder="Vacío: transportes y fletes (ej. 61350502)" value={f.cuentas}
+          onChange={(e) => setF({ ...f, cuentas: e.target.value })} /></label>
+        <button disabled={ocupado}>{ocupado ? "Generando…" : "Descargar informe"}</button>
+      </div>
+    </form>
   );
 }
 
