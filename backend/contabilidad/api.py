@@ -601,6 +601,31 @@ def migrar_wo(request):
     return Response(r, status=201 if r["registrado"] else 200)
 
 
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def migrar_wo_auxiliar(request):
+    """Migración desde World Office con el libro auxiliar (PDF): saldo inicial y cada comprobante original de WO.
+    Opcionales: listado de terceros (Excel) y balance de prueba por tercero al día anterior al libro (PDF)."""
+    from .migracion_wo_auxiliar import migrar_auxiliar
+
+    e = _empresa(request, APRUEBA)
+    auxiliar, terceros, balance = (request.FILES.get(k) for k in ("auxiliar", "terceros", "balance"))
+    if auxiliar is None or not auxiliar.name.lower().endswith(".pdf"):
+        return _error("Adjunte el libro auxiliar de World Office en PDF.")
+    if terceros is not None and not terceros.name.lower().endswith((".xlsx", ".xlsm")):
+        return _error("El listado de terceros debe ser el Excel que exporta World Office (.xlsx).")
+    if balance is not None and not balance.name.lower().endswith(".pdf"):
+        return _error("El balance por tercero debe ser el PDF de World Office.")
+    if auxiliar.size > 60 * 1024 * 1024:
+        return _error("El PDF supera 60 MB: expórtelo por partes (por ejemplo, un semestre).")
+    try:
+        r = migrar_auxiliar(e, terceros, auxiliar.read(), balance.read() if balance else None,
+                            registrar=str(request.data.get("registrar", "")) in ("1", "true", "si"), usuario=request.user)
+    except S.ErrorContable as err:
+        return _error(err)
+    return Response(r, status=201 if r["registrado"] else 200)
+
+
 @api_view(["GET"])
 @permission_classes(PERMISOS)
 def cartera(request):

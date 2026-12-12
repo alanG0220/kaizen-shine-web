@@ -1094,6 +1094,74 @@ function MigrarWO({ setMensaje, recargar }) {
   );
 }
 
+/** Migración con el libro auxiliar de WO: saldo inicial al día anterior y cada comprobante original. */
+function MigrarWOAuxiliar({ setMensaje, recargar }) {
+  const [auxiliar, setAuxiliar] = useState(null);
+  const [terceros, setTerceros] = useState(null);
+  const [balance, setBalance] = useState(null);
+  const [vista, setVista] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const cambiar = (fn) => (e) => (fn(e.target.files[0]), setVista(null));
+  const enviar = async (registrar) => {
+    setOcupado(true);
+    try {
+      const fd = new FormData();
+      fd.append("auxiliar", auxiliar);
+      if (terceros) fd.append("terceros", terceros);
+      if (balance) fd.append("balance", balance);
+      if (registrar) fd.append("registrar", "1");
+      const r = await api("/api/contabilidad/migrar-wo-auxiliar/", { method: "POST", body: fd });
+      setVista(r);
+      if (r.registrado) {
+        setMensaje({ ok: `Migración registrada: ${r.registrado.comprobantes} comprobantes (saldo inicial y documentos de World Office).` });
+        recargar();
+      }
+    } catch (x) {
+      setMensaje({ error: x.message });
+    } finally {
+      setOcupado(false);
+    }
+  };
+  return (
+    <form className="tarjeta migrar-wo" onSubmit={(e) => (e.preventDefault(), enviar(false))}>
+      <h4>Migrar desde World Office con el libro auxiliar</h4>
+      <p className="ayuda">En World Office imprima a PDF el <b>libro auxiliar</b> de todas las cuentas desde el 1 de enero (por ejemplo, del
+        01/01/2026 al corte). Kaizen registra el saldo inicial al 31 de diciembre anterior —la columna del año anterior en los estados
+        financieros— y cada comprobante con su documento original de WO (FV, RC, CE, NC…). Opcionales: el <b>listado de terceros</b> (Excel),
+        para identificar a los terceros, y el <b>balance de prueba por tercero al 31 de diciembre anterior</b> (PDF), para que el saldo
+        inicial de cartera y proveedores quede por tercero.</p>
+      <div className="campos-wo">
+        <label>Libro auxiliar (PDF) <input type="file" accept=".pdf" onChange={cambiar(setAuxiliar)} /></label>
+        <label>Terceros (Excel, opcional) <input type="file" accept=".xlsx" onChange={cambiar(setTerceros)} /></label>
+        <label>Balance por tercero al 31/12 anterior (PDF, opcional) <input type="file" accept=".pdf" onChange={cambiar(setBalance)} /></label>
+      </div>
+      <button disabled={!auxiliar || ocupado}>{ocupado && !vista ? "Leyendo…" : "Vista previa"}</button>
+      {vista && (
+        <div className="vista-wo">
+          <p><b>{vista.empresa}</b> · NIT {vista.nit} · {vista.periodo}</p>
+          <ul>
+            <li>{vista.cuentas} cuentas · {vista.movimientos} movimientos · {vista.comprobantes} comprobantes</li>
+            <li>Saldo inicial al {fecha(vista.saldo_inicial_al)}: {vista.lineas_saldo_inicial} saldos</li>
+            <li>Por tipo: {Object.entries(vista.por_tipo).map(([t, n]) => `${t} ${n}`).join(" · ")}</li>
+            {vista.terceros_sin_identificar > 0 && <li>{vista.terceros_sin_identificar} terceros sin identificar</li>}
+          </ul>
+          <table className="tabla compacta">
+            <thead><tr><th>Mes</th><th className="num">Comprobantes</th><th className="num">Débitos</th></tr></thead>
+            <tbody>{vista.por_mes.map((m) => (
+              <tr key={m.mes}><td>{m.mes}</td><td className="num">{m.comprobantes}</td><td className="num">{pesosWO(m.debitos)}</td></tr>))}</tbody>
+          </table>
+          {vista.errores.map((x, i) => <p key={i} className="error">{x}</p>)}
+          {vista.avisos.map((x, i) => <p key={i} className="sub">{x}</p>)}
+          {!vista.registrado && vista.errores.length === 0 && (
+            <button type="button" disabled={ocupado} onClick={() => confirm(`¿Registrar ${vista.comprobantes} comprobantes de World Office y el saldo inicial?`) && enviar(true)}>
+              {ocupado ? "Registrando…" : "Registrar migración"}</button>
+          )}
+        </div>
+      )}
+    </form>
+  );
+}
+
 /** Cartera (lo que deben los clientes) o proveedores (lo que se les debe), por tercero y edad de vencimiento. */
 function Cartera({ tipo, setMensaje, armar, irFormatos }) {
   const [corte, setCorte] = useState(hoyISO());
@@ -1265,6 +1333,7 @@ function PlanCuentas({ puede, setMensaje }) {
 /** Arranque de la contabilidad en un solo lugar: migración desde World Office, plan de cuentas y saldos iniciales. */
 export function SaldosIniciales({ setMensaje, recargar = () => {} }) {
   const [saldos, setSaldos] = useState(null);
+  const [modoWO, setModoWO] = useState("auxiliar");
   const [plan, setPlan] = useState(null);
   const [corte, setCorte] = useState(`${new Date().getFullYear() - 1}-12-31`);
   const subir = async (ruta, archivo, extra = {}) => {
@@ -1277,7 +1346,14 @@ export function SaldosIniciales({ setMensaje, recargar = () => {} }) {
     <div className="arranque">
       <p className="ayuda">Arranque de la contabilidad: migre desde World Office (terceros, plan y saldos en un paso) o, si viene de otro
         programa, importe primero el plan de cuentas y luego los saldos iniciales.</p>
-      <MigrarWO setMensaje={setMensaje} recargar={recargar} />
+      <div className="tarjeta opciones-wo">
+        <h4>¿Cómo migrar desde World Office?</h4>
+        <label className="campo-si"><input type="radio" name="modo-wo" checked={modoWO === "auxiliar"} onChange={() => setModoWO("auxiliar")} />
+          <span><b>Con el libro auxiliar (recomendado):</b> trae cada comprobante original de WO con su fecha, así se ve mes a mes.</span></label>
+        <label className="campo-si"><input type="radio" name="modo-wo" checked={modoWO === "saldos"} onChange={() => setModoWO("saldos")} />
+          <span><b>Con el balance de prueba:</b> solo los saldos a la fecha de corte.</span></label>
+      </div>
+      {modoWO === "auxiliar" ? <MigrarWOAuxiliar setMensaje={setMensaje} recargar={recargar} /> : <MigrarWO setMensaje={setMensaje} recargar={recargar} />}
       <form className="tarjeta" onSubmit={(e) => (e.preventDefault(), subir("/api/contabilidad/importar/plan/", plan)
         .then((r) => (setMensaje({ ok: `Plan de cuentas: ${r.creadas} cuentas nuevas y ${r.actualizadas} actualizadas.` }), recargar()))
         .catch((x) => setMensaje({ error: x.message })))}>
