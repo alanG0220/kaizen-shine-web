@@ -13,6 +13,21 @@ const inicioMes = () => hoyISO().slice(0, 8) + "01";
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 const json = (ruta, metodo, datos) => api(ruta, { method: metodo, body: JSON.stringify(datos) });
 
+/** Menú de Contabilidad por grupos: cada botón abre sus opciones (así el menú no crece con cada módulo). */
+const GRUPOS_CONTABLES = [
+  { id: "comprobantes", titulo: "Comprobantes", detalle: "Registrar y consultar",
+    opciones: [["libro", "Comprobantes"], ["nuevo", "+ Comprobante"]] },
+  { id: "tesoreria", titulo: "Cartera y bancos", detalle: "Cobros, pagos y conciliación",
+    opciones: [["cxc", "Cartera"], ["cxp", "Proveedores"], ["pagos", "Pagos programados"], ["recaudos", "Tarjetas y plataformas"],
+      ["conciliacion", "Conciliación bancaria"]] },
+  { id: "informes", titulo: "Informes", detalle: "Balance, auxiliares y estados",
+    opciones: [["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"], ["estados", "Estados financieros"], ["libros", "Libros"]] },
+  { id: "tributario", titulo: "Tributario", detalle: "Impuestos, certificados y exógena",
+    opciones: [["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"]] },
+  { id: "configuracion", titulo: "Configuración", detalle: "Importar, plan de cuentas y cierre",
+    opciones: [["ventas-pos", "Importación de ingresos"], ["plan", "Plan de cuentas"], ["activos", "Activos fijos"], ["cierre", "Cierre de meses"]] },
+];
+
 /** Libro contable de la empresa: comprobantes, balance de prueba, auxiliares, cierre de meses. Los saldos iniciales y la migración están en Administración › Cargas masivas. */
 export default function Contabilidad({ empresa, inicial }) {
   const [r, setR] = useState(null);
@@ -23,6 +38,8 @@ export default function Contabilidad({ empresa, inicial }) {
   useEffect(() => { api("/api/contabilidad/").then(setR).catch((e) => setMensaje({ error: e.message })); }, [recarga]);
   if (!r) return <p className="vacio">{mensaje?.error || "Cargando la contabilidad…"}</p>;
   const recargar = () => setRecarga((n) => n + 1);
+  const grupos = GRUPOS_CONTABLES.map((g) => ({ ...g, opciones: g.opciones.filter(([id]) => id !== "cierre" || r.puede_aprobar) }));
+  const grupo = grupos.find((g) => g.opciones.some(([id]) => id === vista)) || grupos[0];
 
   return (
     <section className="contabilidad">
@@ -39,12 +56,16 @@ export default function Contabilidad({ empresa, inicial }) {
             .catch((e) => setMensaje({ error: e.message }))}>Reintentar</button>
         </div>
       )}
+      <nav className="grupos-contables">
+        {grupos.map((g) => (
+          <button key={g.id} className={grupo.id === g.id ? "grupo activo" : "grupo"}
+            onClick={() => (setVista(g.opciones[0][0]), setMensaje(null), setBorrador(null))}>
+            <b>{g.titulo}</b><small>{g.detalle}</small>
+          </button>
+        ))}
+      </nav>
       <div className="vistas">
-        {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
-          ["estados", "Estados financieros"], ["libros", "Libros"],
-          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["pagos", "Pagos programados"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"], ["ventas-pos", "Importación de ingresos"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
-          ...(r.puede_aprobar ? [["cierre", "Cierre de meses"]] : [])]
-          .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null), setBorrador(null))}>{n}</button>)}
+        {grupo.opciones.map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null), setBorrador(null))}>{n}</button>)}
       </div>
       {mensaje?.error && <p className="error">{mensaje.error}</p>}
       {mensaje?.ok && <p className="aviso-ok">{mensaje.ok}</p>}

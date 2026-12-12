@@ -140,3 +140,10 @@ button.peligro { background: #e2445c; }
 .cierre .justificar textarea { width: 100%; }
 
 .cuenta-rango { width: 8.5rem; }
+
+.grupos-contables { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .6rem; margin-bottom: .75rem; }
+.grupos-contables .grupo { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; text-align: left;
+  padding: .7rem .9rem; border: 1px solid var(--borde, #d9dee7); border-radius: 10px; background: var(--tarjeta, #fff); color: inherit; }
+.grupos-contables .grupo b { font-size: 1.02rem; }
+.grupos-contables .grupo small { opacity: .7; font-weight: 400; }
+.grupos-contables .grupo.activo { border-color: var(--primario, #0b5cab); box-shadow: inset 0 -3px 0 var(--primario, #0b5cab); }
