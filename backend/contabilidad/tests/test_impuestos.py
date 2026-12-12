@@ -42,8 +42,9 @@ class ImpuestosTest(TestCase):
         self.assertEqual(IM.periodo("Cuatrimestre 3 2026 (sep-dic)"), (date(2026, 9, 1), date(2026, 12, 31)))
         self.assertEqual(IM.periodo("Año gravable 2026"), (date(2026, 1, 1), date(2026, 12, 31)))
         self.assertEqual([IM.impuesto_de(n) for n in ("Retención en la fuente", "ReteICA Bogotá", "ICA Bogotá bimestral",
-                                                      "IVA cuatrimestral", "INC bimestral", "Anticipo SIMPLE", "PILA")],
-                         ["fuente", "reteica", "ica", "iva", "inc", "simple", None])
+                                                      "IVA cuatrimestral", "INC bimestral", "Anticipo SIMPLE", "PILA",
+                                                      "Declaración anual consolidada SIMPLE")],
+                         ["fuente", "reteica", "ica", "iva", "inc", "simple", None, "simple_anual"])
         self.assertEqual(IM.impuesto_de("Impuesto a comestibles ultraprocesados"), "icui")
         self.assertEqual(IM.impuesto_de("Bebidas azucaradas IBUA"), "ibua")
 
@@ -103,9 +104,10 @@ class SimpleTest(TestCase):
     def test_grupos_descuento_y_total(self):
         r = IM.liquidar(self.e, "simple", date(2026, 3, 1), date(2026, 4, 30), tarifa="4")
         c = self.casillas(r)
-        self.assertEqual((c["30"], c["28"], c["38"]), (D(1000000), D(500000), D(1500000)))  # restaurante y comercio
-        self.assertEqual((c["41"], c["44"], c["46"], c["48"]), (D(60000), D(30000), D(30000), D(30000)))
-        self.assertEqual(r["total"], D(30000) + c["42"])
+        # numeración del 2593 vigente (Resolución DIAN 81 de 2024)
+        self.assertEqual((c["30"], c["28"], c["39"], c["41"]), (D(1000000), D(500000), D(1500000), D(1500000)))
+        self.assertEqual((c["42"], c["45"], c["47"], c["49"]), (D(60000), D(30000), D(30000), D(30000)))
+        self.assertEqual(r["total"], D(30000) + c["43"] + c.get("59", D(0)))
         self.assertTrue(any("más alta" in n for n in r["notas"]))  # varios grupos: art. 908 par. 5
         self.assertTrue(any("antes de presentar" in n for n in r["notas"]))
         self.assertEqual({x["cuenta"]: x["grupo"] for x in r["cuentas_simple"]}, {"4135": 2, "4140": 3})
@@ -123,3 +125,23 @@ class SimpleTest(TestCase):
         for imp in ("fuente", "iva"):  # todos los impuestos tienen borrador
             r = self.c.get(f"/api/contabilidad/impuestos/liquidacion/?impuesto={imp}&desde=2026-03-01&hasta=2026-03-31&formato=pdf")
             self.assertTrue(r.content.startswith(b"%PDF"))
+
+    def test_tarifa_automatica_y_pension_sin_tarifa(self):
+        r = IM.liquidar(self.e, "simple", date(2026, 3, 1), date(2026, 4, 30))
+        c = self.casillas(r)
+        # grupos 2 y 3 con menos de 1.000 UVT en el bimestre: la más alta es la del grupo 3, 3,1 %
+        self.assertTrue(any("36. Tarifa SIMPLE consolidada (3.1 %)" in x["nombre"] for x in r["renglones"]))
+        self.assertEqual((c["42"], c["45"]), (D(46500), D(30000)))
+        self.assertEqual(IM.tarifa_simple([2], D(16666) * IM._uvt(2026), IM._uvt(2026)), None)  # supera el tope bimestral
+        self.assertEqual(IM.tarifa_simple([4], D(7000) * IM._uvt(2026), IM._uvt(2026), "anual"), D("7.3"))
+
+    def test_declaracion_anual_260(self):
+        r = IM.liquidar(self.e, "simple_anual", date(2026, 1, 1), date(2026, 12, 31))
+        c = self.casillas(r)
+        self.assertEqual(r["formulario"], "260")
+        self.assertEqual((c["35"], c["33"], c["43"], c["45"]), (D(1000000), D(500000), D(1500000), D(1500000)))
+        self.assertEqual((c["46"], c["49"], c["52"]), (D(46500), D(30000), D(30000)))  # 3,1 % anual del grupo 3
+        # el anticipo del bimestre mar-abr (16.500) ya cubre el impuesto neto: saldo cero
+        self.assertEqual((c["53"], c["56"], c["58"]), (D(16500), D(16500), D(0)))
+        pdf = self.c.get("/api/contabilidad/impuestos/liquidacion/?impuesto=simple_anual&desde=2026-01-01&hasta=2026-12-31&formato=pdf")
+        self.assertTrue(pdf.content.startswith(b"%PDF"))

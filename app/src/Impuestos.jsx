@@ -4,7 +4,7 @@ import { fechaLocal } from "./fechas";
 
 const pesos = (v) => (v == null ? "—" : Number(v).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }));
 const IMPUESTOS = [["fuente", "Retención en la fuente (350)"], ["iva", "IVA (300)"], ["inc", "Impuesto al consumo (310)"],
-  ["reteica", "ReteICA Bogotá"], ["ica", "ICA Bogotá"], ["simple", "Anticipo régimen simple (2593)"],
+  ["reteica", "ReteICA Bogotá"], ["ica", "ICA Bogotá"], ["simple", "Anticipo régimen simple (2593)"], ["simple_anual", "Declaración anual régimen simple (260)"],
   ["icui", "Comestibles ultraprocesados (340)"], ["ibua", "Bebidas azucaradas (335)"]];
 
 function mesAnterior() {
@@ -35,7 +35,7 @@ export function LiquidacionImpuestos({ setMensaje }) {
         <label>Impuesto <select value={f.impuesto} onChange={c("impuesto")}>{IMPUESTOS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
         <label>Desde <input type="date" value={f.desde} onChange={c("desde")} /></label>
         <label>Hasta <input type="date" value={f.hasta} onChange={c("hasta")} /></label>
-        {(f.impuesto === "ica" || f.impuesto === "simple") &&
+        {(f.impuesto === "ica" || f.impuesto.startsWith("simple")) &&
           <label>Tarifa {f.impuesto === "ica" ? "(por mil)" : "(%)"} <input value={f.tarifa} onChange={c("tarifa")} placeholder={f.impuesto === "ica" ? "Ej. 11.04" : "Ej. 1.8"} /></label>}
         <div className="acciones"><button onClick={liquidar}>Liquidar</button>
           {r && <button className="secundario" onClick={pdf}>Borrador PDF</button>}</div>
@@ -50,7 +50,7 @@ export function LiquidacionImpuestos({ setMensaje }) {
           {r.notas.map((n) => <p key={n} className="ayuda">⚠ {n}</p>)}
           {r.cuentas_simple?.length > 0 && (
             <details>
-              <summary>Grupo del SIMPLE de cada cuenta de ingresos (casillas 26 a 33)</summary>
+              <summary>Grupo del SIMPLE de cada cuenta de ingresos </summary>
               <table className="tabla"><thead><tr><th>Cuenta</th><th className="num">Ingresos</th><th>Grupo (art. 908)</th></tr></thead>
                 <tbody>{r.cuentas_simple.map((x) => (
                   <tr key={x.cuenta}><td>{x.cuenta} {x.nombre}</td><td className="num">{pesos(x.valor)}</td>
