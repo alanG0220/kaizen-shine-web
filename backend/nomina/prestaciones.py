@@ -155,8 +155,6 @@ def liquidar_contrato(e: Empleado, retiro: date, motivo: str, dias_salario=0, va
         avisos = []
         if pr.get("detalle", {}).get("promedio_variable"):
             avisos.append("La base de prima y cesantías incluye el promedio de horas extras y bonificaciones salariales del periodo.")
-        if ce["valor"] and retiro.month > 1:
-            avisos.append("Si ya consignó las cesantías del año anterior, esta liquidación solo incluye las del año en curso.")
         if nota:
             avisos.append(nota)
         avisos.append("La indemnización por vacaciones, la prima y las cesantías no llevan aportes a seguridad social.")
