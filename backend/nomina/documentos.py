@@ -178,3 +178,61 @@ def archivo_pago(p: Periodo, formato, fecha_pago, secuencia=1):
     if faltan:
         raise ErrorDocumento("Falta la cuenta bancaria en la ficha de: " + ", ".join(faltan) + ".")
     return generar(formato, p.empresa, pagos, fecha_pago, secuencia, descripcion="PAGO NOMINA")
+
+
+def liquidacion_contrato_pdf(empresa, d) -> bytes:
+    """Liquidación final del contrato para firmar (paz y salvo)."""
+    titulo, normal, sub = _estilos()
+    partes = [Paragraph("Liquidación del contrato de trabajo", titulo),
+              Paragraph(f"<b>{empresa.razon_social}</b> · NIT {empresa.nit}", normal), Spacer(1, 3 * mm),
+              _tabla([["Trabajador", "Documento", "Cargo", "Contrato"], [d["empleado"], d["documento"], d["cargo"] or "", d["contrato"]]],
+                     [62 * mm, 28 * mm, 44 * mm, 40 * mm]), Spacer(1, 2 * mm),
+              _tabla([["Ingreso", "Retiro", "Días laborados", "Motivo", "Salario", "Base prestaciones"],
+                      [f"{d['ingreso']:%d/%m/%Y}", f"{d['retiro']:%d/%m/%Y}", str(d["dias_totales"]), d["motivo"],
+                       _pesos(d["salario"]), _pesos(d["base_prestaciones"])]],
+                     [22 * mm, 22 * mm, 24 * mm, 48 * mm, 28 * mm, 30 * mm]), Spacer(1, 4 * mm)]
+    filas = [["Concepto", "Días", "Valor"]] + [[x["concepto"], "" if x["dias"] is None else f"{x['dias']}", _pesos(x["valor"])]
+                                               for x in d["lineas"]]
+    filas.append(["Total devengado", "", _pesos(d["total"])])
+    partes += [_tabla(filas, [120 * mm, 22 * mm, 32 * mm], total=True), Spacer(1, 2 * mm)]
+    if d["deducciones"]:
+        f2 = [["Deducciones", "", "Valor"]] + [[x["concepto"], "", _pesos(x["valor"])] for x in d["deducciones"]]
+        f2.append(["Total deducciones", "", _pesos(d["total_deducciones"])])
+        partes += [_tabla(f2, [120 * mm, 22 * mm, 32 * mm], total=True), Spacer(1, 2 * mm)]
+    partes += [_tabla([["Neto a pagar", _pesos(d["neto"])]], [142 * mm, 32 * mm], total=True), Spacer(1, 4 * mm)]
+    for a in d["avisos"]:
+        partes.append(Paragraph(f"• {a}", normal))
+    partes += [Spacer(1, 6 * mm),
+               Paragraph("El trabajador declara recibir a satisfacción el valor neto y que con él quedan pagados los salarios, "
+                         "prestaciones sociales y demás conceptos aquí liquidados.", normal), Spacer(1, 20 * mm),
+               _tabla([["Firma del empleador", "Firma del trabajador"], ["", f"{d['empleado']} · {d['documento']}"]], [87 * mm, 87 * mm])]
+    buf = BytesIO()
+    SimpleDocTemplate(buf, pagesize=letter, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=15 * mm, bottomMargin=15 * mm,
+                      title=f"Liquidación {d['empleado']}").build(partes)
+    return buf.getvalue()
+
+
+def excel_tabla(titulo, empresa, columnas, filas):
+    """Excel sencillo: columnas = [(clave, título, formato)]."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "".join(ch for ch in titulo if ch not in "/\\?*[]:")[:31]
+    ws.append([empresa.razon_social])
+    ws.append([titulo])
+    ws.append([])
+    ws.append([t for _, t, _ in columnas])
+    for c in ws[4]:
+        c.font = Font(bold=True)
+    for f in filas:
+        ws.append([float(f[k]) if isinstance(f.get(k), Decimal) else f.get(k) for k, _, _ in columnas])
+        for j, (_, _, fmt) in enumerate(columnas, start=1):
+            if fmt:
+                ws.cell(ws.max_row, j).number_format = fmt
+    for j in range(1, len(columnas) + 1):
+        ws.column_dimensions[chr(64 + j)].width = 18 if j > 1 else 40
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

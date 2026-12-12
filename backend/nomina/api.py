@@ -461,3 +461,81 @@ def archivo_pago_nomina(request, pk):
     r = HttpResponse(contenido, content_type="text/plain; charset=latin-1")
     r["Content-Disposition"] = f'attachment; filename="{nombre}"'
     return r
+
+
+# --------------------------------------------------------------------------- prestaciones, vacaciones y contratos
+def _corte(request):
+    try:
+        return date.fromisoformat(request.query_params.get("corte") or request.data.get("corte") or date.today().isoformat())
+    except (ValueError, AttributeError):
+        raise serializers.ValidationError({"error": "Fecha de corte no válida."})
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def prestaciones(request):
+    """?tipo=prima|cesantias|vacaciones&corte=AAAA-MM-DD[&formato=xlsx]"""
+    from django.http import HttpResponse
+
+    from . import prestaciones as PR
+    from .documentos import excel_tabla
+
+    e = _rol(request)
+    corte, tipo = _corte(request), request.query_params.get("tipo", "prima")
+    try:
+        if tipo == "vacaciones":
+            d = PR.libro_vacaciones(e, corte)
+            cols = [("empleado", "Empleado", None), ("documento", "Documento", None), ("ingreso", "Ingreso", "DD/MM/YYYY"),
+                    ("dias_trabajados", "Días trabajados", "0"), ("causados", "Días causados", "0.00"),
+                    ("disfrutados", "Días disfrutados", "0.00"), ("pendientes", "Días pendientes", "0.00"),
+                    ("valor_pendiente", "Valor pendiente", "#,##0")]
+            titulo = f"Libro de vacaciones al {corte:%d/%m/%Y}"
+        elif tipo in ("prima", "cesantias"):
+            d = PR.prestaciones_empresa(e, tipo, corte)
+            cols = [("empleado", "Empleado", None), ("documento", "Documento", None), ("dias", "Días", "0"), ("base", "Base", "#,##0"),
+                    ("valor", "Prima" if tipo == "prima" else "Cesantías", "#,##0")]
+            if tipo == "cesantias":
+                cols += [("intereses", "Intereses (12 %)", "#,##0"), ("fondo", "Fondo de cesantías", None)]
+            titulo = f"{'Prima de servicios' if tipo == 'prima' else 'Cesantías e intereses'} del {d['desde']:%d/%m/%Y} al {corte:%d/%m/%Y}"
+        else:
+            return Response({"error": "Tipo no válido."}, status=400)
+    except (PR.ErrorPrestaciones, ErrorModelo) as x:  # p. ej. faltan los parámetros del año
+        return Response({"error": " ".join(getattr(x, "messages", [str(x)]))}, status=400)
+    if request.query_params.get("formato") == "xlsx":
+        r = HttpResponse(excel_tabla(titulo, e, cols, d["filas"]),
+                         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        r["Content-Disposition"] = f'attachment; filename="{tipo}-{corte}.xlsx"'
+        return r
+    return Response({**d, "titulo": titulo})
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def contratos(request):
+    from .prestaciones import MOTIVOS, contratos as lista
+
+    e = _rol(request)
+    return Response({"contratos": lista(e), "motivos": [{"id": k, "nombre": v} for k, v in MOTIVOS.items()]})
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def liquidacion_contrato(request, pk):
+    """{retiro, motivo, dias_salario, vacaciones, formato: pdf|json, registrar_retiro}"""
+    from .documentos import liquidacion_contrato_pdf
+    from .prestaciones import ErrorPrestaciones, liquidar_contrato
+
+    e = _rol(request)
+    obj = _obj(Empleado, e, pk)
+    d = request.data
+    try:
+        retiro = date.fromisoformat(str(d.get("retiro")))
+        r = liquidar_contrato(obj, retiro, str(d.get("motivo") or ""), int(d.get("dias_salario") or 0), bool(d.get("vacaciones", True)))
+    except (ErrorPrestaciones, ValueError, ErrorModelo) as x:
+        return Response({"error": " ".join(getattr(x, "messages", [str(x)])) or "Datos no válidos."}, status=400)
+    if d.get("registrar_retiro"):
+        obj.fecha_retiro, obj.activo = retiro, False
+        obj.save(update_fields=["fecha_retiro", "activo"])
+    if d.get("formato") == "pdf":
+        return _pdf(liquidacion_contrato_pdf(e, r), f"liquidacion-{obj.documento}-{retiro}.pdf")
+    return Response(r)
