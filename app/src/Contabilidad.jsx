@@ -134,7 +134,7 @@ function Detalle({ id, puedeAnular, cerrar, alAnular, setMensaje }) {
           <thead><tr><th>Cuenta</th><th>Tercero</th><th>C. costo</th><th>Detalle</th><th className="num">Débito</th><th className="num">Crédito</th></tr></thead>
           <tbody>
             {c.movimientos.map((m, i) => (
-              <tr key={i}><td>{m.cuenta}</td><td>{m.tercero}</td><td>{m.centro_costo}</td><td>{m.descripcion}{m.documento && <small className="sub"> · Doc. {m.documento}</small>}</td>
+              <tr key={i}><td>{m.cuenta}</td><td>{m.tercero}</td><td>{m.centro_costo}</td><td>{m.descripcion}{m.documento && !(m.descripcion || "").includes(m.documento) && <small className="sub"> · Doc. {m.documento}</small>}</td>
                 <td className="num">{Number(m.debito) ? pesos(m.debito) : ""}</td><td className="num">{Number(m.credito) ? pesos(m.credito) : ""}</td></tr>
             ))}
           </tbody>

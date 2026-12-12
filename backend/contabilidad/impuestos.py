@@ -200,6 +200,8 @@ def _simple(empresa, b, desde, hasta, tarifa):
     inc = _saldo(b.filter(cuenta_id__in=inc_ids)) if inc_ids else CERO
     if tarifa is None:
         notas.append("Falta la tarifa SIMPLE consolidada (casilla 34): indique el porcentaje del grupo y el rango de ingresos.")
+        if pension:
+            casillas.append(("44", "Aportes a pensión a cargo del empleador del bimestre", pension))
         total = None
     else:
         tarifa = Decimal(str(tarifa))
