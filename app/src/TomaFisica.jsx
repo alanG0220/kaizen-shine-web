@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, descargar, enviar } from "./api";
+import { fechaLocal } from "./fechas";
 
 const pesos = (v) => (v == null ? "—" : `$ ${Math.round(Number(v)).toLocaleString("es-CO")}`);
 const pct = (v) => (v == null ? "—" : `${Number(v).toLocaleString("es-CO", { maximumFractionDigits: 2 })} %`);
 const num = (v) => (v == null ? "—" : Number(v).toLocaleString("es-CO", { maximumFractionDigits: 4 }));
-const hoy = () => new Date().toISOString().slice(0, 10);
-const haceDias = (n) => new Date(Date.now() - (n - 1) * 864e5).toISOString().slice(0, 10);
+const hoy = () => fechaLocal();
+const haceDias = (n) => fechaLocal(new Date(Date.now() - (n - 1) * 864e5));
 
 /** Clasificación ABC y toma física del inventario (conteo ciego, diferencias valorizadas, ajuste y asiento). */
 export default function TomaFisica({ setMensaje }) {

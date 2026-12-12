@@ -3,10 +3,11 @@ import { api, descargar, descargarPost } from "./api";
 import { LiquidacionImpuestos } from "./Impuestos";
 import Exogena from "./Exogena";
 import "./estilos/contabilidad.css";
+import { fechaLocal } from "./fechas";
 
 const pesos = (v) => Number(v || 0).toLocaleString("es-CO", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const fecha = (v) => (v ? new Date(`${v}T00:00:00`).toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" }) : "");
-const hoyISO = () => new Date().toISOString().slice(0, 10);
+const hoyISO = () => fechaLocal();
 const inicioAnio = () => `${new Date().getFullYear()}-01-01`;
 const inicioMes = () => hoyISO().slice(0, 8) + "01";
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];

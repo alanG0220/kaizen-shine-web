@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, descargar, enviar } from "./api";
+import { fechaLocal } from "./fechas";
 
 const pesos = (v) => (v == null ? "—" : Number(v).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }));
 const IMPUESTOS = [["fuente", "Retención en la fuente (350)"], ["iva", "IVA (300)"], ["inc", "Impuesto al consumo (310)"],
@@ -10,7 +11,7 @@ function mesAnterior() {
   const h = new Date();
   const d = new Date(h.getFullYear(), h.getMonth() - 1, 1);
   const f = new Date(h.getFullYear(), h.getMonth(), 0);
-  const iso = (x) => x.toISOString().slice(0, 10);
+  const iso = (x) => fechaLocal(x);
   return [iso(d), iso(f)];
 }
 

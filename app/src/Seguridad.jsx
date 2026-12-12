@@ -2,6 +2,7 @@ import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import { api, descargar, enviar, pasoSegundoFactor } from "./api";
 import "./estilos/seguridad.css";
+import { fechaLocal } from "./fechas";
 
 /** QR + código para activar el segundo factor. Con `desafio` funciona antes de tener sesión (login). */
 export function ActivarSegundoFactor({ desafio, alTerminar }) {
@@ -111,7 +112,7 @@ export default function Seguridad({ empresa, yo }) {
       const url = URL.createObjectURL(new Blob([JSON.stringify(datos)], { type: "application/json" }));
       const a = document.createElement("a");
       a.href = url;
-      a.download = `respaldo-${empresa.nit || empresa.id}-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `respaldo-${empresa.nit || empresa.id}-${fechaLocal()}.json`;
       a.click();
       URL.revokeObjectURL(url);
       setMensaje({ ok: `Respaldo de ${empresa.razon_social} descargado: ${datos.objetos.length} registros.` });

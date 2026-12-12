@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, descargar } from "./api";
+import { fechaLocal } from "./fechas";
 
 const fecha = (v) => (v ? new Date(v.length <= 10 ? `${v}T00:00:00` : v).toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const corta = (v) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).toLocaleDateString("es-CO", { day: "numeric", month: "short" }) : "—");
@@ -234,7 +235,7 @@ export function Carpeta({ url, boveda }) {
 }
 
 export function RutinaMes({ id, setMensaje }) {
-  const [periodo, setPeriodo] = useState(new Date().toISOString().slice(0, 7));
+  const [periodo, setPeriodo] = useState(fechaLocal().slice(0, 7));
   const [d, setD] = useState(null);
   const [soportes, setSoportes] = useState([]);
   const cargar = (p = periodo) => {
@@ -347,7 +348,7 @@ function mesAnterior() {
   const d = new Date();
   d.setDate(1);
   d.setMonth(d.getMonth() - 1);
-  return d.toISOString().slice(0, 7);
+  return fechaLocal(d).slice(0, 7);
 }
 
 export function InformeMensual({ id, administra, setMensaje }) {
