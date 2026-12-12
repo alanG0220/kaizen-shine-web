@@ -146,6 +146,7 @@ urlpatterns = [
     path("api/pos/config/carta/importar/", pos_config.carta_importar),
     path("api/pos/config/carta/desde-recetas/", pos_config.carta_desde_recetas),
     path("api/pos/config/carta/plantilla/", pos_config.carta_plantilla),
+    path("api/pos/config/resoluciones-dian/", pos_config.resoluciones_sincronizar),
     path("api/pos/config/<str:nombre>/", pos_config.recurso),
     path("api/pos/config/<str:nombre>/<int:pk>/", pos_config.recurso_detalle),
     path("api/pos/plataformas/", pos_api.plataformas),

@@ -213,3 +213,45 @@ def eventos_factura(cufe, certificado, ambiente="1"):
                        "fecha": _texto(resp, "EffectiveDate") or _texto(raiz, "IssueDate"),
                        "emisor": _texto(resp, "IssuerParty") or ""})
     return salida
+
+
+def rangos_numeracion(nit, software_id, certificado, ambiente="1", nit_proveedor=None):
+    """
+    Rangos de numeración autorizados al NIT para el software (GetNumberingRange): resolución, fecha, prefijo, rango,
+    vigencia y clave técnica. accountCodeT es el NIT de quien opera el software: la misma empresa en «software propio».
+    """
+    cuerpo = sobre("GetNumberingRange", [("accountCode", nit), ("accountCodeT", nit_proveedor or nit),
+                                         ("softwareCode", software_id)], certificado, ambiente)
+    try:
+        r = requests.post(URL[ambiente], data=cuerpo, timeout=60,
+                          headers={"Content-Type": f'application/soap+xml; charset=utf-8; action="{ACCION}GetNumberingRange"'})
+    except requests.RequestException as e:
+        raise ErrorDIAN(f"No hubo conexión con la DIAN: {e}")
+    return interpretar_rangos(r.content)
+
+
+def interpretar_rangos(contenido: bytes):
+    try:
+        raiz = etree.fromstring(contenido)
+    except etree.XMLSyntaxError:
+        raise ErrorDIAN("Respuesta no válida de la DIAN a la consulta de rangos.")
+    falla = raiz.find(".//{*}Fault")
+    if falla is not None:
+        raise ErrorDIAN("La DIAN rechazó la consulta: " + " ".join(t.strip() for t in falla.itertext() if t.strip())[:300])
+    rangos = []
+    for nodo in raiz.iter("{*}NumberRangeResponse"):
+        def t(nombre):
+            el = nodo.find(f"{{*}}{nombre}")
+            return el.text.strip() if el is not None and el.text else ""
+
+        if not t("ResolutionNumber"):
+            continue
+        rangos.append({"numero_resolucion": t("ResolutionNumber"), "fecha_resolucion": t("ResolutionDate")[:10],
+                       "prefijo": t("Prefix"), "desde": int(t("FromNumber") or 0), "hasta": int(t("ToNumber") or 0),
+                       "vigencia_desde": t("ValidDateFrom")[:10], "vigencia_hasta": t("ValidDateTo")[:10],
+                       "clave_tecnica": t("TechnicalKey")})
+    if not rangos:
+        codigo, mensaje = _texto(raiz, "OperationCode"), _texto(raiz, "OperationDescription")
+        if codigo and codigo != "100":
+            raise ErrorDIAN(f"La DIAN respondió {codigo}: {mensaje or 'sin rangos para este software'}.")
+    return rangos
