@@ -138,3 +138,5 @@ button.peligro { background: #e2445c; }
 .cierre .hallazgo ul { margin: .25rem 0 0 1rem; font-size: .9em; }
 .cierre .justificar { display: grid; gap: .5rem; margin-top: .75rem; }
 .cierre .justificar textarea { width: 100%; }
+
+.cuenta-rango { width: 8.5rem; }

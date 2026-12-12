@@ -29,19 +29,22 @@ def _mes(f):
     return f"{MESES[f.month - 1]} {f.year}"
 
 
-def _base(empresa, codigo=""):
+def _base(empresa, codigo="", cuenta_desde="", cuenta_hasta=""):
+    from .servicios import filtrar_rango
+
     qs = Movimiento.objects.filter(comprobante__empresa=empresa)
-    return qs.filter(cuenta__codigo__startswith=codigo) if codigo else qs
+    qs = qs.filter(cuenta__codigo__startswith=codigo) if codigo else qs
+    return filtrar_rango(empresa, qs, cuenta_desde, cuenta_hasta)
 
 
-def auxiliar_agrupado(empresa, codigo, desde, hasta, agrupar="mes_tercero", tercero=None):
+def auxiliar_agrupado(empresa, codigo, desde, hasta, agrupar="mes_tercero", tercero=None, cuenta_desde="", cuenta_hasta=""):
     """
     Filas por cuenta de movimiento y grupo (mes, tercero o mes y tercero): saldo inicial, débitos, créditos, final.
     El saldo inicial de cada grupo es el que traía antes de «desde» (por tercero cuando se agrupa por tercero).
     """
     if agrupar not in ("mes", "tercero", "mes_tercero"):
         raise ValueError("Agrupe por mes, tercero o mes y tercero.")
-    base = _base(empresa, codigo)
+    base = _base(empresa, codigo, cuenta_desde, cuenta_hasta)
     if tercero is not None:
         base = base.filter(tercero=tercero)
     por_tercero = agrupar in ("tercero", "mes_tercero")
@@ -102,10 +105,10 @@ def auxiliar_agrupado(empresa, codigo, desde, hasta, agrupar="mes_tercero", terc
     return {"cuenta": codigo, "desde": desde, "hasta": hasta, "agrupar": agrupar, "filas": filas, "totales": totales}
 
 
-def mayor_y_balances(empresa, anio, nivel=4):
+def mayor_y_balances(empresa, anio, nivel=4, cuenta_desde="", cuenta_hasta=""):
     """Por cuenta (al nivel pedido) y mes del año: saldo inicial, débitos, créditos y saldo final."""
     inicio = date(anio, 1, 1)
-    base = _base(empresa)
+    base = _base(empresa, "", cuenta_desde, cuenta_hasta)
     saldo = defaultdict(lambda: CERO)
     for r in base.filter(comprobante__fecha__lt=inicio).values("cuenta__codigo").annotate(d=Sum("debito"), c=Sum("credito")):
         saldo[r["cuenta__codigo"][:nivel]] += (r["d"] or CERO) - (r["c"] or CERO)
@@ -136,10 +139,10 @@ def mayor_y_balances(empresa, anio, nivel=4):
     return {"anio": anio, "nivel": nivel, "cuentas": filas}
 
 
-def diario(empresa, desde, hasta, nivel=6):
+def diario(empresa, desde, hasta, nivel=6, cuenta_desde="", cuenta_hasta=""):
     """Libro diario resumido: por mes y tipo de comprobante, débitos y créditos de cada cuenta."""
     nombres_clase = dict(Clase.choices)
-    qs = (_base(empresa).filter(comprobante__fecha__gte=desde, comprobante__fecha__lte=hasta)
+    qs = (_base(empresa, "", cuenta_desde, cuenta_hasta).filter(comprobante__fecha__gte=desde, comprobante__fecha__lte=hasta)
           .annotate(mes=TruncMonth("comprobante__fecha"))
           .values("mes", "comprobante__clase", "cuenta__codigo").annotate(d=Sum("debito"), c=Sum("credito")))
     grupos = defaultdict(lambda: defaultdict(lambda: [CERO, CERO]))

@@ -280,7 +280,11 @@ def balance(request):
         nivel = 6
     tercero = Tercero.objects.filter(pk=request.query_params.get("tercero")).first() if request.query_params.get("tercero") else None
     por_tercero = request.query_params.get("por_tercero") in ("1", "true", "si")
-    filas, totales = S.balance_prueba(e, desde, hasta, nivel, tercero, por_tercero)
+    try:
+        filas, totales = S.balance_prueba(e, desde, hasta, nivel, tercero, por_tercero,
+                                          request.query_params.get("cuenta_desde", ""), request.query_params.get("cuenta_hasta", ""))
+    except S.ErrorContable as err:
+        return _error(err)
     if request.query_params.get("formato") == "xlsx":
         return _xlsx(L.excel_balance(e, desde, hasta, nivel, filas, totales, por_tercero), f"balance-prueba-{e.nit}-{hasta}")
     return Response({"desde": desde, "hasta": hasta, "nivel": nivel, "filas": filas, "totales": totales,
@@ -954,17 +958,24 @@ def libro(request, tipo):
         tercero = Tercero.objects.filter(pk=q.get("tercero")).first() if q.get("tercero") else None
         try:
             datos = L.auxiliar_agrupado(e, codigo, _fecha(q.get("desde"), hoy.replace(month=1, day=1)), _fecha(q.get("hasta"), hoy),
-                                        q.get("agrupar", "mes_tercero"), tercero)
-        except ValueError as err:
+                                        q.get("agrupar", "mes_tercero"), tercero, q.get("cuenta_desde", ""), q.get("cuenta_hasta", ""))
+        except (ValueError, S.ErrorContable) as err:
             return _error(err)
     elif tipo == "mayor":
         try:
             anio = int(q.get("anio", hoy.year))
         except ValueError:
             return _error("Año no válido.")
-        datos = L.mayor_y_balances(e, anio, _nivel(request, 4) or 4)
+        try:
+            datos = L.mayor_y_balances(e, anio, _nivel(request, 4) or 4, q.get("cuenta_desde", ""), q.get("cuenta_hasta", ""))
+        except S.ErrorContable as err:
+            return _error(err)
     elif tipo == "diario":
-        datos = L.diario(e, _fecha(q.get("desde"), hoy.replace(day=1)), _fecha(q.get("hasta"), hoy), _nivel(request, 6) or 6)
+        try:
+            datos = L.diario(e, _fecha(q.get("desde"), hoy.replace(day=1)), _fecha(q.get("hasta"), hoy), _nivel(request, 6) or 6,
+                             q.get("cuenta_desde", ""), q.get("cuenta_hasta", ""))
+        except S.ErrorContable as err:
+            return _error(err)
     else:
         raise NotFound("Libro no encontrado.")
     if q.get("formato") == "xlsx":

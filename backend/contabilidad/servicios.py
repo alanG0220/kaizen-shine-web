@@ -167,12 +167,27 @@ def _vigentes(empresa):
     return Movimiento.objects.filter(comprobante__empresa=empresa)  # anulados y reversos se compensan entre sí
 
 
-def balance_prueba(empresa, desde, hasta, nivel=6, tercero=None, por_tercero=False):
+def en_rango(codigo, desde="", hasta=""):
+    """«Cuenta desde/hasta» como en World Office: 1105 a 1120 incluye 110505 y 112005; 4 a 4 toda la clase 4."""
+    return (not desde or codigo[:len(desde)] >= desde) and (not hasta or codigo[:len(hasta)] <= hasta)
+
+
+def filtrar_rango(empresa, qs, desde="", hasta=""):
+    desde, hasta = (desde or "").strip(), (hasta or "").strip()
+    if not (desde or hasta):
+        return qs
+    if (desde and not desde.isdigit()) or (hasta and not hasta.isdigit()):
+        raise ErrorContable("Las cuentas desde y hasta van solo con números.")
+    ids = [pk for pk, c in CuentaPUC.objects.filter(empresa=empresa).values_list("id", "codigo") if en_rango(c, desde, hasta)]
+    return qs.filter(cuenta_id__in=ids)
+
+
+def balance_prueba(empresa, desde, hasta, nivel=6, tercero=None, por_tercero=False, cuenta_desde="", cuenta_hasta=""):
     """
     Saldo anterior, débitos, créditos y saldo final por cuenta, sumando hacia arriba hasta el nivel pedido
-    (1 clase, 2 grupo, 4 cuenta, 6 subcuenta, 0 = cuentas de movimiento).
+    (1 clase, 2 grupo, 4 cuenta, 6 subcuenta, 0 = cuentas de movimiento). Opcional: rango de cuentas desde/hasta.
     """
-    base = _vigentes(empresa)
+    base = filtrar_rango(empresa, _vigentes(empresa), cuenta_desde, cuenta_hasta)
     if tercero:
         base = base.filter(tercero=tercero)
     anteriores = base.filter(comprobante__fecha__lt=desde).values("cuenta__codigo").annotate(d=Sum("debito"), c=Sum("credito"))

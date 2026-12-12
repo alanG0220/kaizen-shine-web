@@ -332,6 +332,8 @@ def migrar(empresa, archivo_terceros, contenido_balance, fecha, *, registrar=Fal
         avisos.append(f"El saldo inicial del balance no cuadra por {descuadre_inicial:,.2f}: se registra un solo comprobante "
                       "con el saldo final al corte (sin columna del año anterior).")
         separar, fecha_inicial, lineas_inicial = False, None, []
+    if separar and not lineas_inicial:  # sin saldos al 31/12 (empresa nueva): basta un comprobante al corte
+        separar, fecha_inicial = False, None
     if not separar:
         lineas_saldo = lineas_final
     total_d = sum((l[3] for l in lineas_saldo + lineas_inicial), CERO)

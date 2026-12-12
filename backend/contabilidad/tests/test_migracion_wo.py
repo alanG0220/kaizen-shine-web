@@ -220,3 +220,22 @@ class MigracionPorAnioTest(TestCase):
         # una segunda migración no duplica saldos
         r = migrar(self.e, None, pdf_texto(lineas), date(2026, 11, 30))
         self.assertTrue(any("Ya hay saldos migrados" in x for x in r["errores"]))
+
+    def test_rango_de_cuentas_en_balance_y_libros(self):
+        from contabilidad import libros as Lb
+        from contabilidad.servicios import en_rango
+
+        self.assertTrue(en_rango("110505", "1105", "1120") and en_rango("112005", "1105", "1120"))
+        self.assertFalse(en_rango("130505", "1105", "1120") or en_rango("4135", "5", ""))
+        lineas = ENCABEZADO + [
+            "1 ACTIVO", "11 DISPONIBLE", "1105 CAJA", "110505 CAJA GENERAL 0,00 500.000,00 0,00 500.000,00",
+            "4 INGRESOS", "41 OPERACIONALES", "4140 HOTELES Y RESTAURANTES", "414005 RESTAURANTE 0,00 0,00 500.000,00 500.000,00",
+            "Total Debitos y Creditos 500.000,00 500.000,00",
+        ]
+        migrar(self.e, None, pdf_texto(lineas), date(2026, 11, 30), registrar=True)
+        filas, _ = balance_prueba(self.e, date(2026, 1, 1), date(2026, 11, 30), nivel=4, cuenta_desde="4", cuenta_hasta="4")
+        self.assertEqual([f["codigo"] for f in filas], ["4140"])
+        r = self.conta.get("/api/contabilidad/libros/mayor/", {"anio": 2026, "cuenta_desde": "1", "cuenta_hasta": "1"}).data
+        self.assertEqual([c["cuenta"] for c in r["cuentas"]], ["1105"])
+        d = Lb.auxiliar_agrupado(self.e, "", date(2026, 1, 1), date(2026, 12, 31), "mes", None, "41", "41")
+        self.assertEqual({f["cuenta"] for f in d["filas"]}, {"414005"})

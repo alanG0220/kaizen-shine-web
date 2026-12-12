@@ -85,6 +85,10 @@ function Libro({ resumen, setMensaje }) {
   return (
     <div className="tarjeta">
       <form className="filtros" onSubmit={(e) => (e.preventDefault(), buscar())}>
+        <input className="cuenta-rango" inputMode="numeric" placeholder="Cuenta desde" title="Cuenta desde (ej. 1)" value={f.cuenta_desde}
+          onChange={(e) => setF({ ...f, cuenta_desde: e.target.value.replace(/\D/g, "") })} />
+        <input className="cuenta-rango" inputMode="numeric" placeholder="Cuenta hasta" title="Cuenta hasta (ej. 96)" value={f.cuenta_hasta}
+          onChange={(e) => setF({ ...f, cuenta_hasta: e.target.value.replace(/\D/g, "") })} />
         <input type="date" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} />
         <input type="date" value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} />
         <select value={f.clase} onChange={(e) => setF({ ...f, clase: e.target.value })}>
@@ -625,7 +629,7 @@ function Nuevo({ inicial, setMensaje, alGuardar }) {
 }
 
 function Balance({ setMensaje, irAuxiliar }) {
-  const [f, setF] = useState({ desde: inicioAnio(), hasta: hoyISO(), nivel: "4", por_tercero: "" });
+  const [f, setF] = useState({ desde: inicioAnio(), hasta: hoyISO(), nivel: "4", por_tercero: "", cuenta_desde: "", cuenta_hasta: "" });
   const [b, setB] = useState(null);
   const cargar = () => api(`/api/contabilidad/balance/?${new URLSearchParams(f)}`).then(setB).catch((e) => setMensaje({ error: e.message }));
   const excel = () => descargar(`/api/contabilidad/balance/?${new URLSearchParams({ ...f, formato: "xlsx" })}`, `balance-prueba-${f.hasta}.xlsx`)
@@ -1852,7 +1856,7 @@ function Firmas() {
 
 function Libros({ setMensaje }) {
   const [tipo, setTipo] = useState("auxiliar");
-  const [f, setF] = useState({ cuenta: "", desde: inicioAnio(), hasta: hoyISO(), agrupar: "mes_tercero", anio: String(new Date().getFullYear()), nivel: "4" });
+  const [f, setF] = useState({ cuenta: "", cuenta_desde: "", cuenta_hasta: "", desde: inicioAnio(), hasta: hoyISO(), agrupar: "mes_tercero", anio: String(new Date().getFullYear()), nivel: "4" });
   const [d, setD] = useState(null);
   const params = (extra = {}) => new URLSearchParams({ ...f, ...extra });
   const cargar = () => api(`/api/contabilidad/libros/${tipo}/?${params()}`).then(setD).catch((e) => setMensaje({ error: e.message }));
@@ -1865,6 +1869,8 @@ function Libros({ setMensaje }) {
           <button key={id} className={tipo === id ? "activa" : ""} onClick={() => (setTipo(id), setD(null))}>{n}</button>)}
       </div>
       <form className="filtros" onSubmit={(e) => (e.preventDefault(), cargar())}>
+        <input className="cuenta-rango" inputMode="numeric" placeholder="Cuenta desde" title="Cuenta desde (ej. 1)" value={f.cuenta_desde} onChange={c("cuenta_desde")} />
+        <input className="cuenta-rango" inputMode="numeric" placeholder="Cuenta hasta" title="Cuenta hasta (ej. 96)" value={f.cuenta_hasta} onChange={c("cuenta_hasta")} />
         {tipo === "auxiliar" && <>
           <input placeholder="Cuenta o grupo (13, 1305, 220505…)" value={f.cuenta} onChange={c("cuenta")} />
           <select value={f.agrupar} onChange={c("agrupar")}>
