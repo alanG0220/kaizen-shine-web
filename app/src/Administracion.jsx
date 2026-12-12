@@ -55,19 +55,32 @@ const CARGAS = [
 ];
 
 function Cargas({ empresa, yo, ir, setMensaje }) {
+  const [abierta, setAbierta] = useState(null);
+  const [buscar, setBuscar] = useState("");
   const modulos = empresa?.modulos || [];
+  const coincide = (c) => !buscar.trim() || `${c.titulo} ${c.ayuda || ""}`.toLowerCase().includes(buscar.trim().toLowerCase());
   const visibles = CARGAS.filter((c) => (c.global ? true : empresa && modulos.includes(c.modulo)));
   return (
     <>
-      <div className="tarjetas-admin">
-        {visibles.map((c) => <Carga key={c.id} carga={c} yo={yo} setMensaje={setMensaje} />)}
+      <div className="lista-cargas">
+        <input className="buscar-carga" type="search" placeholder="Buscar carga (terceros, recetas, saldos…)" value={buscar}
+          onChange={(e) => setBuscar(e.target.value)} />
+        {[...visibles.map((c) => ({ id: c.id, titulo: c.titulo, ayuda: c.ayuda })),
+          ...(empresa && modulos.includes("CONT") ? [{ id: "saldos", titulo: "Saldos iniciales y arranque de la contabilidad",
+            ayuda: "Migración desde World Office, plan de cuentas y saldos iniciales." }] : [])].filter(coincide).map((c) => (
+          <div key={c.id} className={abierta === c.id ? "fila-carga abierta" : "fila-carga"}>
+            <button type="button" className="titulo-carga" onClick={() => setAbierta(abierta === c.id ? null : c.id)} aria-expanded={abierta === c.id}>
+              <span><b>{c.titulo}</b>{c.ayuda && <small>{c.ayuda}</small>}</span><span className="flecha">{abierta === c.id ? "▴" : "▾"}</span>
+            </button>
+            {abierta === c.id && (
+              <div className="cuerpo-carga">
+                {c.id === "saldos" ? <SaldosIniciales setMensaje={setMensaje} />
+                  : <Carga carga={visibles.find((x) => x.id === c.id)} yo={yo} setMensaje={setMensaje} />}
+              </div>
+            )}
+          </div>
+        ))}
       </div>
-      {empresa && modulos.includes("CONT") && (
-        <section className="saldos-iniciales">
-          <h3>Saldos iniciales (arranque de la contabilidad)</h3>
-          <SaldosIniciales setMensaje={setMensaje} />
-        </section>
-      )}
       <p className="sub">
         Importación de ingresos: <button className="enlace" onClick={() => ir("contabilidad", "ventas-pos")}>Contabilidad › Importación de ingresos</button>.
         {" "}Activos fijos: <button className="enlace" onClick={() => ir("contabilidad", "activos")}>Contabilidad › Activos fijos</button>.
