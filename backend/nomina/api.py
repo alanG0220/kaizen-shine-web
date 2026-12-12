@@ -342,3 +342,22 @@ def desprendible(request, pk):
         "devengado": l.devengado, "deducido": l.deducido, "neto": l.neto, "aportes": l.aportes,
         "provisiones": l.provisiones, "costo": l.costo,
     })
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def contrato_empleado(request, pk):
+    """Contrato individual de trabajo en Word (borrador para revisar y firmar) con los datos de la ficha."""
+    from django.http import HttpResponse
+
+    from .contrato import ContratoNoDisponible, generar
+
+    e = _rol(request)
+    obj = _obj(Empleado, e, pk)
+    try:
+        contenido = generar(obj)
+    except ContratoNoDisponible as x:
+        return Response({"error": str(x)}, status=400)
+    r = HttpResponse(contenido, content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    r["Content-Disposition"] = f'attachment; filename="contrato-{obj.documento}.docx"'
+    return r

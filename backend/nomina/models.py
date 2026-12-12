@@ -67,6 +67,7 @@ class Concepto(models.TextChoices):
     INCAPACIDAD = "INC", "Incapacidades"
     VACACIONES_PAGADAS = "VAP", "Vacaciones disfrutadas"
     BONIFICACION = "BON", "Bonificaciones"
+    AUXILIO_EXTRALEGAL = "AEX", "Auxilios extralegales"
     CESANTIAS = "CES", "Cesantías"
     INTERESES = "INT", "Intereses sobre cesantías"
     PRIMA = "PRI", "Prima de servicios"
@@ -149,12 +150,18 @@ class Empleado(models.Model):
     nombres = models.CharField(max_length=120)
     apellidos = models.CharField(max_length=120)
     correo = models.EmailField(blank=True, help_text="Para enviarle el desprendible.")
+    direccion = models.CharField("Dirección de residencia", max_length=200, blank=True)
+    telefono = models.CharField("Teléfono", max_length=40, blank=True)
+    ciudad = models.CharField("Ciudad de residencia", max_length=80, blank=True)
     cargo = models.CharField(max_length=120, blank=True)
+    funciones = models.TextField("Funciones del cargo (para el contrato)", blank=True)
     sede = models.ForeignKey("empresas.Sede", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
                              help_text="Centro de costo.")
     contrato = models.CharField(max_length=3, choices=Contrato.choices, default=Contrato.INDEFINIDO)
     fecha_ingreso = models.DateField()
     fecha_retiro = models.DateField(null=True, blank=True)
+    fecha_fin_contrato = models.DateField("Fin pactado (término fijo)", null=True, blank=True)
+    obra_labor = models.CharField("Obra o labor contratada", max_length=250, blank=True)
     salario = models.DecimalField(max_digits=14, decimal_places=0)
     salario_integral = models.BooleanField(default=False, help_text="Mínimo 13 salarios mínimos; no causa cesantías ni prima.")
     clase_riesgo = models.CharField("Riesgo ARL", max_length=1, choices=Riesgo.choices, default=Riesgo.I)
@@ -171,6 +178,12 @@ class Empleado(models.Model):
     medicina_prepagada = models.DecimalField("Medicina prepagada mensual", max_digits=12, decimal_places=0, default=0)
     intereses_vivienda = models.DecimalField("Intereses de vivienda mensuales", max_digits=12, decimal_places=0, default=0)
     aportes_voluntarios = models.DecimalField("Aportes voluntarios / AFC mensuales", max_digits=12, decimal_places=0, default=0)
+    auxilio_extralegal = models.DecimalField("Auxilio extralegal mensual", max_digits=12, decimal_places=0, default=0,
+                                             help_text="Alimentación, rodamiento, conectividad… pactado en el contrato.")
+    auxilio_extralegal_concepto = models.CharField("Concepto del auxilio", max_length=80, blank=True)
+    auxilio_extralegal_salarial = models.BooleanField(
+        "El auxilio es salario", default=False,
+        help_text="Sin marcar: pactado como no constitutivo de salario (art. 128 CST); cotiza solo lo que supere el 40 % (Ley 1393).")
     activo = models.BooleanField(default=True)
     history = HistoricalRecords()
 

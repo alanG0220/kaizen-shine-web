@@ -111,6 +111,15 @@ def liquidar_empleado(e: Empleado, periodo: Periodo, novedades, p, acumulado_mes
     salariales += r.agregar(D, C.BONIFICACION, "Bonificación salarial", bonos)
     no_salariales = r.agregar(D, C.BONIFICACION, "Pagos no salariales",
                               sum((n.valor for n in novedades if n.tipo == "BNS"), CERO))
+    extralegal = CERO
+    if e.auxilio_extralegal:
+        nombre_aux = e.auxilio_extralegal_concepto or "Auxilio extralegal"
+        extralegal = r.agregar(D, C.AUXILIO_EXTRALEGAL, f"{nombre_aux}{'' if e.auxilio_extralegal_salarial else ' (no salarial)'}",
+                               e.auxilio_extralegal / 30 * trabajados, trabajados, e.auxilio_extralegal)
+        if e.auxilio_extralegal_salarial:
+            salariales += extralegal
+        else:
+            no_salariales += extralegal
     auxilio = CERO
     if not e.salario_integral and e.salario <= 2 * smmlv:
         auxilio = r.agregar(D, C.AUXILIO, "Auxilio de transporte", at / 30 * trabajados, trabajados, at)
@@ -179,7 +188,7 @@ def liquidar_empleado(e: Empleado, periodo: Periodo, novedades, p, acumulado_mes
         P = Clase.PROVISION
         base_vac = diario * remunerados
         if not e.salario_integral:
-            base_prest = base_vac + extras + bonos + auxilio
+            base_prest = base_vac + extras + bonos + auxilio + (extralegal if e.auxilio_extralegal_salarial else CERO)
             ces = r.agregar(P, C.CESANTIAS, "Cesantías (8,33 %)", base_prest / 12, base=base_prest)
             r.agregar(P, C.INTERESES, "Intereses sobre cesantías (12 % anual)", ces * Decimal("0.12"), base=ces)
             r.agregar(P, C.PRIMA, "Prima de servicios (8,33 %)", base_prest / 12, base=base_prest)
@@ -260,11 +269,11 @@ CONTRAPARTIDA = {C.SALUD_EMPLEADOR: C.SALUD_POR_PAGAR, C.PENSION_EMPLEADOR: C.PE
 # ---------------------------------------------------------------------------------------- cuentas automáticas
 # Gasto: cuenta del área del empleado + subcuenta del concepto (PUC, Decreto 2650). No se configuran a mano.
 BASE_AREA = {"ADM": "5105", "VEN": "5205", "COS": "7205"}
-SUBCUENTA_GASTO = {"SAL": "06", "EXT": "15", "AUX": "27", "INC": "24", "VAP": "39", "BON": "48", "CES": "30", "INT": "33",
+SUBCUENTA_GASTO = {"SAL": "06", "EXT": "15", "AUX": "27", "AEX": "45", "INC": "24", "VAP": "39", "BON": "48", "CES": "30", "INT": "33",
                    "PRI": "36", "VAC": "39", "SAE": "69", "PEE": "70", "ARL": "68", "CCF": "72", "ICB": "75", "SEN": "78"}
 NOMBRE_SUBCUENTA = {"03": "Salario integral", "06": "Sueldos", "15": "Horas extras y recargos", "24": "Incapacidades",
                     "27": "Auxilio de transporte", "30": "Cesantías", "33": "Intereses sobre cesantías", "36": "Prima de servicios",
-                    "39": "Vacaciones", "48": "Bonificaciones", "68": "Aportes a riesgos laborales", "69": "Aportes a salud",
+                    "39": "Vacaciones", "45": "Auxilios", "48": "Bonificaciones", "68": "Aportes a riesgos laborales", "69": "Aportes a salud",
                     "70": "Aportes a fondos de pensión", "72": "Aportes cajas de compensación familiar", "75": "Aportes ICBF",
                     "78": "SENA"}
 NOMBRE_CUENTA = {"7205": "Mano de obra directa · sueldos y prestaciones", "2505": "Salarios por pagar"}

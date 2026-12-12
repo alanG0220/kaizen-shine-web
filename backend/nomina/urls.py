@@ -9,6 +9,7 @@ urlpatterns = [
     path("api/nomina/empleados/importar/", api.importar_empleados),
     path("api/nomina/empleados/", api.empleados),
     path("api/nomina/empleados/<int:pk>/", api.empleado),
+    path("api/nomina/empleados/<int:pk>/contrato/", api.contrato_empleado),
     path("api/nomina/periodos/", api.periodos),
     path("api/nomina/periodos/<int:pk>/", api.periodo),
     path("api/nomina/periodos/<int:pk>/novedades/", api.novedades),

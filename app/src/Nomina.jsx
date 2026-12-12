@@ -301,14 +301,20 @@ function Desprendible({ d, cerrar }) {
 // ------------------------------------------------------------------------------------------- empleados
 const CAMPOS_EMPLEADO = [
   ["nombres", "Nombres", "texto", true], ["apellidos", "Apellidos", "texto", true], ["tipo_documento", "Tipo de documento", "tipo_documento"],
-  ["documento", "Documento", "texto", true], ["cargo", "Cargo", "texto"], ["correo", "Correo (desprendibles)", "correo"],
-  ["contrato", "Contrato", "contrato"], ["fecha_ingreso", "Ingreso", "fecha", true], ["fecha_retiro", "Retiro", "fecha"],
+  ["documento", "Documento", "texto", true], ["direccion", "Dirección", "texto"], ["ciudad", "Ciudad", "texto"],
+  ["telefono", "Teléfono", "texto"], ["correo", "Correo (desprendibles)", "correo"], ["cargo", "Cargo", "texto"],
+  ["funciones", "Funciones del cargo (para el contrato)", "texto"],
+  ["contrato", "Contrato", "contrato"], ["fecha_ingreso", "Ingreso", "fecha", true],
+  ["fecha_fin_contrato", "Fin pactado (término fijo)", "fecha"], ["obra_labor", "Obra o labor (contrato por obra)", "texto"],
+  ["fecha_retiro", "Retiro", "fecha"],
   ["salario", "Salario mensual", "dinero", true], ["salario_integral", "Salario integral", "si"], ["clase_riesgo", "Riesgo ARL", "clase_riesgo"],
   ["area", "Área (gasto de administración, ventas o costo)", "area"],
   ["sede", "Centro de costo", "sede"], ["eps", "EPS", "entidad:eps"], ["fondo_pension", "Fondo de pensión", "entidad:pension"],
   ["fondo_cesantias", "Fondo de cesantías", "entidad:cesantias"], ["caja", "Caja (solo si es de otro departamento)", "entidad:caja"], ["pensionado", "Pensionado", "si"],
   ["dependientes", "Tiene dependientes (retención)", "si"], ["medicina_prepagada", "Medicina prepagada mensual", "dinero"],
   ["intereses_vivienda", "Intereses de vivienda mensuales", "dinero"], ["aportes_voluntarios", "Aportes voluntarios / AFC", "dinero"],
+  ["auxilio_extralegal", "Auxilio extralegal mensual", "dinero"], ["auxilio_extralegal_concepto", "Concepto del auxilio (alimentación, rodamiento…)", "texto"],
+  ["auxilio_extralegal_salarial", "El auxilio es salario (sin marcar: no salarial, art. 128 CST)", "si"],
   ["activo", "Activo", "si"],
 ];
 
@@ -320,7 +326,11 @@ function Empleados({ resumen, setMensaje }) {
   useEffect(() => { cargar(); }, []);
   if (!lista) return <p className="vacio">Cargando…</p>;
   const nuevo = { tipo_documento: "13", contrato: "IND", clase_riesgo: "1", area: "ADM", activo: true, salario_integral: false, pensionado: false,
-    dependientes: false, medicina_prepagada: 0, intereses_vivienda: 0, aportes_voluntarios: 0 };
+    dependientes: false, medicina_prepagada: 0, intereses_vivienda: 0, aportes_voluntarios: 0, auxilio_extralegal: 0,
+    auxilio_extralegal_salarial: false };
+  const contrato = (x) => descargar(`/api/nomina/empleados/${x.id}/contrato/`, `contrato-${x.documento}.docx`)
+    .then(() => setMensaje({ ok: `Contrato de ${x.nombre} descargado (Word). Revíselo antes de firmar.` }))
+    .catch((e) => setMensaje({ error: e.message }));
   return (
     <div className="empleados-nomina">
       <div className="barra"><h3>Empleados ({lista.filter((x) => x.activo).length} activos)</h3>
@@ -330,7 +340,7 @@ function Empleados({ resumen, setMensaje }) {
         </span></div>
       {cargando && <CargaEmpleados setMensaje={setMensaje} alTerminar={() => (setCargando(false), cargar())} />}
       {editando && <FichaEmpleado inicial={editando} resumen={resumen} cerrar={() => setEditando(null)}
-        alGuardar={(x) => (setEditando(null), setMensaje({ ok: `${x.nombre} guardado.` }), cargar())} />}
+        alGuardar={(x, nuevo) => (setEditando(null), setMensaje({ ok: `${x.nombre} guardado.` }), cargar(), nuevo && x.contrato !== "APR" && x.contrato !== "APP" && contrato(x))} />}
       <div className="desliza">
         <table className="tabla-nomina">
           <thead><tr><th>Empleado</th><th>Cargo</th><th>Contrato</th><th>Ingreso</th><th>Salario</th><th /></tr></thead>
@@ -340,7 +350,8 @@ function Empleados({ resumen, setMensaje }) {
                 <td><b>{x.nombre}</b><br /><small className="sub">{x.documento}</small></td><td>{x.cargo}</td>
                 <td>{resumen.opciones.contrato.find((c) => c.id === x.contrato)?.nombre}</td><td>{fecha(x.fecha_ingreso)}</td>
                 <td>{pesos(x.salario)}{x.salario_integral ? " (integral)" : ""}</td>
-                <td><button className="secundario" onClick={() => setEditando(x)}>Editar</button></td>
+                <td><button className="secundario" onClick={() => setEditando(x)}>Editar</button>{" "}
+                  <button className="secundario" onClick={() => contrato(x)}>Contrato</button></td>
               </tr>
             ))}
           </tbody>
@@ -460,10 +471,10 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
   async function guardar(e) {
     e.preventDefault();
     const cuerpo = Object.fromEntries(CAMPOS_EMPLEADO.map(([k]) => [k, datos[k] === "" || datos[k] === undefined ? null : datos[k]])
-      .filter(([k, v]) => v !== null || ["fecha_retiro", "sede"].includes(k)));
+      .filter(([k, v]) => v !== null || ["fecha_retiro", "fecha_fin_contrato", "sede"].includes(k)));
     try {
       const x = await enviarJSON(inicial.id ? `/api/nomina/empleados/${inicial.id}/` : "/api/nomina/empleados/", inicial.id ? "PATCH" : "POST", cuerpo);
-      alGuardar(x);
+      alGuardar(x, !inicial.id);
     } catch (err) {
       setErrores({ ...(err.campos || {}), error: err.message });
     }
