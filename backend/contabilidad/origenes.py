@@ -57,11 +57,17 @@ def _periodo_nomina(pk):
 def _produccion(clave):
     from inventario.models import OrdenProduccion
 
+    from inventario.produccion import completar_cuentas
+
     pk, etapa = clave.split("|", 1)
-    o = OrdenProduccion.objects.select_related("empresa").get(pk=pk)
+    o = OrdenProduccion.objects.select_related("empresa", "producto_resultado__producto").get(pk=pk)
+    if o.asiento.filter(etapa=etapa, cuenta__isnull=True).exists():
+        completar_cuentas(o)
+    cuando = o.iniciada if etapa == "inicio" and o.iniciada else o.terminada or o.iniciada
     lineas = [Linea(cuenta=m.cuenta, debito=m.debito, credito=m.credito, descripcion=m.descripcion)
               for m in o.asiento.filter(etapa=etapa).select_related("cuenta")]
-    return Asiento(o.empresa, timezone.localdate(), Clase.PRODUCCION, f"Orden {o.numero} · {etapa}", lineas)
+    return Asiento(o.empresa, timezone.localtime(cuando).date() if cuando else timezone.localdate(), Clase.PRODUCCION,
+                   f"Orden {o.numero} · {etapa}", lineas)
 
 
 def _toma_fisica(pk):
