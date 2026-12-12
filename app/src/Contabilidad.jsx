@@ -4,6 +4,7 @@ import { LiquidacionImpuestos } from "./Impuestos";
 import Exogena from "./Exogena";
 import "./estilos/contabilidad.css";
 import { fechaLocal } from "./fechas";
+import { NuevoSoporte } from "./FacturacionElectronica";
 
 const pesos = (v) => Number(v || 0).toLocaleString("es-CO", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const fecha = (v) => (v ? new Date(`${v}T00:00:00`).toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" }) : "");
@@ -16,7 +17,7 @@ const json = (ruta, metodo, datos) => api(ruta, { method: metodo, body: JSON.str
 /** Menú de Contabilidad por grupos: cada botón abre sus opciones (así el menú no crece con cada módulo). */
 const GRUPOS_CONTABLES = [
   { id: "comprobantes", titulo: "Comprobantes", detalle: "Registrar y consultar",
-    opciones: [["libro", "Comprobantes"], ["nuevo", "+ Comprobante"]] },
+    opciones: [["accesos", "Crear"], ["libro", "Consultar comprobantes"], ["nuevo", "Registro"]] },
   { id: "tesoreria", titulo: "Cartera y bancos", detalle: "Cobros, pagos y conciliación",
     opciones: [["cxc", "Cartera"], ["cxp", "Proveedores"], ["pagos", "Pagos programados"], ["recaudos", "Tarjetas y plataformas"],
       ["conciliacion", "Conciliación bancaria"]] },
@@ -31,7 +32,7 @@ const GRUPOS_CONTABLES = [
 /** Libro contable de la empresa: comprobantes, balance de prueba, auxiliares, cierre de meses. Los saldos iniciales y la migración están en Administración › Cargas masivas. */
 export default function Contabilidad({ empresa, inicial }) {
   const [r, setR] = useState(null);
-  const [vista, setVista] = useState(inicial || "libro");
+  const [vista, setVista] = useState(inicial || "accesos");
   const [borrador, setBorrador] = useState(null); // recibo o egreso armado desde cartera o proveedores
   const [mensaje, setMensaje] = useState(null);
   const [recarga, setRecarga] = useState(0);
@@ -69,6 +70,8 @@ export default function Contabilidad({ empresa, inicial }) {
       </div>
       {mensaje?.error && <p className="error">{mensaje.error}</p>}
       {mensaje?.ok && <p className="aviso-ok">{mensaje.ok}</p>}
+      {vista === "accesos" && <AccesosComprobantes crear={(clase) => (setBorrador({ k: Math.random(), clase }), setVista("nuevo"), setMensaje(null))}
+        ir={(v) => (setVista(v), setMensaje(null))} />}
       {vista === "libro" && <Libro resumen={r} setMensaje={setMensaje} />}
       {vista === "nuevo" && <Nuevo key={borrador?.k || "vacio"} inicial={borrador} setMensaje={setMensaje}
         alGuardar={() => (setVista("libro"), setBorrador(null), recargar())} />}
@@ -211,7 +214,8 @@ function BuscaTercero({ valor, alElegir }) {
   );
 }
 
-const CLASES_A_MANO = [["MAN", "Comprobante contable"], ["RC", "Recibo de caja"], ["CE", "Comprobante de egreso"]];
+const CLASES_A_MANO = [["MAN", "Comprobante contable"], ["RC", "Recibo de caja"], ["CE", "Comprobante de egreso"],
+  ["FCO", "Factura de compra"], ["DS", "Documento soporte (no obligado a facturar)"]];
 const AYUDA_CLASE = {
   RC: "Entra dinero: débito a caja o bancos (11) y crédito a la cuenta del cliente con su documento cruce.",
   CE: "Sale dinero: débito a la cuenta del proveedor con su documento cruce y crédito a caja o bancos (11).",
@@ -577,6 +581,125 @@ function PagosProgramados({ puede, setMensaje, armar, irFormatos }) {
   );
 }
 
+/** Accesos directos del botón Comprobantes, como en SIIGO: se elige qué crear con una tarjeta. */
+const ACCESOS = [
+  ["MAN", "📘", "Comprobante contable", "Notas, ajustes y reclasificaciones"],
+  ["RC", "🧾", "Recibo de caja", "Cobros a clientes, cruzados con su cartera"],
+  ["CE", "💸", "Comprobante de egreso", "Pagos a proveedores y gastos"],
+  ["FCO", "🛒", "Factura de compra o gasto", "Por inventario, activo fijo o cuenta contable"],
+  ["DS", "📄", "Documento soporte", "Compras a no obligados a facturar (DIAN)"],
+];
+
+function AccesosComprobantes({ crear, ir }) {
+  return (
+    <div className="tarjeta accesos-comprobantes">
+      <h4>¿Qué desea registrar?</h4>
+      <div className="rejilla-accesos">
+        {ACCESOS.map(([clase, icono, titulo, detalle]) => (
+          <button key={clase} type="button" className="acceso" onClick={() => crear(clase)}>
+            <span className="icono" aria-hidden="true">{icono}</span><b>{titulo}</b><small>{detalle}</small>
+          </button>
+        ))}
+        <button type="button" className="acceso" onClick={() => ir("libro")}>
+          <span className="icono" aria-hidden="true">🔎</span><b>Consultar comprobantes</b><small>Buscar, imprimir y anular</small></button>
+        <button type="button" className="acceso" onClick={() => ir("ventas-pos")}>
+          <span className="icono" aria-hidden="true">⬆️</span><b>Importar ingresos</b><small>Reportes de ventas de otros POS</small></button>
+      </div>
+    </div>
+  );
+}
+
+/** Factura de compra manual: líneas por producto (entra al inventario) o por gasto/cuenta; IVA, retenciones y por pagar. */
+function FacturaCompra({ selector, setMensaje, alGuardar }) {
+  const linea = (tipo = "producto") => ({ k: Math.random(), tipo, producto: null, cuenta: null, descripcion: "", cantidad: "1", valor: "",
+    descuento: "", iva: "0" });
+  const [f, setF] = useState({ tercero: null, prefijo: "", consecutivo: "", fecha: hoyISO(), vence: "", forma: "credito", cuenta_pago: null,
+    iva_incluido: false, concepto: "COMPRAS_GENERALES", retenciones: true });
+  const [lineas, setLineas] = useState([linea()]);
+  const [meta, setMeta] = useState({ productos: [], conceptos: [] });
+  const [vista, setVista] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  useEffect(() => { api("/api/contabilidad/compras/").then(setMeta).catch(() => {}); }, []);
+  const buscarProductos = (q) => api(`/api/contabilidad/compras/?q=${encodeURIComponent(q)}`).then((m) => setMeta((x) => ({ ...x, productos: m.productos })));
+  const cambia = (i, cambios) => (setLineas(lineas.map((l, j) => (j === i ? { ...l, ...cambios } : l))), setVista(null));
+  const cuerpo = (registrar) => ({
+    tercero: f.tercero?.id, numero: `${f.prefijo}${f.prefijo && f.consecutivo ? "-" : ""}${f.consecutivo}`, fecha: f.fecha, vence: f.vence || null,
+    forma: f.forma, cuenta_pago: f.cuenta_pago?.id, iva_incluido: f.iva_incluido, concepto: f.concepto, retenciones: f.retenciones, registrar,
+    lineas: lineas.filter((l) => l.producto || l.cuenta).map((l) => (l.tipo === "producto"
+      ? { producto: l.producto.id, cantidad: l.cantidad, costo: l.valor, descuento: l.descuento, iva: l.iva }
+      : { cuenta: l.cuenta.id, descripcion: l.descripcion, cantidad: l.cantidad, valor: l.valor, descuento: l.descuento, iva: l.iva })),
+  });
+  const enviar = (registrar) => {
+    setOcupado(true);
+    json("/api/contabilidad/compras/", "POST", cuerpo(registrar))
+      .then((r) => (registrar ? (setMensaje({ ok: `Se registró la factura de compra ${r.numero}.` }), alGuardar()) : setVista(r)))
+      .catch((e) => setMensaje({ error: e.message })).finally(() => setOcupado(false));
+  };
+  const c = (k) => (e) => (setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }), setVista(null));
+  return (
+    <div className="tarjeta nuevo-comprobante factura-compra">
+      <div className="cabecera">
+        {selector}
+        <label>Fecha<input type="date" value={f.fecha} onChange={c("fecha")} /></label>
+        <label>Proveedor<BuscaTercero valor={f.tercero} alElegir={(x) => (setF({ ...f, tercero: x }), setVista(null))} /></label>
+        <label>Factura del proveedor<span className="fila"><input placeholder="Prefijo" value={f.prefijo} onChange={c("prefijo")} style={{ width: "6rem" }} />
+          <input placeholder="Consecutivo" value={f.consecutivo} onChange={c("consecutivo")} /></span></label>
+        <label>Forma de pago<select value={f.forma} onChange={c("forma")}><option value="credito">Crédito</option><option value="contado">Contado</option></select></label>
+        {f.forma === "credito"
+          ? <label>Vence<input type="date" value={f.vence} onChange={c("vence")} /></label>
+          : <label>Pagado desde (caja o banco)<BuscaCuenta valor={f.cuenta_pago} alElegir={(x) => (setF({ ...f, cuenta_pago: x }), setVista(null))} /></label>}
+        <label>Concepto de retención<select value={f.concepto} onChange={c("concepto")}>
+          {(meta.conceptos.length ? meta.conceptos : [{ codigo: "COMPRAS_GENERALES", nombre: "Compras generales" }])
+            .map((x) => <option key={x.codigo} value={x.codigo}>{x.nombre}</option>)}</select></label>
+        <label className="campo-si"><input type="checkbox" checked={f.retenciones} onChange={c("retenciones")} />Calcular retenciones</label>
+        <label className="campo-si"><input type="checkbox" checked={f.iva_incluido} onChange={c("iva_incluido")} />IVA incluido en el valor</label>
+      </div>
+      <datalist id="productos-compra">{meta.productos.map((p) => <option key={p.id} value={p.nombre} />)}</datalist>
+      <table className="tabla-contable editable">
+        <thead><tr><th>Tipo</th><th>Producto o cuenta</th><th>Descripción</th><th className="num">Cant.</th><th className="num">Valor unitario</th>
+          <th className="num">Descuento</th><th className="num">IVA %</th><th className="num">Total</th><th /></tr></thead>
+        <tbody>{lineas.map((l, i) => (
+          <tr key={l.k}>
+            <td><select value={l.tipo} onChange={(e) => cambia(i, { tipo: e.target.value, producto: null, cuenta: null })}>
+              <option value="producto">Producto (inventario)</option><option value="activo">Activo fijo</option><option value="cuenta">Gasto / cuenta contable</option></select></td>
+            <td>{l.tipo === "producto" ? (
+              <input list="productos-compra" placeholder="Buscar producto" defaultValue={l.producto?.nombre || ""} onChange={(e) => {
+                const p = meta.productos.find((x) => x.nombre === e.target.value);
+                if (p) cambia(i, { producto: p, valor: l.valor || String(Math.round(Number(p.costo || 0))) });
+                else if (e.target.value.length >= 2) buscarProductos(e.target.value);
+              }} />
+            ) : <BuscaCuenta valor={l.cuenta} alElegir={(x) => cambia(i, { cuenta: x })} />}</td>
+            <td><input value={l.descripcion} onChange={(e) => cambia(i, { descripcion: e.target.value })} placeholder={l.producto?.unidad || ""} /></td>
+            <td><input className="num" inputMode="decimal" value={l.cantidad} onChange={(e) => cambia(i, { cantidad: e.target.value })} /></td>
+            <td><input className="num" inputMode="decimal" value={l.valor} onChange={(e) => cambia(i, { valor: e.target.value })} /></td>
+            <td><input className="num" inputMode="decimal" value={l.descuento} onChange={(e) => cambia(i, { descuento: e.target.value })} /></td>
+            <td><select value={l.iva} onChange={(e) => cambia(i, { iva: e.target.value })}><option value="0">0</option><option value="5">5</option><option value="19">19</option></select></td>
+            <td className="num">{pesos(Number(l.cantidad || 0) * Number(l.valor || 0) - Number(l.descuento || 0))}</td>
+            <td><button type="button" className="enlace" onClick={() => (setLineas(lineas.filter((_, j) => j !== i)), setVista(null))}>✕</button></td>
+          </tr>))}
+          <tr><td colSpan={9}><button type="button" className="enlace" onClick={() => setLineas([...lineas, linea()])}>+ Línea</button></td></tr>
+        </tbody>
+      </table>
+      <p className="ayuda">El activo fijo se causa a su cuenta 15; regístrelo además en Activos fijos para depreciarlo.</p>
+      {vista && (
+        <div className="vista-compra">
+          <h4>Asiento que se registrará</h4>
+          <table className="tabla-contable"><thead><tr><th>Cuenta</th><th>Detalle</th><th className="num">Débito</th><th className="num">Crédito</th></tr></thead>
+            <tbody>{vista.lineas.map((x, i) => <tr key={i}><td>{x.cuenta}</td><td>{x.descripcion}</td>
+              <td className="num">{Number(x.debito) ? pesos(x.debito) : ""}</td><td className="num">{Number(x.credito) ? pesos(x.credito) : ""}</td></tr>)}</tbody></table>
+          <p>Base {pesos(vista.base)} · IVA {pesos(vista.iva)} · Retenciones {pesos(vista.retenciones)} · <b>Por pagar {pesos(vista.por_pagar)}</b>
+            {vista.inventario ? ` · ${vista.inventario} producto(s) entran al inventario` : ""}</p>
+          {vista.avisos.map((a) => <p key={a} className="ayuda">⚠ {a}</p>)}
+        </div>
+      )}
+      <div className="acciones">
+        <button type="button" className="secundario" disabled={ocupado} onClick={() => enviar(false)}>Ver asiento</button>
+        <button type="button" disabled={ocupado || !vista} onClick={() => enviar(true)} title={vista ? "" : "Primero revise el asiento"}>Registrar factura de compra</button>
+      </div>
+    </div>
+  );
+}
+
 function Nuevo({ inicial, setMensaje, alGuardar }) {
   const vacia = () => ({ k: Math.random(), cuenta: null, tercero: null, descripcion: "", debito: "", credito: "", documento: "", vence: "" });
   const [cab, setCab] = useState({ clase: inicial?.clase || "MAN", fecha: hoyISO(), descripcion: inicial?.descripcion || "" });
@@ -609,6 +732,24 @@ function Nuevo({ inicial, setMensaje, alGuardar }) {
       setMensaje({ error: err.message });
     }
   }
+  const selector = (
+    <label>Comprobante<select value={cab.clase} onChange={(e) => setCab({ ...cab, clase: e.target.value })}>
+      {CLASES_A_MANO.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
+  );
+  if (cab.clase === "FCO") return <FacturaCompra selector={selector} setMensaje={setMensaje} alGuardar={alGuardar} />;
+  if (cab.clase === "DS") {
+    return (
+      <div className="tarjeta nuevo-comprobante">
+        <div className="cabecera">{selector}</div>
+        <p className="ayuda">Compra a quien no está obligado a facturar: la empresa emite el documento soporte electrónico ante la DIAN y,
+          si lleva la contabilidad en Kaizen, queda causado.</p>
+        <NuevoSoporte ocupado={false} cerrar={() => setCab({ ...cab, clase: "MAN" })}
+          emitir={(cuerpo) => api("/api/fe/documentos-soporte/", { method: "POST", body: JSON.stringify(cuerpo) })
+            .then((x) => (setMensaje({ ok: `Documento soporte ${x.numero}: ${x.estado_nombre.toLowerCase()}.` }), alGuardar()))
+            .catch((e) => setMensaje({ error: e.message }))} />
+      </div>
+    );
+  }
   return (
     <form className="tarjeta nuevo-comprobante" onSubmit={guardar}>
       <div className="cabecera">
@@ -617,7 +758,7 @@ function Nuevo({ inicial, setMensaje, alGuardar }) {
         <label>Fecha<input type="date" required value={cab.fecha} onChange={(e) => setCab({ ...cab, fecha: e.target.value })} /></label>
         <label>Descripción<input required value={cab.descripcion} onChange={(e) => setCab({ ...cab, descripcion: e.target.value })} maxLength={300} /></label>
       </div>
-      {AYUDA_CLASE[cab.clase] && <p className="ayuda">{AYUDA_CLASE[cab.clase]}{inicial ? " Puede cambiar los valores para abonos parciales." : ""}</p>}
+      {AYUDA_CLASE[cab.clase] && <p className="ayuda">{AYUDA_CLASE[cab.clase]}{inicial?.lineas ? " Puede cambiar los valores para abonos parciales." : ""}</p>}
       <table className="tabla-contable editable">
         <thead><tr><th>Cuenta</th><th>Tercero</th><th>Detalle</th><th>Documento cruce</th><th>Vence</th><th className="num">Débito</th><th className="num">Crédito</th><th /></tr></thead>
         <tbody>

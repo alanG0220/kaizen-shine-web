@@ -1297,3 +1297,39 @@ def auditoria(request):
     except (ValueError, AssertionError):
         return _error("Indique el año y el mes.")
     return Response(auditar(e, anio, mes))
+
+
+# --------------------------------------------------------------------------- factura de compra manual
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+def compras(request):
+    """GET ?q=: productos activos para las líneas de inventario y conceptos de retención.
+    POST {tercero, numero, fecha, vence, forma: credito|contado, cuenta_pago, iva_incluido, centro_costo, concepto,
+    retenciones, lineas: [{producto, cantidad, costo} | {cuenta, descripcion, cantidad, valor}] con {iva, descuento},
+    registrar}: sin «registrar» devuelve la vista previa del asiento."""
+    from . import compras as CO
+
+    e = _empresa(request)
+    if request.method == "GET":
+        from inventario.models import ProductoEmpresa
+        from tributario.models import ConceptoRetencion
+
+        q = request.query_params.get("q", "").strip()
+        productos = ProductoEmpresa.objects.filter(empresa=e, activo=True).select_related("producto", "producto__unidad")
+        if q:
+            productos = productos.filter(Q(producto__nombre__icontains=q) | Q(codigo_programa__icontains=q))
+        conceptos = {}
+        for c in ConceptoRetencion.objects.order_by("-tabla__vigente_desde").values("codigo", "nombre"):
+            conceptos.setdefault(c["codigo"], c["nombre"])
+        return Response({"productos": [{"id": p.id, "nombre": p.producto.nombre, "unidad": p.producto.unidad.nombre,
+                                        "costo": p.costo_promedio} for p in productos[:30]],
+                         "conceptos": [{"codigo": k, "nombre": v} for k, v in sorted(conceptos.items(), key=lambda x: x[1])]})
+    try:
+        if request.data.get("registrar"):
+            comp = CO.registrar(e, request.data, request.user)
+            return Response({"id": comp.id, "numero": f"{comp.clase}-{comp.numero}"}, status=201)
+        return Response(CO.vista(CO.armar(e, request.data)))
+    except S.ErrorContable as err:
+        return _error(err)
+    except ValueError as err:
+        return _error(err)

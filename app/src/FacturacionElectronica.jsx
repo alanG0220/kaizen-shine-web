@@ -418,7 +418,7 @@ function BuscaCuentaFE({ alElegir }) {
 }
 
 /** Compra a un no obligado a facturar (persona natural, no residente…): la empresa emite el documento soporte. */
-function NuevoSoporte({ ocupado, cerrar, emitir }) {
+export function NuevoSoporte({ ocupado, cerrar, emitir }) {
   const [d, setD] = useState(null);
   const [vendedor, setVendedor] = useState(null);
   const [q, setQ] = useState("");

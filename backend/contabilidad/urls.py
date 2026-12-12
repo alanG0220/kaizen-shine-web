@@ -14,6 +14,7 @@ urlpatterns = [
     path("api/contabilidad/cuentas-terceros/", api.cuentas_terceros),
     path("api/contabilidad/archivo-pago/", api.archivo_pago),
     path("api/contabilidad/consolidado/", api.consolidado),
+    path("api/contabilidad/compras/", api.compras),
     path("api/contabilidad/auditoria/", api.auditoria),
     path("api/contabilidad/terceros/", api.terceros),
     path("api/contabilidad/comprobantes/", api.comprobantes),

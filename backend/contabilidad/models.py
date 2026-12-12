@@ -25,6 +25,7 @@ class Clase(models.TextChoices):
     BANCOS = "NBA", "Notas bancarias (conciliación)"
     RECIBO = "RC", "Recibo de caja"
     EGRESO = "CE", "Comprobante de egreso"
+    COMPRA = "FCO", "Factura de compra"
 
 
 class Periodo(models.Model):
