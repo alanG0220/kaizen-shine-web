@@ -10,3 +10,10 @@
 .administracion .fila-form { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
 .administracion input.num { width: 90px; text-align: right; }
 .administracion textarea { width: 100%; min-height: 70px; }
+
+/* El selector de archivo no se sale de su tarjeta ni tapa la de al lado */
+.administracion .tarjetas-admin > * { min-width: 0; overflow: hidden; }
+.administracion .tarjetas-admin input[type="file"],
+.administracion .saldos-iniciales input[type="file"],
+.arranque input[type="file"] { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
+.administracion .saldos-iniciales { margin-top: 1.5rem; }
