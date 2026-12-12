@@ -691,9 +691,9 @@ function Contratos({ setMensaje }) {
   const calcular = () => enviarJSON(`/api/nomina/empleados/${liq.id}/liquidacion-contrato/`, "POST", cuerpo())
     .then((r) => setLiq({ ...liq, resultado: r })).catch((e) => setMensaje({ error: e.message }));
   const pdf = (registrar) => {
-    if (registrar && !confirm(`¿Registrar el retiro de ${liq.empleado} el ${liq.retiro}? Queda inactivo y no entra a las próximas nóminas.`)) return;
+    if (registrar && !confirm(`¿Registrar el retiro de ${liq.empleado} el ${liq.retiro}? Se contabiliza el comprobante de liquidación y el empleado queda inactivo.`)) return;
     descargarPost(`/api/nomina/empleados/${liq.id}/liquidacion-contrato/`, cuerpo({ formato: "pdf", registrar_retiro: registrar }), `liquidacion-${liq.id}.pdf`)
-      .then(() => (registrar ? (setMensaje({ ok: `Retiro de ${liq.empleado} registrado. Liquidación descargada.` }), setLiq(null), cargar()) : null))
+      .then(() => (registrar ? (setMensaje({ ok: `Retiro de ${liq.empleado} registrado y contabilizado en el comprobante de liquidación (Contabilidad › Comprobantes). Liquidación descargada.` }), setLiq(null), cargar()) : null))
       .catch((e) => setMensaje({ error: e.message }));
   };
   return (

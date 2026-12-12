@@ -15,7 +15,7 @@ class Clase(models.TextChoices):
     CAUSACION = "CAU", "Causación de compras"
     POS = "POS", "Venta POS"
     FACTURACION = "FAC", "Facturación de venta"
-    NOMINA = "NOM", "Nómina"
+    NOMINA = "NOM", "Comprobante de nómina"
     PRODUCCION = "PRO", "Producción e inventario"
     SALDOS_INICIALES = "INI", "Saldos iniciales"
     ANULACION = "ANU", "Anulación (reverso)"
@@ -26,6 +26,7 @@ class Clase(models.TextChoices):
     RECIBO = "RC", "Recibo de caja"
     EGRESO = "CE", "Comprobante de egreso"
     COMPRA = "FCO", "Factura de compra"
+    LIQUIDACION = "LIQ", "Comprobante de liquidación de contrato"
 
 
 class Periodo(models.Model):

@@ -534,8 +534,18 @@ def liquidacion_contrato(request, pk):
     except (ErrorPrestaciones, ValueError, ErrorModelo) as x:
         return Response({"error": " ".join(getattr(x, "messages", [str(x)])) or "Datos no válidos."}, status=400)
     if d.get("registrar_retiro"):
-        obj.fecha_retiro, obj.activo = retiro, False
-        obj.save(update_fields=["fecha_retiro", "activo"])
+        from contabilidad.servicios import ErrorContable
+
+        from .prestaciones import contabilizar_liquidacion
+
+        try:
+            with transaction.atomic():
+                comp = contabilizar_liquidacion(obj, r, request.user)
+                obj.fecha_retiro, obj.activo = retiro, False
+                obj.save(update_fields=["fecha_retiro", "activo"])
+        except ErrorContable as x:
+            return Response({"error": f"No se registró el retiro: {x}"}, status=400)
+        r["comprobante"] = f"{comp.clase}-{comp.numero}" if comp else None
     if d.get("formato") == "pdf":
         return _pdf(liquidacion_contrato_pdf(e, r), f"liquidacion-{obj.documento}-{retiro}.pdf")
     return Response(r)

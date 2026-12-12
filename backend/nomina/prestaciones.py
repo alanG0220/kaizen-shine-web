@@ -210,3 +210,100 @@ def contratos(empresa, hoy=None):
         filas.append({"id": e.id, "empleado": e.nombre, "documento": e.documento, "cargo": e.cargo, "contrato": e.get_contrato_display(),
                       "tipo": e.contrato, "ingreso": e.fecha_ingreso, "fin": e.fecha_fin_contrato, "salario": e.salario, "alerta": alerta})
     return sorted(filas, key=lambda f: (not f["alerta"], f["empleado"]))
+
+
+# --------------------------------------------------------------------------- comprobante de liquidación
+# Cada concepto de la liquidación: (concepto de gasto, concepto del pasivo consolidado o None)
+CONCEPTOS_LIQ = [("Salario pendiente", "SAL", None), ("Auxilio de transporte pendiente", "AUX", None),
+                 ("Prima de servicios", "PRI", "PRP"), ("Cesantías", "CES", "CEP"), ("Intereses sobre cesantías", "INT", "INP"),
+                 ("Vacaciones compensadas", "VAC", "VCP"), ("Indemnización", "IND", None)]
+
+
+def asiento_liquidacion(e: Empleado, r):
+    """
+    Líneas del comprobante de liquidación:
+    - prima, cesantías, intereses y vacaciones se cargan primero contra su pasivo consolidado (lo que la nómina fue
+      provisionando a nombre del empleado); lo que falte, al gasto del área;
+    - salario y auxilio pendientes, al gasto; la indemnización, a «Indemnizaciones laborales» (5105/5205/7205 60);
+    - salud y pensión del salario pendiente, a la EPS y al fondo del empleado;
+    - el neto, a salarios por pagar a nombre del empleado (se paga con un comprobante de egreso o el archivo del banco).
+    """
+    from contabilidad.models import Movimiento
+    from contabilidad.servicios import ErrorContable, Linea
+
+    from .documentos import tercero_de
+    from .liquidar import BASE_AREA, NOMBRE_PASIVO, NOMBRE_SUBCUENTA, PASIVO, SUBCUENTA_GASTO, _Cuentas, _entidad
+    from .models import ConfiguracionNomina
+
+    cuentas = _Cuentas(e.empresa, True)
+    config = ConfiguracionNomina.objects.filter(empresa=e.empresa).first()
+    tercero = tercero_de(e)
+    base_area = BASE_AREA.get(e.area, "5105")
+    lineas = []
+
+    def cuenta_gasto(concepto):
+        sub = "60" if concepto == "IND" else ("03" if concepto == "SAL" and e.salario_integral else SUBCUENTA_GASTO[concepto])
+        c, _ = cuentas.subcuenta(base_area + sub, "Indemnizaciones laborales" if sub == "60" else NOMBRE_SUBCUENTA.get(sub, sub))
+        return c
+
+    def cuenta_pasivo(concepto):
+        codigo = PASIVO[concepto]
+        ent = _entidad(concepto, e, config)
+        if ent and (ent[1] or "").strip():
+            aux = cuentas.auxiliar(codigo, ent[1])
+            if aux and aux[0]:
+                return aux[0]
+        c, _ = cuentas.subcuenta(codigo, NOMBRE_PASIVO[codigo])
+        return c
+
+    def disponible(cuenta):
+        """Lo provisionado en el pasivo a nombre del empleado (y lo provisionado sin tercero, de nóminas anteriores)."""
+        qs = Movimiento.objects.filter(comprobante__empresa=e.empresa, cuenta=cuenta)
+        propio = qs.filter(tercero=tercero).aggregate(d=Sum("debito"), c=Sum("credito"))
+        comun = qs.filter(tercero__isnull=True).aggregate(d=Sum("debito"), c=Sum("credito"))
+        return max(((propio["c"] or CERO) - (propio["d"] or CERO)) + max((comun["c"] or CERO) - (comun["d"] or CERO), CERO), CERO)
+
+    for linea in r["lineas"]:
+        concepto = next(((g, p) for nombre, g, p in CONCEPTOS_LIQ if linea["concepto"].startswith(nombre)), None)
+        if concepto is None:
+            raise ErrorContable(f"No sé a qué cuenta va «{linea['concepto']}».")
+        gasto, pasivo = concepto
+        valor, desc = Decimal(linea["valor"]), f"{linea['concepto']} · {e.nombre}"[:300]
+        if pasivo:
+            cp = cuenta_pasivo(pasivo)
+            usar = min(valor, disponible(cp)) if cp else CERO
+            if usar:
+                lineas.append(Linea(cuenta=cp, debito=usar, tercero=tercero, descripcion=desc))
+            valor -= usar
+        if valor:
+            cg = cuenta_gasto(gasto)
+            if cg is None:
+                raise ErrorContable(f"Falta la cuenta de gasto {base_area} para «{linea['concepto']}».")
+            lineas.append(Linea(cuenta=cg, debito=valor, tercero=tercero, descripcion=desc))
+    for d in r["deducciones"]:
+        concepto = "SAP" if d["concepto"].startswith("Salud") else "PEP"
+        cp = cuenta_pasivo(concepto)
+        if cp is None:
+            raise ErrorContable(f"Falta la cuenta de {d['concepto']}.")
+        lineas.append(Linea(cuenta=cp, credito=Decimal(d["valor"]), tercero=tercero, descripcion=f"{d['concepto']} · {e.nombre}"[:300]))
+    spp = cuenta_pasivo("SPP")
+    if spp is None:
+        raise ErrorContable("Falta la cuenta de salarios por pagar (250505).")
+    lineas.append(Linea(cuenta=spp, credito=Decimal(r["neto"]), tercero=tercero, documento=f"LIQ-{e.documento}",
+                        descripcion=f"Liquidación final por pagar · {e.nombre}"[:300]))
+    return lineas
+
+
+def contabilizar_liquidacion(e: Empleado, r, usuario=None):
+    """Registra el comprobante de liquidación (si la empresa lleva la contabilidad en Kaizen). Devuelve el comprobante o None."""
+    from contabilidad.models import Clase, Comprobante
+    from contabilidad.servicios import contabilizar, lleva_contabilidad
+
+    if not lleva_contabilidad(e.empresa):
+        return None
+    origen = f"nomina.liquidacion:{e.pk}:{r['retiro']:%Y%m%d}"
+    previo = Comprobante.objects.filter(empresa=e.empresa, origen=origen, estado=Comprobante.Estado.CONTABILIZADO).first()
+    if previo:
+        return previo
+    return contabilizar(e.empresa, r["retiro"], Clase.LIQUIDACION, asiento_liquidacion(e, r),
+                        f"Liquidación de contrato · {e.nombre} · {r['motivo']}"[:300], origen=origen, usuario=usuario)

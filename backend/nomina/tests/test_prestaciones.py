@@ -58,3 +58,39 @@ class PrestacionesTest(TestCase):
         if not ParametroAnual.objects.filter(anio=2030).exists():
             r = c.get("/api/nomina/prestaciones/", {"tipo": "prima", "corte": "2030-06-30"})
             self.assertEqual(r.status_code, 400)
+
+
+class ComprobanteLiquidacionTest(TestCase):
+    """Al registrar el retiro se contabiliza el comprobante de liquidación contra lo provisionado por la nómina."""
+
+    def test_contabiliza_contra_las_provisiones(self):
+        from contabilidad.models import Comprobante
+        from empresas import puc
+
+        org = P.org()
+        e = P.empresa(org, "900111222", programa="KAI")
+        puc.aplicar(e)
+        P.usuario("conta", org, accesos=[(e, "CON")])
+        c = P.cliente("conta", e)
+        c.put("/api/nomina/configuracion/", {"arl": "ARL Sura", "caja": "Comfenalco Cartagena"}, format="json")
+        x = c.post("/api/nomina/empleados/", {"nombres": "Pedro", "apellidos": "Ficticio", "documento": "1000000009",
+                                              "fecha_ingreso": "2026-12-01", "salario": "2000000", "eps": "Sanitas",
+                                              "fondo_pension": "Porvenir", "fondo_cesantias": "Porvenir"}, format="json").data
+        p = c.post("/api/nomina/periodos/", {"tipo": "MEN", "anio": 2026, "mes": 12}, format="json").data
+        c.post(f"/api/nomina/periodos/{p['id']}/liquidar/")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(c.post(f"/api/nomina/periodos/{p['id']}/aprobar/").data["estado"], "APR")
+        r = c.post(f"/api/nomina/empleados/{x['id']}/liquidacion-contrato/",
+                   {"retiro": "2026-12-31", "motivo": "SJC", "dias_salario": 0, "registrar_retiro": True}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        comp = Comprobante.objects.get(clase="LIQ")
+        self.assertEqual(r.data["comprobante"], f"LIQ-{comp.numero}")
+        movs = list(comp.movimientos.select_related("cuenta"))
+        self.assertEqual(sum(m.debito for m in movs), sum(m.credito for m in movs))
+        # la prima de diciembre ya estaba provisionada en la 252005: se carga allí, no otra vez al gasto
+        self.assertTrue(any(m.cuenta.codigo.startswith("252005") and m.debito for m in movs))
+        self.assertTrue(any(m.cuenta.codigo.startswith("510560") for m in movs))  # indemnización
+        self.assertTrue(any(m.cuenta.codigo.startswith("250505") and m.credito == D(r.data["neto"]) for m in movs))
+        from nomina.models import Empleado
+
+        self.assertFalse(Empleado.objects.get(pk=x["id"]).activo)
