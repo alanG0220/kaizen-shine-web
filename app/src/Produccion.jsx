@@ -21,8 +21,8 @@ const TOLERANCIA = 5; // % de desviación frente a la receta estándar que se ma
  * realmente usadas (rendimientos) y al terminarla la cantidad obtenida. Las desviaciones y la merma
  * quedan medidas, y el inventario pasa de materia prima a en proceso y a producto terminado.
  */
-export default function Produccion({ empresa }) {
-  const [vista, setVista] = useState("ordenes");
+export default function Produccion({ empresa, inicial }) {
+  const [vista, setVista] = useState(inicial || "ordenes");
   const [mensaje, setMensaje] = useState(null);
   const [recarga, setRecarga] = useState(0);
   const listo = (texto) => (setMensaje({ ok: texto }), setRecarga((n) => n + 1));

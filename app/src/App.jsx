@@ -22,6 +22,7 @@ import Produccion from "./Produccion";
 import AuditoriaCaja from "./InformeCaja";
 import Tareas from "./Tareas";
 import Portal from "./Portal";
+import Reportes from "./Reportes";
 
 const pesos = (v) =>
   Number(v || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
@@ -223,6 +224,7 @@ export default function App() {
     ...(!yo.cliente ? [{ id: "tareas", nombre: "Tareas" }] : []),
     { id: "documentos", nombre: "Causación automática DIAN", modulo: "CONT" },
     ...(!yo.cliente ? [{ id: "contabilidad", nombre: "Contabilidad", modulo: "CONT" }] : []),
+    ...(!yo.cliente && ["Administrador", "Contador", "Auxiliar"].includes(empresa?.rol) ? [{ id: "reportes", nombre: "Reportes" }] : []),
     { id: "productos", nombre: "Productos", modulo: "COST" },
     { id: "produccion", nombre: "Producción", modulo: "COST" },
     { id: "caja", nombre: "Caja", modulo: "POS" },
@@ -293,15 +295,17 @@ export default function App() {
         ) : vistaActual === "productividad" ? (
           <Productividad key={empresa.id} empresa={empresa} />
         ) : vistaActual === "produccion" ? (
-          <Produccion key={empresa.id} empresa={empresa} />
+          <Produccion key={`${empresa.id}-${subvista || ""}`} empresa={empresa} inicial={subvista} />
         ) : vistaActual === "cocina" ? (
           <Cocina key={empresa.id} />
         ) : vistaActual === "caja" ? (
           <Caja key={empresa.id} empresa={empresa} />
         ) : vistaActual === "auditoria-caja" ? (
           <AuditoriaCaja key={empresa.id} empresa={empresa} />
+        ) : vistaActual === "reportes" ? (
+          <Reportes key={empresa.id} pestanas={pestanas} ir={(id, sub) => (setSubvista(sub || null), setVista(id))} />
         ) : vistaActual === "nomina" ? (
-          <Nomina key={empresa.id} empresa={empresa} />
+          <Nomina key={`${empresa.id}-${subvista || ""}`} empresa={empresa} inicial={subvista} />
         ) : vistaActual === "fe" ? (
           <FacturacionElectronica key={empresa.id} empresa={empresa} />
         ) : vistaActual === "contabilidad" ? (

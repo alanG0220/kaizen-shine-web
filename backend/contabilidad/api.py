@@ -1349,3 +1349,24 @@ def informe_gerencial(request):
         return _error("La meta de crecimiento va en porcentaje, por ejemplo 12.")
     cuentas = [c.strip() for c in (request.query_params.get("cuentas") or "").split(",") if c.strip().isdigit()]
     return _xlsx(IG.excel(e, corte, meta, cuentas or None), f"informe-gerencial-{e.nit}-{corte}")
+
+
+@api_view(["GET"])
+@permission_classes([ConEmpresaActiva])
+def reportes_ventas(request):
+    """?reporte=cliente|producto|vendedor|…&desde&hasta&formato=xlsx — reportes de ventas del POS, la FE y los libros."""
+    from . import reportes_ventas as RV
+
+    e = _empresa(request)
+    hoy = date.today()
+    if not request.query_params.get("reporte"):
+        return Response({"reportes": [{"id": k, "nombre": v} for k, v in RV.REPORTES.items()]})
+    desde = _fecha(request.query_params.get("desde"), hoy.replace(day=1))
+    hasta = _fecha(request.query_params.get("hasta"), hoy)
+    try:
+        datos = RV.generar(e, request.query_params["reporte"], desde, hasta)
+    except RV.ErrorReporte as err:
+        return _error(err)
+    if request.query_params.get("formato") == "xlsx":
+        return _xlsx(RV.excel(e, datos), f"{datos['reporte']}-{e.nit}-{desde}-{hasta}")
+    return Response(datos)

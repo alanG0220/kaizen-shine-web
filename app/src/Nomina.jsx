@@ -8,9 +8,9 @@ const enviarJSON = (ruta, metodo, datos) => api(ruta, { method: metodo, body: da
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 
 /** Módulo de nómina: periodos con novedades y liquidación, empleados y configuración contable. */
-export default function Nomina({ empresa }) {
+export default function Nomina({ empresa, inicial }) {
   const [resumen, setResumen] = useState(null);
-  const [vista, setVista] = useState("periodos");
+  const [vista, setVista] = useState(inicial || "periodos");
   const [mensaje, setMensaje] = useState(null);
   const [recarga, setRecarga] = useState(0);
 
