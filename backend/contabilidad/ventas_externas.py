@@ -6,6 +6,9 @@ Formatos que se reconocen solos (por su contenido, no por el nombre del archivo)
   Servicio Domicilio, Total Facturado). No trae formas de pago.
 - SoftRestaurant (Sufres): «Reporte de ventas por día sin impuestos» (ventas por grupo, cortesías, descuentos,
   VENTABRUTA, IVA, TOTAL, PROPINA). No trae formas de pago.
+- SIIGO POS: «Reporte de ventas» de una caja (una fila por factura con efectivo, tarjetas, pagos en línea, otros, crédito
+  y devoluciones). No separa el impuesto: el impoconsumo del 8 % de los restaurantes se saca del total (precio con
+  impuesto incluido).
 - Intuipos: «Reporte matriz de caja x día» (días en columnas; base, descuentos, impuestos, propina y el detalle por
   forma de pago).
 
@@ -97,6 +100,7 @@ class Reporte:
     razon_social: str = ""
     dias: list = field(default_factory=list)
     errores: list = field(default_factory=list)
+    impuesto_incluido: bool = False  # el reporte trae totales con impuesto, sin separarlo
 
 
 # --------------------------------------------------------------------------- lectura
@@ -120,6 +124,8 @@ def _filas(archivo):
 def leer(archivo):
     filas = _filas(archivo)
     texto = " ".join(_norm(c) for f in filas[:20] for c in f if c not in (None, ""))
+    if "NRO. DE COMPROBANTE" in texto and "EFECTIVO" in texto and "TARJETAS" in texto:
+        return _siigo_pos(filas)
     if "MATRIZ DE CAJA" in texto:
         return _intuipos(filas)
     if "VENTA NETA" in texto and "TOTAL FACTURADO" in texto:
@@ -128,7 +134,7 @@ def leer(archivo):
         return _soft(filas)
     r = Reporte(sistema="")
     r.errores.append("No reconozco el reporte. Se reciben, en Excel (.xlsx), los reportes de ventas por punto, de ventas por "
-                     "día sin impuestos o la matriz de caja por día del sistema de punto de venta.")
+                     "día sin impuestos, la matriz de caja por día o el reporte de ventas por caja de SIIGO POS.")
     return r
 
 
@@ -205,6 +211,105 @@ def _soft(filas):
             dia.avisos.append(f"Cortesías por {g('CORTESIAS')} a precio de venta: no son ingreso; su costo va por inventario.")
         r.dias.append(dia)
     return r
+
+
+PAGOS_SIIGO = ("EFECTIVO", "TARJETAS", "PAGOS EN LINEA", "OTROS", "CREDITO")
+
+
+def _fecha_hora(v):
+    if isinstance(v, (datetime, date)):
+        return _fecha(v)
+    t = str(v or "").strip().split(" ")[0]
+    try:
+        return datetime.strptime(t, "%d/%m/%Y").date()
+    except ValueError:
+        return _fecha(t)
+
+
+def _siigo_pos(filas):
+    r = Reporte(sistema=VentasExternas.Sistema.SIIGO, impuesto_incluido=True)
+    idx = None
+    for i, f in enumerate(filas[:15]):
+        t = [_norm(c) for c in f]
+        if t and t[0].startswith("CAJA:"):
+            r.punto = str(f[0]).split(":", 1)[1].strip()
+        if "NRO. DE COMPROBANTE" in t:
+            idx, inicio = {n: j for j, n in enumerate(t)}, i + 1
+            break
+    for f in filas[1:6]:
+        c = str(f[0] or "").strip() if f else ""
+        if c.replace("-", "").isdigit() and not r.nit:
+            r.nit = _solo_nit(c)
+        elif c and not r.razon_social and c.upper() != "REPORTE DE VENTAS" and not c[:1].isdigit():
+            r.razon_social = c
+    if idx is None:
+        r.errores.append("No encontré la fila de títulos (Turno, Fecha y hora, Nro. de comprobante…).")
+        return r
+    por_dia, total_general, anuladas = {}, None, 0
+    for n, f in enumerate(filas[inicio:], start=inicio + 1):
+        f = list(f) + [None] * (len(idx) - len(f))
+        primera = _norm(f[0])
+        if primera == "TOTAL GENERAL":
+            total_general = _d(f[idx["TOTAL"]])
+            continue
+        fecha = _fecha_hora(f[idx["FECHA Y HORA"]]) if "FECHA Y HORA" in idx else None
+        if fecha is None:
+            continue
+        estado = _norm(f[idx["ESTADO"]]) if "ESTADO" in idx else ""
+        if estado.startswith("ANUL"):
+            anuladas += 1
+            continue
+        g = lambda k: _d(f[idx[k]]) if k in idx else CERO  # noqa: E731
+        d = por_dia.setdefault(fecha, {"total": CERO, "devol": CERO, "pagos": {}, "facturas": 0})
+        pagos = {k: g(k) for k in PAGOS_SIIGO if g(k)}
+        if sum(pagos.values(), CERO) - g("DEVOLUCIONES POS") != g("TOTAL"):
+            r.errores.append(f"Fila {n} ({f[idx['NRO. DE COMPROBANTE']]}): las formas de pago no dan el total.")
+        for k, v in pagos.items():
+            nombre = k.capitalize().replace("linea", "línea").replace("Credito", "Crédito")
+            d["pagos"][nombre] = d["pagos"].get(nombre, CERO) + v
+        if g("DEVOLUCIONES POS"):
+            d["pagos"]["Devoluciones POS"] = d["pagos"].get("Devoluciones POS", CERO) - g("DEVOLUCIONES POS")
+        d["total"] += g("TOTAL")
+        d["facturas"] += 1
+    for fecha in sorted(por_dia):
+        d = por_dia[fecha]
+        dia = Dia(fecha=fecha, neta=d["total"], impuesto=CERO, pagos=d["pagos"])
+        dia.avisos.append(f"{d['facturas']} facturas.")
+        r.dias.append(dia)
+    suma = sum((d["total"] for d in por_dia.values()), CERO)
+    if total_general is not None and suma != total_general:
+        r.errores.append(f"La suma de las facturas ({suma}) no da el total general del reporte ({total_general}).")
+    if anuladas and r.dias:
+        r.dias[0].avisos.append(f"Se omitieron {anuladas} facturas anuladas.")
+    return r
+
+
+def tarifa_incluida(empresa, conf):
+    """% de impuesto incluido en el precio: el de la configuración o, si está vacío, 8 % (impoconsumo) cuando la empresa
+    es restaurante (CIIU 56xx) o ya registra ingresos de restaurante (4140)."""
+    if conf.tarifa_incluida is not None:
+        return Decimal(conf.tarifa_incluida), "configurada"
+    from .models import Movimiento
+
+    ciiu = str((empresa.datos_rut or {}).get("ciiu_principal") or "").strip()
+    restaurante = ciiu.startswith("56") or Movimiento.objects.filter(
+        comprobante__empresa=empresa, cuenta__codigo__startswith="4140").exists()
+    return (Decimal("8") if restaurante else CERO), "deducida"
+
+
+def separar_impuesto(empresa, conf, rep):
+    """Reportes con el impuesto incluido en el total: separa la base y el impuesto de cada día."""
+    if not rep.impuesto_incluido:
+        return None
+    tarifa, origen = tarifa_incluida(empresa, conf)
+    if not tarifa:
+        return ("El reporte no separa el impuesto: los ingresos se registran por el total, sin impuesto. Si las ventas "
+                "llevan impoconsumo o IVA incluido, escriba la tarifa en la configuración (8 para impoconsumo).")
+    for d in rep.dias:
+        base = (d.neta * 100 / (100 + tarifa)).quantize(Decimal("1"), ROUND_HALF_UP)
+        d.neta, d.impuesto = base, d.neta - base
+    extra = " (deducida: la empresa registra ventas de restaurante; cámbiela en la configuración si no aplica)" if origen == "deducida" else ""
+    return f"Impuesto del {tarifa.normalize()} % incluido en el precio, separado del total de cada día{extra}."
 
 
 def _intuipos(filas):
@@ -353,6 +458,8 @@ def _lineas(empresa, conf, rep, dia, tercero):
     def l(campo_o_cuenta, nombre, debito=CERO, credito=CERO):
         if not (debito or credito):
             return
+        if debito < 0:  # devoluciones del POS: salen de la forma de pago
+            debito, credito = CERO, credito - debito
         cuenta = getattr(conf, campo_o_cuenta) if isinstance(campo_o_cuenta, str) else campo_o_cuenta
         if cuenta is None:
             falta.append(nombre)
@@ -387,6 +494,7 @@ def importar(empresa, archivo, registrar=False, usuario=None):
     creadas = []
     conf = configuracion(empresa, rep.sistema, creadas)
     res["configuracion"] = conf.id
+    nota_impuesto = separar_impuesto(empresa, conf, rep)
     nombres = sorted({f for d in rep.dias for f in (d.pagos or {})})
     sugerir_formas(empresa, conf, nombres, creadas)
     res["creadas"] = creadas
@@ -415,6 +523,8 @@ def importar(empresa, archivo, registrar=False, usuario=None):
     if tarifas and (tarifas[-1] - tarifas[0]) > Decimal("0.5"):
         res["avisos"].append(f"La tarifa del impuesto varía entre {tarifas[0]} % y {tarifas[-1]} %: puede haber productos con "
                              "otra tarifa (p. ej. IVA en lo para llevar). El impuesto se registra en una sola cuenta.")
+    if nota_impuesto:
+        res["avisos"].append(nota_impuesto)
     if rep.dias and all(d.pagos is None for d in rep.dias):
         res["avisos"].append("Este reporte no trae formas de pago: el total de cada día queda en la cuenta «por identificar» "
                              "hasta reclasificarlo con el reporte de medios de pago del POS.")
@@ -451,7 +561,8 @@ def config_json(conf):
         return {"id": x.id, "codigo": x.codigo, "nombre": x.nombre} if x else None
 
     return {"id": conf.id, "sistema": conf.sistema, "sistema_nombre": conf.get_sistema_display(),
-            **{k: c(getattr(conf, k)) for k in CAMPOS}, "formas": conf.formas}
+            **{k: c(getattr(conf, k)) for k in CAMPOS}, "formas": conf.formas,
+            "tarifa_incluida": conf.tarifa_incluida, "impuesto_incluido": conf.sistema == VentasExternas.Sistema.SIIGO}
 
 
 def guardar_config(empresa, conf, datos):
@@ -468,6 +579,14 @@ def guardar_config(empresa, conf, datos):
             if k == "cuenta_propinas" and not cuenta.codigo.startswith("28"):
                 raise S.ErrorContable("La propina es de los trabajadores: va a una cuenta 28 (ingresos recibidos para terceros).")
             setattr(conf, k, cuenta)
+    if "tarifa_incluida" in datos:
+        v = datos["tarifa_incluida"]
+        try:
+            conf.tarifa_incluida = None if v in (None, "") else Decimal(str(v).replace(",", "."))
+        except InvalidOperation:
+            raise S.ErrorContable("La tarifa incluida va en porcentaje, por ejemplo 8.") from None
+        if conf.tarifa_incluida is not None and not (0 <= conf.tarifa_incluida <= 30):
+            raise S.ErrorContable("La tarifa incluida debe estar entre 0 y 30 %.")
     if "formas" in datos:
         formas = {}
         for nombre, pk in (datos["formas"] or {}).items():

@@ -1630,6 +1630,13 @@ function VentasOtrosPOS({ puede, setMensaje }) {
                       : <span>{conf[k] ? `${conf[k].codigo} ${conf[k].nombre}` : "—"}</span>}
                   </label>
                 ))}
+                {conf.impuesto_incluido && (
+                  <label>Impuesto incluido en el precio (%)
+                    {puede ? <input inputMode="decimal" placeholder="Vacío: Kaizen lo deduce (8 en restaurantes)" defaultValue={conf.tarifa_incluida ?? ""}
+                      onBlur={(e) => e.target.value !== String(conf.tarifa_incluida ?? "") && guardar({ tarifa_incluida: e.target.value })} />
+                      : <span>{conf.tarifa_incluida ?? "Deducido"}</span>}
+                  </label>
+                )}
               </div>
               {r.formas.length > 0 && (
                 <table className="tabla"><thead><tr><th>Forma de pago del reporte</th><th className="num">Total del mes</th><th>Cuenta</th></tr></thead>
