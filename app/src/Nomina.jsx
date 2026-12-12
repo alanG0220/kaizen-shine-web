@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, descargar } from "./api";
+import { api, descargar, descargarPost } from "./api";
 import "./estilos/nomina.css";
 
 const pesos = (v) => (v == null || v === "" ? "—" : Number(v).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }));
@@ -150,6 +150,7 @@ function Periodo({ id, resumen, recargar, setMensaje, alBorrar }) {
         )}
       </div>
       {p.avisos.length > 0 && <ul className="avisos-nomina">{p.avisos.map((a, i) => <li key={i}>{a}</li>)}</ul>}
+      {p.liquidaciones.length > 0 && <DocumentosNomina p={p} aprobado={aprobado} setMensaje={setMensaje} />}
 
       {p.liquidaciones.length > 0 && (
         <div className="desliza">
@@ -262,6 +263,45 @@ function Novedades({ periodo, empleados, opciones, bloqueado, alCambiar, setMens
   );
 }
 
+/** Impresión de la nómina, desprendibles por correo y archivo plano del banco para pagar los netos. */
+function DocumentosNomina({ p, aprobado, setMensaje }) {
+  const [formatos, setFormatos] = useState([]);
+  const [formato, setFormato] = useState("");
+  const [fechaPago, setFechaPago] = useState(p.hasta);
+  const [enviando, setEnviando] = useState(false);
+  useEffect(() => {
+    if (aprobado) api("/api/contabilidad/formatos-pago/").then((m) => {
+      const activos = (m.formatos || []).filter((f) => f.activo);
+      setFormatos(activos);
+      setFormato(activos[0]?.id || "");
+    }).catch(() => {});
+  }, [aprobado]);
+  const fallo = (e) => setMensaje({ error: e.message });
+  const enviar = () => {
+    if (!confirm("¿Enviar a cada empleado su desprendible en PDF al correo de su ficha?")) return;
+    setEnviando(true);
+    enviarJSON(`/api/nomina/periodos/${p.id}/enviar-desprendibles/`, "POST")
+      .then((r) => setMensaje({ ok: `Desprendibles enviados: ${r.enviados.length}.`
+        + (r.sin_correo.length ? ` Sin correo en la ficha: ${r.sin_correo.join(", ")}.` : "")
+        + (r.fallidos.length ? ` No se pudieron enviar: ${r.fallidos.join(", ")}.` : "") }))
+      .catch(fallo).finally(() => setEnviando(false));
+  };
+  return (
+    <div className="documentos-nomina">
+      <button className="secundario" onClick={() => descargar(`/api/nomina/periodos/${p.id}/pdf/`, `nomina-${p.hasta}.pdf`).catch(fallo)}>Imprimir nómina (PDF)</button>
+      <button className="secundario" disabled={enviando} onClick={enviar}>{enviando ? "Enviando…" : "Enviar desprendibles por correo"}</button>
+      {aprobado && (formatos.length ? (
+        <span className="pago-banco">
+          <select value={formato} onChange={(e) => setFormato(e.target.value)}>{formatos.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}</select>
+          <input type="date" value={fechaPago} onChange={(e) => setFechaPago(e.target.value)} />
+          <button className="secundario" onClick={() => descargarPost(`/api/nomina/periodos/${p.id}/archivo-pago/`,
+            { formato, fecha_pago: fechaPago }, `pago-nomina-${p.hasta}.txt`).catch(fallo)}>Archivo de pago del banco</button>
+        </span>
+      ) : <small className="sub">Para el archivo de pago, cree el formato de su banco en Contabilidad › Cartera y bancos › Pagos programados.</small>)}
+    </div>
+  );
+}
+
 function Desprendible({ d, cerrar }) {
   const grupo = (clase, titulo) => {
     const ls = d.lineas.filter((l) => l.clase === clase);
@@ -277,7 +317,9 @@ function Desprendible({ d, cerrar }) {
       <div className="tarjeta desprendible" onClick={(e) => e.stopPropagation()}>
         <div className="barra">
           <div><h3>Comprobante de pago</h3><span className="sub">{d.empresa} · NIT {d.nit}</span></div>
-          <div className="acciones"><button className="secundario" onClick={() => window.print()}>Imprimir</button><button className="secundario" onClick={cerrar}>Cerrar</button></div>
+          <div className="acciones">
+            <button className="secundario" onClick={() => descargar(`/api/nomina/liquidaciones/${d.id}/pdf/`, `desprendible-${d.documento}.pdf`)}>PDF</button>
+            <button className="secundario" onClick={() => window.print()}>Imprimir</button><button className="secundario" onClick={cerrar}>Cerrar</button></div>
         </div>
         <p><b>{d.empleado}</b> · {d.documento}{d.cargo ? ` · ${d.cargo}` : ""}<br /><span className="sub">{d.periodo} · Salario {pesos(d.salario)} · {Number(d.dias)} días · IBC {pesos(d.ibc)}</span></p>
         <table className="tabla-nomina">
@@ -463,8 +505,14 @@ function CargaEmpleados({ setMensaje, alTerminar }) {
   );
 }
 
+const BANCOS_NOMINA = ["BANCOLOMBIA", "BANCO DE BOGOTA", "DAVIVIENDA", "BBVA", "BANCO DE OCCIDENTE", "BANCO POPULAR", "BANCO AV VILLAS",
+  "BANCO CAJA SOCIAL", "ITAU", "SCOTIABANK COLPATRIA", "BANCO AGRARIO", "GNB SUDAMERIS", "BANCO FALABELLA", "BANCO PICHINCHA",
+  "BANCOOMEVA", "BANCO FINANDINA", "NEQUI", "DAVIPLATA"];
+
 function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
   const [datos, setDatos] = useState(inicial);
+  const [cuenta, setCuenta] = useState({ banco: inicial.cuenta_bancaria?.banco || "", tipo_cuenta: inicial.cuenta_bancaria?.tipo || "AHO",
+    numero_cuenta: inicial.cuenta_bancaria?.numero || "" });
   const [errores, setErrores] = useState({});
   const listas = { ...resumen.opciones, sede: resumen.sedes.map((s) => ({ id: s.id, nombre: s.nombre })) };
 
@@ -472,6 +520,7 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
     e.preventDefault();
     const cuerpo = Object.fromEntries(CAMPOS_EMPLEADO.map(([k]) => [k, datos[k] === "" || datos[k] === undefined ? null : datos[k]])
       .filter(([k, v]) => v !== null || ["fecha_retiro", "fecha_fin_contrato", "sede"].includes(k)));
+    if (cuenta.numero_cuenta) Object.assign(cuerpo, cuenta);
     try {
       const x = await enviarJSON(inicial.id ? `/api/nomina/empleados/${inicial.id}/` : "/api/nomina/empleados/", inicial.id ? "PATCH" : "POST", cuerpo);
       alGuardar(x, !inicial.id);
@@ -506,6 +555,16 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
             {errores[k] && <small className="error">{[].concat(errores[k]).join(" ")}</small>}
           </label>
         ))}
+      </div>
+      <h4>Cuenta para el pago de nómina</h4>
+      <div className="campos">
+        <label>Banco<select value={cuenta.banco} onChange={(e) => setCuenta({ ...cuenta, banco: e.target.value })}>
+          <option value="">—</option>{BANCOS_NOMINA.map((b) => <option key={b} value={b}>{b}</option>)}</select></label>
+        <label>Tipo de cuenta<select value={cuenta.tipo_cuenta} onChange={(e) => setCuenta({ ...cuenta, tipo_cuenta: e.target.value })}>
+          <option value="AHO">Ahorros</option><option value="CTE">Corriente</option><option value="DEP">Depósito electrónico</option></select></label>
+        <label>Número de cuenta<input inputMode="numeric" value={cuenta.numero_cuenta}
+          onChange={(e) => setCuenta({ ...cuenta, numero_cuenta: e.target.value.replace(/\D/g, "") })} />
+          {errores.numero_cuenta && <small className="error">{[].concat(errores.numero_cuenta).join(" ")}</small>}</label>
       </div>
       {errores.error && <p className="error">{errores.error}</p>}
       <div className="acciones"><button type="button" className="secundario" onClick={cerrar}>Cancelar</button><button>Guardar</button></div>

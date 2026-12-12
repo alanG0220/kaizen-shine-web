@@ -15,6 +15,10 @@ urlpatterns = [
     path("api/nomina/periodos/<int:pk>/novedades/", api.novedades),
     path("api/nomina/periodos/<int:pk>/liquidar/", api.liquidar),
     path("api/nomina/periodos/<int:pk>/aprobar/", api.aprobar),
+    path("api/nomina/periodos/<int:pk>/pdf/", api.nomina_pdf),
+    path("api/nomina/periodos/<int:pk>/enviar-desprendibles/", api.enviar_desprendibles),
+    path("api/nomina/periodos/<int:pk>/archivo-pago/", api.archivo_pago_nomina),
+    path("api/nomina/liquidaciones/<int:pk>/pdf/", api.desprendible_pdf),
     path("api/nomina/novedades/<int:pk>/", api.novedad),
     path("api/nomina/liquidaciones/<int:pk>/", api.desprendible),
 ]

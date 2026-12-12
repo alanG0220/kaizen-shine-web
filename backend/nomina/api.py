@@ -141,10 +141,30 @@ def configuracion(request):
 # --------------------------------------------------------------------------- empleados
 class EmpleadoSerializer(serializers.ModelSerializer):
     nombre = serializers.CharField(read_only=True)
+    cuenta_bancaria = serializers.SerializerMethodField()
 
     class Meta:
         model = Empleado
         exclude = ["empresa"]
+
+    def get_cuenta_bancaria(self, obj):
+        from contabilidad.models import CuentaBancariaTercero
+        from terceros.models import Tercero
+
+        t = Tercero.objects.filter(nit=obj.documento).first()
+        c = t and CuentaBancariaTercero.objects.filter(empresa=obj.empresa, tercero=t, principal=True).first()
+        return {"banco": c.banco, "tipo": c.tipo, "numero": c.numero} if c else None
+
+
+def _guardar_cuenta(request, obj):
+    """La cuenta para pagarle va en la misma ficha: {banco, tipo_cuenta, numero_cuenta}."""
+    from .documentos import ErrorDocumento, guardar_cuenta
+
+    if request.data.get("numero_cuenta"):
+        try:
+            guardar_cuenta(obj, request.data.get("banco"), request.data.get("tipo_cuenta") or "AHO", request.data["numero_cuenta"])
+        except ErrorDocumento as x:
+            raise serializers.ValidationError({"numero_cuenta": [str(x)]})
 
 
 @api_view(["GET", "POST"])
@@ -162,7 +182,9 @@ def empleados(request):
         raise serializers.ValidationError({"sede": ["No es de esta empresa."]})
     if Empleado.objects.filter(empresa=e, documento=s.validated_data["documento"]).exists():
         raise serializers.ValidationError({"documento": ["Ya hay un empleado con ese documento."]})
-    obj = _guardar(Empleado(empresa=e, **s.validated_data))
+    with transaction.atomic():
+        obj = _guardar(Empleado(empresa=e, **s.validated_data))
+        _guardar_cuenta(request, obj)
     return Response(EmpleadoSerializer(obj).data, status=201)
 
 
@@ -179,6 +201,7 @@ def empleado(request, pk):
         for k, v in s.validated_data.items():
             setattr(obj, k, v)
         _guardar(obj)
+        _guardar_cuenta(request, obj)
     return Response(EmpleadoSerializer(obj).data)
 
 
@@ -335,7 +358,7 @@ def desprendible(request, pk):
     l = _obj(Liquidacion, e, pk, "periodo__empresa")
     emp = l.empleado
     return Response({
-        "empresa": e.razon_social, "nit": e.nit, "periodo": str(l.periodo), "empleado": emp.nombre, "documento": emp.documento,
+        "id": l.id, "empresa": e.razon_social, "nit": e.nit, "periodo": str(l.periodo), "empleado": emp.nombre, "documento": emp.documento,
         "cargo": emp.cargo, "salario": emp.salario, "dias": l.dias, "ibc": l.ibc,
         "lineas": [{"clase": x.clase, "descripcion": x.descripcion, "cantidad": x.cantidad, "base": x.base, "valor": x.valor}
                    for x in l.lineas.all()],
@@ -360,4 +383,81 @@ def contrato_empleado(request, pk):
         return Response({"error": str(x)}, status=400)
     r = HttpResponse(contenido, content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     r["Content-Disposition"] = f'attachment; filename="contrato-{obj.documento}.docx"'
+    return r
+
+
+# --------------------------------------------------------------------------- desprendibles, impresión y pago
+def _pdf(contenido, nombre):
+    from django.http import HttpResponse
+
+    r = HttpResponse(contenido, content_type="application/pdf")
+    r["Content-Disposition"] = f'attachment; filename="{nombre}"'
+    return r
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def desprendible_pdf(request, pk):
+    from .documentos import desprendible_pdf as generar
+
+    e = _rol(request)
+    l = _obj(Liquidacion, e, pk, "periodo__empresa")
+    return _pdf(generar(l), f"desprendible-{l.periodo.hasta:%Y%m%d}-{l.empleado.documento}.pdf")
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def nomina_pdf(request, pk):
+    from .documentos import ErrorDocumento, nomina_pdf as generar
+
+    e = _rol(request)
+    p = _obj(Periodo, e, pk)
+    try:
+        return _pdf(generar(p), f"nomina-{p.desde:%Y%m%d}-{p.hasta:%Y%m%d}.pdf")
+    except ErrorDocumento as x:
+        return Response({"error": str(x)}, status=400)
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def enviar_desprendibles(request, pk):
+    from .documentos import enviar_desprendibles as enviar
+
+    e = _rol(request)
+    p = _obj(Periodo, e, pk)
+    if not p.liquidaciones.exists():
+        return Response({"error": "Primero liquide el periodo."}, status=400)
+    return Response(enviar(p))
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def archivo_pago_nomina(request, pk):
+    """{formato, fecha_pago}: archivo plano del banco con el neto de cada empleado."""
+    from django.http import HttpResponse
+
+    from contabilidad.models import FormatoArchivoPago
+
+    from .documentos import ErrorDocumento, archivo_pago
+
+    e = _rol(request)
+    p = _obj(Periodo, e, pk)
+    if p.estado != Periodo.Estado.APROBADO:
+        return Response({"error": "Apruebe la nómina antes de generar el archivo de pago."}, status=400)
+    f = FormatoArchivoPago.objects.filter(empresa=e, pk=request.data.get("formato"), activo=True).first()
+    if f is None:
+        return Response({"error": "Elija el formato del banco (se crean en Contabilidad › Pagos programados)."}, status=400)
+    try:
+        fecha_pago = date.fromisoformat(str(request.data.get("fecha_pago") or date.today()))
+        contenido, nombre = archivo_pago(p, f, fecha_pago, int(request.data.get("secuencia") or 1))
+    except (ErrorDocumento, ValueError) as x:
+        return Response({"error": str(x)}, status=400)
+    except Exception as x:  # noqa: BLE001 — errores del formato del banco
+        from contabilidad.archivos_pago import ErrorArchivo
+
+        if isinstance(x, ErrorArchivo):
+            return Response({"error": str(x)}, status=400)
+        raise
+    r = HttpResponse(contenido, content_type="text/plain; charset=latin-1")
+    r["Content-Disposition"] = f'attachment; filename="{nombre}"'
     return r
