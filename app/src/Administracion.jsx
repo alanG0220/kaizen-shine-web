@@ -52,8 +52,6 @@ const CARGAS = [
   { id: "carta", titulo: "Carta del punto de venta", ruta: "/api/pos/config/carta/importar/", modulo: "POS",
     plantilla: ["/api/pos/config/carta/plantilla/", "plantilla-carta-kaizen.xlsx"],
     ayuda: "Productos, precios por lista (mesa, para llevar…) e impuesto por canal." },
-  { id: "plan", titulo: "Plan de cuentas", ruta: "/api/contabilidad/importar/plan/", modulo: "CONT",
-    ayuda: "Código y nombre de cada cuenta; las auxiliares quedan de movimiento." },
 ];
 
 function Cargas({ empresa, yo, ir, setMensaje }) {
@@ -66,7 +64,7 @@ function Cargas({ empresa, yo, ir, setMensaje }) {
       </div>
       {empresa && modulos.includes("CONT") && (
         <section className="saldos-iniciales">
-          <h3>Saldos iniciales</h3>
+          <h3>Saldos iniciales (arranque de la contabilidad)</h3>
           <SaldosIniciales setMensaje={setMensaje} />
         </section>
       )}

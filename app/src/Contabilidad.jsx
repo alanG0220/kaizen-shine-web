@@ -26,7 +26,7 @@ const GRUPOS_CONTABLES = [
   { id: "tributario", titulo: "Tributario", detalle: "Impuestos, certificados y exógena",
     opciones: [["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"]] },
   { id: "configuracion", titulo: "Configuración", detalle: "Importar, plan de cuentas y cierre",
-    opciones: [["saldos", "Saldos iniciales"], ["ventas-pos", "Importación de ingresos"], ["plan", "Plan de cuentas"], ["activos", "Activos fijos"],
+    opciones: [["saldos", "Saldos iniciales y arranque"], ["ventas-pos", "Importación de ingresos"], ["plan", "Plan de cuentas"], ["activos", "Activos fijos"],
       ["cierre", "Cierre de meses"]] },
 ];
 
@@ -1232,8 +1232,10 @@ function PlanCuentas({ puede, setMensaje }) {
 
 /** Saldos iniciales (antes «Arranque»): migración completa desde World Office o balance por tercero a la fecha de corte.
  * Se muestra en Administración › Cargas masivas, junto con las demás cargas. */
+/** Arranque de la contabilidad en un solo lugar: migración desde World Office, plan de cuentas y saldos iniciales. */
 export function SaldosIniciales({ setMensaje, recargar = () => {} }) {
   const [saldos, setSaldos] = useState(null);
+  const [plan, setPlan] = useState(null);
   const [corte, setCorte] = useState(`${new Date().getFullYear() - 1}-12-31`);
   const subir = async (ruta, archivo, extra = {}) => {
     const fd = new FormData();
@@ -1243,7 +1245,17 @@ export function SaldosIniciales({ setMensaje, recargar = () => {} }) {
   };
   return (
     <div className="arranque">
+      <p className="ayuda">Arranque de la contabilidad: migre desde World Office (terceros, plan y saldos en un paso) o, si viene de otro
+        programa, importe primero el plan de cuentas y luego los saldos iniciales.</p>
       <MigrarWO setMensaje={setMensaje} recargar={recargar} />
+      <form className="tarjeta" onSubmit={(e) => (e.preventDefault(), subir("/api/contabilidad/importar/plan/", plan)
+        .then((r) => (setMensaje({ ok: `Plan de cuentas: ${r.creadas} cuentas nuevas y ${r.actualizadas} actualizadas.` }), recargar()))
+        .catch((x) => setMensaje({ error: x.message })))}>
+        <h4>Plan de cuentas desde Excel</h4>
+        <p className="ayuda">Excel con las columnas <b>código</b> y <b>nombre</b> (y opcional «acepta movimiento» sí/no), exportado de SIIGO o
+          World Office. Se puede volver a importar: actualiza sin duplicar.</p>
+        <input type="file" accept=".xlsx" onChange={(e) => setPlan(e.target.files[0])} /> <button disabled={!plan}>Importar plan</button>
+      </form>
       <form className="tarjeta" onSubmit={(e) => (e.preventDefault(), subir("/api/contabilidad/importar/saldos/", saldos, { fecha: corte })
         .then((r) => (setMensaje({ ok: `Saldos iniciales registrados en el comprobante ${r.clase}-${r.numero}.` }), recargar()))
         .catch((x) => setMensaje({ error: x.message })))}>
