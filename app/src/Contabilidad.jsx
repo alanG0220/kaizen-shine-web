@@ -26,7 +26,8 @@ const GRUPOS_CONTABLES = [
   { id: "tributario", titulo: "Tributario", detalle: "Impuestos, certificados y exógena",
     opciones: [["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"]] },
   { id: "configuracion", titulo: "Configuración", detalle: "Importar, plan de cuentas y cierre",
-    opciones: [["ventas-pos", "Importación de ingresos"], ["plan", "Plan de cuentas"], ["activos", "Activos fijos"], ["cierre", "Cierre de meses"]] },
+    opciones: [["saldos", "Saldos iniciales"], ["ventas-pos", "Importación de ingresos"], ["plan", "Plan de cuentas"], ["activos", "Activos fijos"],
+      ["cierre", "Cierre de meses"]] },
 ];
 
 /** Libro contable de la empresa: comprobantes, balance de prueba, auxiliares, cierre de meses. Los saldos iniciales y la migración están en Administración › Cargas masivas. */
@@ -91,6 +92,7 @@ export default function Contabilidad({ empresa, inicial }) {
       {vista === "estados" && <EstadosFinancieros setMensaje={setMensaje} />}
       {vista === "libros" && <Libros setMensaje={setMensaje} />}
       {vista === "activos" && <ActivosFijos puede={r.puede_aprobar} setMensaje={setMensaje} />}
+      {vista === "saldos" && <SaldosIniciales setMensaje={setMensaje} recargar={recargar} />}
       {vista === "plan" && <PlanCuentas puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "cierre" && <Cierre resumen={r} setMensaje={setMensaje} recargar={recargar} />}
     </section>
