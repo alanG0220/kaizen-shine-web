@@ -149,6 +149,8 @@ def causar(documento: Documento, usuario=None, concepto=None, cuentas_por_linea=
     iva_total = sum(iva_por_tarifa.values(), CERO)
     municipio = Municipio.objects.filter(codigo_dane=documento.sede.municipio).first() if documento.sede_id else None
     try:
+        if documento.fecha is None:
+            raise SinTablaVigente("el documento no tiene fecha. Vuelva a cargar el listado de la DIAN o el XML para traerla.")
         r = calcular_retenciones(empresa, tercero, documento.fecha, base, iva_total, concepto, municipio)
         avisos.extend(r.avisos)
         for ret in r.retenciones:

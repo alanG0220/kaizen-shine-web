@@ -365,8 +365,10 @@ def cuentas(request):
     """Cuentas del plan de la empresa activa que aceptan movimiento (para elegir en la bandeja)."""
     from empresas.models import CuentaPUC
 
-    qs = CuentaPUC.objects.filter(empresa=empresa_activa(request), movimiento=True, activa=True)
+    # Subcuentas (6) y auxiliares (8) que aceptan movimiento, todas: el plan completo cabe (unas 2.600)
+    qs = CuentaPUC.objects.filter(empresa=empresa_activa(request), movimiento=True, activa=True,
+                                  codigo__regex=r"^\d{6,}$").order_by("codigo")
     if request.query_params.get("buscar"):
         b = request.query_params["buscar"]
         qs = qs.filter(Q(codigo__startswith=b) | Q(nombre__icontains=b))
-    return Response([{"id": c.id, "codigo": c.codigo, "nombre": c.nombre} for c in qs[:300]])
+    return Response([{"id": c.id, "codigo": c.codigo, "nombre": c.nombre} for c in qs[:5000]])

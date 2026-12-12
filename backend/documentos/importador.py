@@ -11,7 +11,7 @@ Reglas:
 import io
 import re
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import zipfile
 from dataclasses import dataclass, field
@@ -75,17 +75,28 @@ def _dinero(v):
         return Decimal("0")
 
 
+MESES_CORTOS = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sep": 9, "set": 9,
+                "oct": 10, "nov": 11, "dic": 12, "jan": 1, "apr": 4, "aug": 8, "dec": 12}
+
+
 def _fecha(v):
+    """Fecha del listado: fecha de Excel, número de serie de Excel o texto (05-11-2026, 2026-11-05, 5/11/26, 05-nov-2026…)."""
     if isinstance(v, datetime):
         return v.date()
     if isinstance(v, date):
         return v
-    t = str(v or "").strip()[:10]
-    for formato in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%Y/%m/%d"):
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and 20000 < v < 80000:  # serie de Excel (días desde 1899-12-30)
+        return date(1899, 12, 30) + timedelta(days=int(v))
+    t = str(v or "").strip().split(" ")[0].split("T")[0]
+    for formato in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%Y/%m/%d", "%d-%m-%y", "%d/%m/%y", "%d.%m.%Y"):
         try:
             return datetime.strptime(t, formato).date()
         except ValueError:
             pass
+    m = re.match(r"^(\d{1,2})[-/ .]([a-zA-Z]{3})[a-zA-Z.]*[-/ .](\d{2,4})$", t)
+    if m and m.group(2).lower() in MESES_CORTOS:
+        anio = int(m.group(3)) + (2000 if len(m.group(3)) == 2 else 0)
+        return date(anio, MESES_CORTOS[m.group(2).lower()], int(m.group(1)))
     return None
 
 
@@ -262,6 +273,8 @@ def registrar_fila_listado(empresa, fila, r: Resultado, cufes_listado: set):
         doc.prefijo = str(fila.get("prefijo") or "")[:10]
         doc.numero = str(fila.get("folio") or "")[:30]
         doc.fecha = _fecha(fila.get("fecha")) or doc.fecha
+        if doc.fecha is None and fila.get("fecha") not in (None, "") and len(r.avisos) < 20:
+            r.avisos.append(f"No se entendió la fecha «{fila.get('fecha')}» del documento {doc.prefijo}{doc.numero}.")
         doc.total, doc.iva, doc.inc = total, iva, inc
         doc.subtotal = max(total - iva - inc, Decimal("0"))
         doc.retenciones_informadas = sum((_dinero(fila.get(k)) for k in ("rete_iva", "rete_renta", "rete_ica")), Decimal("0"))
