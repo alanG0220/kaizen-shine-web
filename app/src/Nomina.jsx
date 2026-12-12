@@ -380,8 +380,15 @@ function DesdeAdres({ datos, setDatos }) {
           (permita las ventanas emergentes).</li>
         <li>En la ventana del resultado: <b>Ctrl + A</b> y <b>Ctrl + C</b>. Péguelo aquí y pulse «Llenar».</li>
       </ol>
-      <textarea rows={4} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Pegue aquí el resultado de ADRES" />
-      <button type="button" className="secundario" disabled={!texto.trim()} onClick={leer}>Llenar</button>
+      {/* Sin autocompletar: Chrome tomaba el cuadro por un campo de dirección y tapaba el pegado con sus direcciones guardadas */}
+      <textarea rows={4} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Pegue aquí el resultado de ADRES"
+        name="resultado-consulta-adres" autoComplete="off" autoCorrect="off" spellCheck={false} data-lpignore="true" data-form-type="other" />
+      <div className="fila">
+        <button type="button" className="secundario" onClick={() => navigator.clipboard?.readText()
+          .then((x) => setTexto(x || ""))
+          .catch(() => alert("El navegador no dejó leer el portapapeles: haga clic en el cuadro y pulse Ctrl + V."))}>Pegar</button>
+        <button type="button" className="secundario" disabled={!texto.trim()} onClick={leer}>Llenar</button>
+      </div>
       {r && (
         <div className="resultado-adres">
           {r.eps && <p>✓ {r.nombres} {r.apellidos} · {r.eps} · {r.estado} · {r.regimen} · {r.tipo_afiliado}</p>}
@@ -462,7 +469,7 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
     }
   }
   return (
-    <form className="tarjeta ficha-empleado" onSubmit={guardar}>
+    <form className="tarjeta ficha-empleado" onSubmit={guardar} autoComplete="off">
       <ListasEntidades entidades={resumen.entidades} />
       <h4>{inicial.id ? `Editar ${inicial.nombre}` : "Nuevo empleado"}</h4>
       <DesdeAdres datos={datos} setDatos={setDatos} />
