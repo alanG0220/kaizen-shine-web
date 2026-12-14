@@ -3,25 +3,46 @@ import { api, descargar, descargarPost } from "./api";
 import { LiquidacionImpuestos } from "./Impuestos";
 import Exogena from "./Exogena";
 import "./estilos/contabilidad.css";
+import { fechaLocal } from "./fechas";
+import { NuevoSoporte } from "./FacturacionElectronica";
 
 const pesos = (v) => Number(v || 0).toLocaleString("es-CO", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const fecha = (v) => (v ? new Date(`${v}T00:00:00`).toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" }) : "");
-const hoyISO = () => new Date().toISOString().slice(0, 10);
+const hoyISO = () => fechaLocal();
 const inicioAnio = () => `${new Date().getFullYear()}-01-01`;
 const inicioMes = () => hoyISO().slice(0, 8) + "01";
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 const json = (ruta, metodo, datos) => api(ruta, { method: metodo, body: JSON.stringify(datos) });
 
+/** Menú de Contabilidad por grupos: cada botón abre sus opciones (así el menú no crece con cada módulo). */
+const GRUPOS_CONTABLES = [
+  { id: "comprobantes", titulo: "Comprobantes", detalle: "Registrar y consultar",
+    opciones: [["accesos", "Crear"], ["libro", "Consultar comprobantes"], ["nuevo", "Registro"]] },
+  { id: "tesoreria", titulo: "Cartera y bancos", detalle: "Cobros, pagos y conciliación",
+    opciones: [["cxc", "Cartera"], ["cxp", "Proveedores"], ["pagos", "Pagos programados"], ["recaudos", "Tarjetas y plataformas"],
+      ["conciliacion", "Conciliación bancaria"]] },
+  { id: "informes", titulo: "Informes", detalle: "Balance, auxiliares y estados",
+    opciones: [["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"], ["estados", "Estados financieros"], ["libros", "Libros"],
+      ["gerencial", "Informe gerencial"]] },
+  { id: "tributario", titulo: "Tributario", detalle: "Impuestos, certificados y exógena",
+    opciones: [["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"]] },
+  { id: "configuracion", titulo: "Configuración", detalle: "Importar, plan de cuentas y cierre",
+    opciones: [["saldos", "Saldos iniciales y arranque"], ["ventas-pos", "Importación de ingresos"], ["plan", "Plan de cuentas"], ["activos", "Activos fijos"],
+      ["cierre", "Cierre de meses"]] },
+];
+
 /** Libro contable de la empresa: comprobantes, balance de prueba, auxiliares, cierre de meses. Los saldos iniciales y la migración están en Administración › Cargas masivas. */
 export default function Contabilidad({ empresa, inicial }) {
   const [r, setR] = useState(null);
-  const [vista, setVista] = useState(inicial || "libro");
+  const [vista, setVista] = useState(inicial || "accesos");
   const [borrador, setBorrador] = useState(null); // recibo o egreso armado desde cartera o proveedores
   const [mensaje, setMensaje] = useState(null);
   const [recarga, setRecarga] = useState(0);
   useEffect(() => { api("/api/contabilidad/").then(setR).catch((e) => setMensaje({ error: e.message })); }, [recarga]);
   if (!r) return <p className="vacio">{mensaje?.error || "Cargando la contabilidad…"}</p>;
   const recargar = () => setRecarga((n) => n + 1);
+  const grupos = GRUPOS_CONTABLES.map((g) => ({ ...g, opciones: g.opciones.filter(([id]) => id !== "cierre" || r.puede_aprobar) }));
+  const grupo = grupos.find((g) => g.opciones.some(([id]) => id === vista)) || grupos[0];
 
   return (
     <section className="contabilidad">
@@ -38,15 +59,21 @@ export default function Contabilidad({ empresa, inicial }) {
             .catch((e) => setMensaje({ error: e.message }))}>Reintentar</button>
         </div>
       )}
+      <nav className="grupos-contables">
+        {grupos.map((g) => (
+          <button key={g.id} className={grupo.id === g.id ? "grupo activo" : "grupo"}
+            onClick={() => (setVista(g.opciones[0][0]), setMensaje(null), setBorrador(null))}>
+            <b>{g.titulo}</b><small>{g.detalle}</small>
+          </button>
+        ))}
+      </nav>
       <div className="vistas">
-        {[["libro", "Comprobantes"], ["nuevo", "+ Comprobante"], ["balance", "Balance de prueba"], ["auxiliar", "Auxiliar"],
-          ["estados", "Estados financieros"], ["libros", "Libros"],
-          ["cxc", "Cartera"], ["cxp", "Proveedores"], ["pagos", "Pagos programados"], ["recaudos", "Tarjetas y plataformas"], ["conciliacion", "Conciliación bancaria"], ["impuestos", "Liquidación de impuestos"], ["certificados", "Certificados de retención"], ["exogena", "Exógena"], ["ventas-pos", "Importación de ingresos"], ["activos", "Activos fijos"], ["plan", "Plan de cuentas"],
-          ...(r.puede_aprobar ? [["cierre", "Cierre de meses"]] : [])]
-          .map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null), setBorrador(null))}>{n}</button>)}
+        {grupo.opciones.map(([id, n]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null), setBorrador(null))}>{n}</button>)}
       </div>
       {mensaje?.error && <p className="error">{mensaje.error}</p>}
       {mensaje?.ok && <p className="aviso-ok">{mensaje.ok}</p>}
+      {vista === "accesos" && <AccesosComprobantes crear={(clase) => (setBorrador({ k: Math.random(), clase }), setVista("nuevo"), setMensaje(null))}
+        ir={(v) => (setVista(v), setMensaje(null))} />}
       {vista === "libro" && <Libro resumen={r} setMensaje={setMensaje} />}
       {vista === "nuevo" && <Nuevo key={borrador?.k || "vacio"} inicial={borrador} setMensaje={setMensaje}
         alGuardar={() => (setVista("libro"), setBorrador(null), recargar())} />}
@@ -65,7 +92,9 @@ export default function Contabilidad({ empresa, inicial }) {
       {vista === "ventas-pos" && <VentasOtrosPOS puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "estados" && <EstadosFinancieros setMensaje={setMensaje} />}
       {vista === "libros" && <Libros setMensaje={setMensaje} />}
+      {vista === "gerencial" && <InformeGerencial setMensaje={setMensaje} />}
       {vista === "activos" && <ActivosFijos puede={r.puede_aprobar} setMensaje={setMensaje} />}
+      {vista === "saldos" && <SaldosIniciales setMensaje={setMensaje} recargar={recargar} />}
       {vista === "plan" && <PlanCuentas puede={r.puede_aprobar} setMensaje={setMensaje} />}
       {vista === "cierre" && <Cierre resumen={r} setMensaje={setMensaje} recargar={recargar} />}
     </section>
@@ -84,6 +113,10 @@ function Libro({ resumen, setMensaje }) {
   return (
     <div className="tarjeta">
       <form className="filtros" onSubmit={(e) => (e.preventDefault(), buscar())}>
+        <input className="cuenta-rango" inputMode="numeric" placeholder="Cuenta desde" title="Cuenta desde (ej. 1)" value={f.cuenta_desde}
+          onChange={(e) => setF({ ...f, cuenta_desde: e.target.value.replace(/\D/g, "") })} />
+        <input className="cuenta-rango" inputMode="numeric" placeholder="Cuenta hasta" title="Cuenta hasta (ej. 96)" value={f.cuenta_hasta}
+          onChange={(e) => setF({ ...f, cuenta_hasta: e.target.value.replace(/\D/g, "") })} />
         <input type="date" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} />
         <input type="date" value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} />
         <select value={f.clase} onChange={(e) => setF({ ...f, clase: e.target.value })}>
@@ -133,7 +166,7 @@ function Detalle({ id, puedeAnular, cerrar, alAnular, setMensaje }) {
           <thead><tr><th>Cuenta</th><th>Tercero</th><th>C. costo</th><th>Detalle</th><th className="num">Débito</th><th className="num">Crédito</th></tr></thead>
           <tbody>
             {c.movimientos.map((m, i) => (
-              <tr key={i}><td>{m.cuenta}</td><td>{m.tercero}</td><td>{m.centro_costo}</td><td>{m.descripcion}{m.documento && <small className="sub"> · Doc. {m.documento}</small>}</td>
+              <tr key={i}><td>{m.cuenta}</td><td>{m.tercero}</td><td>{m.centro_costo}</td><td>{m.descripcion}{m.documento && !(m.descripcion || "").includes(m.documento) && <small className="sub"> · Doc. {m.documento}</small>}</td>
                 <td className="num">{Number(m.debito) ? pesos(m.debito) : ""}</td><td className="num">{Number(m.credito) ? pesos(m.credito) : ""}</td></tr>
             ))}
           </tbody>
@@ -185,7 +218,8 @@ function BuscaTercero({ valor, alElegir }) {
   );
 }
 
-const CLASES_A_MANO = [["MAN", "Comprobante contable"], ["RC", "Recibo de caja"], ["CE", "Comprobante de egreso"]];
+const CLASES_A_MANO = [["MAN", "Comprobante contable"], ["RC", "Recibo de caja"], ["CE", "Comprobante de egreso"],
+  ["FCO", "Factura de compra"], ["DS", "Documento soporte (no obligado a facturar)"]];
 const AYUDA_CLASE = {
   RC: "Entra dinero: débito a caja o bancos (11) y crédito a la cuenta del cliente con su documento cruce.",
   CE: "Sale dinero: débito a la cuenta del proveedor con su documento cruce y crédito a caja o bancos (11).",
@@ -551,6 +585,153 @@ function PagosProgramados({ puede, setMensaje, armar, irFormatos }) {
   );
 }
 
+/** Informe gerencial en Excel: comparativo mes a mes, ventas por producto, ventas por mes y año, una cuenta por tercero,
+ * indicadores financieros e inventario valorizado. */
+function InformeGerencial({ setMensaje }) {
+  const [f, setF] = useState({ corte: hoyISO(), meta: "12", cuentas: "" });
+  const [ocupado, setOcupado] = useState(false);
+  const bajar = (e) => {
+    e.preventDefault();
+    setOcupado(true);
+    descargar(`/api/contabilidad/informe-gerencial/?${new URLSearchParams(f)}`, `informe-gerencial-${f.corte}.xlsx`)
+      .catch((x) => setMensaje({ error: x.message })).finally(() => setOcupado(false));
+  };
+  return (
+    <form className="tarjeta" onSubmit={bajar}>
+      <h4>Informe gerencial (Excel)</h4>
+      <p className="ayuda">Seis hojas desde los libros: estado de resultados comparativo mes a mes con % sobre ingresos; ventas por producto y
+        rentabilidad; ventas por mes y por año con meta y cumplimiento; análisis de una cuenta por tercero (personas jurídicas y naturales);
+        indicadores financieros contra el cierre del año anterior; e inventario valorizado.</p>
+      <div className="filtros">
+        <label>Corte<input type="date" value={f.corte} onChange={(e) => setF({ ...f, corte: e.target.value })} /></label>
+        <label>Meta de crecimiento (%)<input inputMode="decimal" value={f.meta} onChange={(e) => setF({ ...f, meta: e.target.value })} /></label>
+        <label>Cuentas a analizar por tercero<input placeholder="Vacío: transportes y fletes (ej. 61350502)" value={f.cuentas}
+          onChange={(e) => setF({ ...f, cuentas: e.target.value })} /></label>
+        <button disabled={ocupado}>{ocupado ? "Generando…" : "Descargar informe"}</button>
+      </div>
+    </form>
+  );
+}
+
+/** Accesos directos del botón Comprobantes, como en SIIGO: se elige qué crear con una tarjeta. */
+const ACCESOS = [
+  ["MAN", "📘", "Comprobante contable", "Notas, ajustes y reclasificaciones"],
+  ["RC", "🧾", "Recibo de caja", "Cobros a clientes, cruzados con su cartera"],
+  ["CE", "💸", "Comprobante de egreso", "Pagos a proveedores y gastos"],
+  ["FCO", "🛒", "Factura de compra o gasto", "Por inventario, activo fijo o cuenta contable"],
+  ["DS", "📄", "Documento soporte", "Compras a no obligados a facturar (DIAN)"],
+];
+
+function AccesosComprobantes({ crear, ir }) {
+  return (
+    <div className="tarjeta accesos-comprobantes">
+      <h4>¿Qué desea registrar?</h4>
+      <div className="rejilla-accesos">
+        {ACCESOS.map(([clase, icono, titulo, detalle]) => (
+          <button key={clase} type="button" className="acceso" onClick={() => crear(clase)}>
+            <span className="icono" aria-hidden="true">{icono}</span><b>{titulo}</b><small>{detalle}</small>
+          </button>
+        ))}
+        <button type="button" className="acceso" onClick={() => ir("libro")}>
+          <span className="icono" aria-hidden="true">🔎</span><b>Consultar comprobantes</b><small>Buscar, imprimir y anular</small></button>
+        <button type="button" className="acceso" onClick={() => ir("ventas-pos")}>
+          <span className="icono" aria-hidden="true">⬆️</span><b>Importar ingresos</b><small>Reportes de ventas de otros POS</small></button>
+      </div>
+    </div>
+  );
+}
+
+/** Factura de compra manual: líneas por producto (entra al inventario) o por gasto/cuenta; IVA, retenciones y por pagar. */
+function FacturaCompra({ selector, setMensaje, alGuardar }) {
+  const linea = (tipo = "producto") => ({ k: Math.random(), tipo, producto: null, cuenta: null, descripcion: "", cantidad: "1", valor: "",
+    descuento: "", iva: "0" });
+  const [f, setF] = useState({ tercero: null, prefijo: "", consecutivo: "", fecha: hoyISO(), vence: "", forma: "credito", cuenta_pago: null,
+    iva_incluido: false, concepto: "COMPRAS_GENERALES", retenciones: true });
+  const [lineas, setLineas] = useState([linea()]);
+  const [meta, setMeta] = useState({ productos: [], conceptos: [] });
+  const [vista, setVista] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  useEffect(() => { api("/api/contabilidad/compras/").then(setMeta).catch(() => {}); }, []);
+  const buscarProductos = (q) => api(`/api/contabilidad/compras/?q=${encodeURIComponent(q)}`).then((m) => setMeta((x) => ({ ...x, productos: m.productos })));
+  const cambia = (i, cambios) => (setLineas(lineas.map((l, j) => (j === i ? { ...l, ...cambios } : l))), setVista(null));
+  const cuerpo = (registrar) => ({
+    tercero: f.tercero?.id, numero: `${f.prefijo}${f.prefijo && f.consecutivo ? "-" : ""}${f.consecutivo}`, fecha: f.fecha, vence: f.vence || null,
+    forma: f.forma, cuenta_pago: f.cuenta_pago?.id, iva_incluido: f.iva_incluido, concepto: f.concepto, retenciones: f.retenciones, registrar,
+    lineas: lineas.filter((l) => l.producto || l.cuenta).map((l) => (l.tipo === "producto"
+      ? { producto: l.producto.id, cantidad: l.cantidad, costo: l.valor, descuento: l.descuento, iva: l.iva }
+      : { cuenta: l.cuenta.id, descripcion: l.descripcion, cantidad: l.cantidad, valor: l.valor, descuento: l.descuento, iva: l.iva })),
+  });
+  const enviar = (registrar) => {
+    setOcupado(true);
+    json("/api/contabilidad/compras/", "POST", cuerpo(registrar))
+      .then((r) => (registrar ? (setMensaje({ ok: `Se registró la factura de compra ${r.numero}.` }), alGuardar()) : setVista(r)))
+      .catch((e) => setMensaje({ error: e.message })).finally(() => setOcupado(false));
+  };
+  const c = (k) => (e) => (setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }), setVista(null));
+  return (
+    <div className="tarjeta nuevo-comprobante factura-compra">
+      <div className="cabecera">
+        {selector}
+        <label>Fecha<input type="date" value={f.fecha} onChange={c("fecha")} /></label>
+        <label>Proveedor<BuscaTercero valor={f.tercero} alElegir={(x) => (setF({ ...f, tercero: x }), setVista(null))} /></label>
+        <label>Factura del proveedor<span className="fila"><input placeholder="Prefijo" value={f.prefijo} onChange={c("prefijo")} style={{ width: "6rem" }} />
+          <input placeholder="Consecutivo" value={f.consecutivo} onChange={c("consecutivo")} /></span></label>
+        <label>Forma de pago<select value={f.forma} onChange={c("forma")}><option value="credito">Crédito</option><option value="contado">Contado</option></select></label>
+        {f.forma === "credito"
+          ? <label>Vence<input type="date" value={f.vence} onChange={c("vence")} /></label>
+          : <label>Pagado desde (caja o banco)<BuscaCuenta valor={f.cuenta_pago} alElegir={(x) => (setF({ ...f, cuenta_pago: x }), setVista(null))} /></label>}
+        <label>Concepto de retención<select value={f.concepto} onChange={c("concepto")}>
+          {(meta.conceptos.length ? meta.conceptos : [{ codigo: "COMPRAS_GENERALES", nombre: "Compras generales" }])
+            .map((x) => <option key={x.codigo} value={x.codigo}>{x.nombre}</option>)}</select></label>
+        <label className="campo-si"><input type="checkbox" checked={f.retenciones} onChange={c("retenciones")} />Calcular retenciones</label>
+        <label className="campo-si"><input type="checkbox" checked={f.iva_incluido} onChange={c("iva_incluido")} />IVA incluido en el valor</label>
+      </div>
+      <datalist id="productos-compra">{meta.productos.map((p) => <option key={p.id} value={p.nombre} />)}</datalist>
+      <table className="tabla-contable editable">
+        <thead><tr><th>Tipo</th><th>Producto o cuenta</th><th>Descripción</th><th className="num">Cant.</th><th className="num">Valor unitario</th>
+          <th className="num">Descuento</th><th className="num">IVA %</th><th className="num">Total</th><th /></tr></thead>
+        <tbody>{lineas.map((l, i) => (
+          <tr key={l.k}>
+            <td><select value={l.tipo} onChange={(e) => cambia(i, { tipo: e.target.value, producto: null, cuenta: null })}>
+              <option value="producto">Producto (inventario)</option><option value="activo">Activo fijo</option><option value="cuenta">Gasto / cuenta contable</option></select></td>
+            <td>{l.tipo === "producto" ? (
+              <input list="productos-compra" placeholder="Buscar producto" defaultValue={l.producto?.nombre || ""} onChange={(e) => {
+                const p = meta.productos.find((x) => x.nombre === e.target.value);
+                if (p) cambia(i, { producto: p, valor: l.valor || String(Math.round(Number(p.costo || 0))) });
+                else if (e.target.value.length >= 2) buscarProductos(e.target.value);
+              }} />
+            ) : <BuscaCuenta valor={l.cuenta} alElegir={(x) => cambia(i, { cuenta: x })} />}</td>
+            <td><input value={l.descripcion} onChange={(e) => cambia(i, { descripcion: e.target.value })} placeholder={l.producto?.unidad || ""} /></td>
+            <td><input className="num" inputMode="decimal" value={l.cantidad} onChange={(e) => cambia(i, { cantidad: e.target.value })} /></td>
+            <td><input className="num" inputMode="decimal" value={l.valor} onChange={(e) => cambia(i, { valor: e.target.value })} /></td>
+            <td><input className="num" inputMode="decimal" value={l.descuento} onChange={(e) => cambia(i, { descuento: e.target.value })} /></td>
+            <td><select value={l.iva} onChange={(e) => cambia(i, { iva: e.target.value })}><option value="0">0</option><option value="5">5</option><option value="19">19</option></select></td>
+            <td className="num">{pesos(Number(l.cantidad || 0) * Number(l.valor || 0) - Number(l.descuento || 0))}</td>
+            <td><button type="button" className="enlace" onClick={() => (setLineas(lineas.filter((_, j) => j !== i)), setVista(null))}>✕</button></td>
+          </tr>))}
+          <tr><td colSpan={9}><button type="button" className="enlace" onClick={() => setLineas([...lineas, linea()])}>+ Línea</button></td></tr>
+        </tbody>
+      </table>
+      <p className="ayuda">El activo fijo se causa a su cuenta 15; regístrelo además en Activos fijos para depreciarlo.</p>
+      {vista && (
+        <div className="vista-compra">
+          <h4>Asiento que se registrará</h4>
+          <table className="tabla-contable"><thead><tr><th>Cuenta</th><th>Detalle</th><th className="num">Débito</th><th className="num">Crédito</th></tr></thead>
+            <tbody>{vista.lineas.map((x, i) => <tr key={i}><td>{x.cuenta}</td><td>{x.descripcion}</td>
+              <td className="num">{Number(x.debito) ? pesos(x.debito) : ""}</td><td className="num">{Number(x.credito) ? pesos(x.credito) : ""}</td></tr>)}</tbody></table>
+          <p>Base {pesos(vista.base)} · IVA {pesos(vista.iva)} · Retenciones {pesos(vista.retenciones)} · <b>Por pagar {pesos(vista.por_pagar)}</b>
+            {vista.inventario ? ` · ${vista.inventario} producto(s) entran al inventario` : ""}</p>
+          {vista.avisos.map((a) => <p key={a} className="ayuda">⚠ {a}</p>)}
+        </div>
+      )}
+      <div className="acciones">
+        <button type="button" className="secundario" disabled={ocupado} onClick={() => enviar(false)}>Ver asiento</button>
+        <button type="button" disabled={ocupado || !vista} onClick={() => enviar(true)} title={vista ? "" : "Primero revise el asiento"}>Registrar factura de compra</button>
+      </div>
+    </div>
+  );
+}
+
 function Nuevo({ inicial, setMensaje, alGuardar }) {
   const vacia = () => ({ k: Math.random(), cuenta: null, tercero: null, descripcion: "", debito: "", credito: "", documento: "", vence: "" });
   const [cab, setCab] = useState({ clase: inicial?.clase || "MAN", fecha: hoyISO(), descripcion: inicial?.descripcion || "" });
@@ -583,6 +764,24 @@ function Nuevo({ inicial, setMensaje, alGuardar }) {
       setMensaje({ error: err.message });
     }
   }
+  const selector = (
+    <label>Comprobante<select value={cab.clase} onChange={(e) => setCab({ ...cab, clase: e.target.value })}>
+      {CLASES_A_MANO.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
+  );
+  if (cab.clase === "FCO") return <FacturaCompra selector={selector} setMensaje={setMensaje} alGuardar={alGuardar} />;
+  if (cab.clase === "DS") {
+    return (
+      <div className="tarjeta nuevo-comprobante">
+        <div className="cabecera">{selector}</div>
+        <p className="ayuda">Compra a quien no está obligado a facturar: la empresa emite el documento soporte electrónico ante la DIAN y,
+          si lleva la contabilidad en Kaizen, queda causado.</p>
+        <NuevoSoporte ocupado={false} cerrar={() => setCab({ ...cab, clase: "MAN" })}
+          emitir={(cuerpo) => api("/api/fe/documentos-soporte/", { method: "POST", body: JSON.stringify(cuerpo) })
+            .then((x) => (setMensaje({ ok: `Documento soporte ${x.numero}: ${x.estado_nombre.toLowerCase()}.` }), alGuardar()))
+            .catch((e) => setMensaje({ error: e.message }))} />
+      </div>
+    );
+  }
   return (
     <form className="tarjeta nuevo-comprobante" onSubmit={guardar}>
       <div className="cabecera">
@@ -591,7 +790,7 @@ function Nuevo({ inicial, setMensaje, alGuardar }) {
         <label>Fecha<input type="date" required value={cab.fecha} onChange={(e) => setCab({ ...cab, fecha: e.target.value })} /></label>
         <label>Descripción<input required value={cab.descripcion} onChange={(e) => setCab({ ...cab, descripcion: e.target.value })} maxLength={300} /></label>
       </div>
-      {AYUDA_CLASE[cab.clase] && <p className="ayuda">{AYUDA_CLASE[cab.clase]}{inicial ? " Puede cambiar los valores para abonos parciales." : ""}</p>}
+      {AYUDA_CLASE[cab.clase] && <p className="ayuda">{AYUDA_CLASE[cab.clase]}{inicial?.lineas ? " Puede cambiar los valores para abonos parciales." : ""}</p>}
       <table className="tabla-contable editable">
         <thead><tr><th>Cuenta</th><th>Tercero</th><th>Detalle</th><th>Documento cruce</th><th>Vence</th><th className="num">Débito</th><th className="num">Crédito</th><th /></tr></thead>
         <tbody>
@@ -624,7 +823,7 @@ function Nuevo({ inicial, setMensaje, alGuardar }) {
 }
 
 function Balance({ setMensaje, irAuxiliar }) {
-  const [f, setF] = useState({ desde: inicioAnio(), hasta: hoyISO(), nivel: "4", por_tercero: "" });
+  const [f, setF] = useState({ desde: inicioAnio(), hasta: hoyISO(), nivel: "4", por_tercero: "", cuenta_desde: "", cuenta_hasta: "" });
   const [b, setB] = useState(null);
   const cargar = () => api(`/api/contabilidad/balance/?${new URLSearchParams(f)}`).then(setB).catch((e) => setMensaje({ error: e.message }));
   const excel = () => descargar(`/api/contabilidad/balance/?${new URLSearchParams({ ...f, formato: "xlsx" })}`, `balance-prueba-${f.hasta}.xlsx`)
@@ -895,6 +1094,74 @@ function MigrarWO({ setMensaje, recargar }) {
   );
 }
 
+/** Migración con el libro auxiliar de WO: saldo inicial al día anterior y cada comprobante original. */
+function MigrarWOAuxiliar({ setMensaje, recargar }) {
+  const [auxiliar, setAuxiliar] = useState(null);
+  const [terceros, setTerceros] = useState(null);
+  const [balance, setBalance] = useState(null);
+  const [vista, setVista] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const cambiar = (fn) => (e) => (fn(e.target.files[0]), setVista(null));
+  const enviar = async (registrar) => {
+    setOcupado(true);
+    try {
+      const fd = new FormData();
+      fd.append("auxiliar", auxiliar);
+      if (terceros) fd.append("terceros", terceros);
+      if (balance) fd.append("balance", balance);
+      if (registrar) fd.append("registrar", "1");
+      const r = await api("/api/contabilidad/migrar-wo-auxiliar/", { method: "POST", body: fd });
+      setVista(r);
+      if (r.registrado) {
+        setMensaje({ ok: `Migración registrada: ${r.registrado.comprobantes} comprobantes (saldo inicial y documentos de World Office).` });
+        recargar();
+      }
+    } catch (x) {
+      setMensaje({ error: x.message });
+    } finally {
+      setOcupado(false);
+    }
+  };
+  return (
+    <form className="tarjeta migrar-wo" onSubmit={(e) => (e.preventDefault(), enviar(false))}>
+      <h4>Migrar desde World Office con el libro auxiliar</h4>
+      <p className="ayuda">En World Office imprima a PDF el <b>libro auxiliar</b> de todas las cuentas desde el 1 de enero (por ejemplo, del
+        01/01/2026 al corte). Kaizen registra el saldo inicial al 31 de diciembre anterior —la columna del año anterior en los estados
+        financieros— y cada comprobante con su documento original de WO (FV, RC, CE, NC…). Opcionales: el <b>listado de terceros</b> (Excel),
+        para identificar a los terceros, y el <b>balance de prueba por tercero al 31 de diciembre anterior</b> (PDF), para que el saldo
+        inicial de cartera y proveedores quede por tercero.</p>
+      <div className="campos-wo">
+        <label>Libro auxiliar (PDF) <input type="file" accept=".pdf" onChange={cambiar(setAuxiliar)} /></label>
+        <label>Terceros (Excel, opcional) <input type="file" accept=".xlsx" onChange={cambiar(setTerceros)} /></label>
+        <label>Balance por tercero al 31/12 anterior (PDF, opcional) <input type="file" accept=".pdf" onChange={cambiar(setBalance)} /></label>
+      </div>
+      <button disabled={!auxiliar || ocupado}>{ocupado && !vista ? "Leyendo…" : "Vista previa"}</button>
+      {vista && (
+        <div className="vista-wo">
+          <p><b>{vista.empresa}</b> · NIT {vista.nit} · {vista.periodo}</p>
+          <ul>
+            <li>{vista.cuentas} cuentas · {vista.movimientos} movimientos · {vista.comprobantes} comprobantes</li>
+            <li>Saldo inicial al {fecha(vista.saldo_inicial_al)}: {vista.lineas_saldo_inicial} saldos</li>
+            <li>Por tipo: {Object.entries(vista.por_tipo).map(([t, n]) => `${t} ${n}`).join(" · ")}</li>
+            {vista.terceros_sin_identificar > 0 && <li>{vista.terceros_sin_identificar} terceros sin identificar</li>}
+          </ul>
+          <table className="tabla compacta">
+            <thead><tr><th>Mes</th><th className="num">Comprobantes</th><th className="num">Débitos</th></tr></thead>
+            <tbody>{vista.por_mes.map((m) => (
+              <tr key={m.mes}><td>{m.mes}</td><td className="num">{m.comprobantes}</td><td className="num">{pesosWO(m.debitos)}</td></tr>))}</tbody>
+          </table>
+          {vista.errores.map((x, i) => <p key={i} className="error">{x}</p>)}
+          {vista.avisos.map((x, i) => <p key={i} className="sub">{x}</p>)}
+          {!vista.registrado && vista.errores.length === 0 && (
+            <button type="button" disabled={ocupado} onClick={() => confirm(`¿Registrar ${vista.comprobantes} comprobantes de World Office y el saldo inicial?`) && enviar(true)}>
+              {ocupado ? "Registrando…" : "Registrar migración"}</button>
+          )}
+        </div>
+      )}
+    </form>
+  );
+}
+
 /** Cartera (lo que deben los clientes) o proveedores (lo que se les debe), por tercero y edad de vencimiento. */
 function Cartera({ tipo, setMensaje, armar, irFormatos }) {
   const [corte, setCorte] = useState(hoyISO());
@@ -1063,8 +1330,11 @@ function PlanCuentas({ puede, setMensaje }) {
 
 /** Saldos iniciales (antes «Arranque»): migración completa desde World Office o balance por tercero a la fecha de corte.
  * Se muestra en Administración › Cargas masivas, junto con las demás cargas. */
+/** Arranque de la contabilidad en un solo lugar: migración desde World Office, plan de cuentas y saldos iniciales. */
 export function SaldosIniciales({ setMensaje, recargar = () => {} }) {
   const [saldos, setSaldos] = useState(null);
+  const [modoWO, setModoWO] = useState("auxiliar");
+  const [plan, setPlan] = useState(null);
   const [corte, setCorte] = useState(`${new Date().getFullYear() - 1}-12-31`);
   const subir = async (ruta, archivo, extra = {}) => {
     const fd = new FormData();
@@ -1074,7 +1344,24 @@ export function SaldosIniciales({ setMensaje, recargar = () => {} }) {
   };
   return (
     <div className="arranque">
-      <MigrarWO setMensaje={setMensaje} recargar={recargar} />
+      <p className="ayuda">Arranque de la contabilidad: migre desde World Office (terceros, plan y saldos en un paso) o, si viene de otro
+        programa, importe primero el plan de cuentas y luego los saldos iniciales.</p>
+      <div className="tarjeta opciones-wo">
+        <h4>¿Cómo migrar desde World Office?</h4>
+        <label className="campo-si"><input type="radio" name="modo-wo" checked={modoWO === "auxiliar"} onChange={() => setModoWO("auxiliar")} />
+          <span><b>Con el libro auxiliar (recomendado):</b> trae cada comprobante original de WO con su fecha, así se ve mes a mes.</span></label>
+        <label className="campo-si"><input type="radio" name="modo-wo" checked={modoWO === "saldos"} onChange={() => setModoWO("saldos")} />
+          <span><b>Con el balance de prueba:</b> solo los saldos a la fecha de corte.</span></label>
+      </div>
+      {modoWO === "auxiliar" ? <MigrarWOAuxiliar setMensaje={setMensaje} recargar={recargar} /> : <MigrarWO setMensaje={setMensaje} recargar={recargar} />}
+      <form className="tarjeta" onSubmit={(e) => (e.preventDefault(), subir("/api/contabilidad/importar/plan/", plan)
+        .then((r) => (setMensaje({ ok: `Plan de cuentas: ${r.creadas} cuentas nuevas y ${r.actualizadas} actualizadas.` }), recargar()))
+        .catch((x) => setMensaje({ error: x.message })))}>
+        <h4>Plan de cuentas desde Excel</h4>
+        <p className="ayuda">Excel con las columnas <b>código</b> y <b>nombre</b> (y opcional «acepta movimiento» sí/no), exportado de SIIGO o
+          World Office. Se puede volver a importar: actualiza sin duplicar.</p>
+        <input type="file" accept=".xlsx" onChange={(e) => setPlan(e.target.files[0])} /> <button disabled={!plan}>Importar plan</button>
+      </form>
       <form className="tarjeta" onSubmit={(e) => (e.preventDefault(), subir("/api/contabilidad/importar/saldos/", saldos, { fecha: corte })
         .then((r) => (setMensaje({ ok: `Saldos iniciales registrados en el comprobante ${r.clase}-${r.numero}.` }), recargar()))
         .catch((x) => setMensaje({ error: x.message })))}>
@@ -1629,6 +1916,13 @@ function VentasOtrosPOS({ puede, setMensaje }) {
                       : <span>{conf[k] ? `${conf[k].codigo} ${conf[k].nombre}` : "—"}</span>}
                   </label>
                 ))}
+                {conf.impuesto_incluido && (
+                  <label>Impuesto incluido en el precio (%)
+                    {puede ? <input inputMode="decimal" placeholder="Vacío: Kaizen lo deduce (8 en restaurantes)" defaultValue={conf.tarifa_incluida ?? ""}
+                      onBlur={(e) => e.target.value !== String(conf.tarifa_incluida ?? "") && guardar({ tarifa_incluida: e.target.value })} />
+                      : <span>{conf.tarifa_incluida ?? "Deducido"}</span>}
+                  </label>
+                )}
               </div>
               {r.formas.length > 0 && (
                 <table className="tabla"><thead><tr><th>Forma de pago del reporte</th><th className="num">Total del mes</th><th>Cuenta</th></tr></thead>
@@ -1844,7 +2138,7 @@ function Firmas() {
 
 function Libros({ setMensaje }) {
   const [tipo, setTipo] = useState("auxiliar");
-  const [f, setF] = useState({ cuenta: "", desde: inicioAnio(), hasta: hoyISO(), agrupar: "mes_tercero", anio: String(new Date().getFullYear()), nivel: "4" });
+  const [f, setF] = useState({ cuenta: "", cuenta_desde: "", cuenta_hasta: "", desde: inicioAnio(), hasta: hoyISO(), agrupar: "mes_tercero", anio: String(new Date().getFullYear()), nivel: "4" });
   const [d, setD] = useState(null);
   const params = (extra = {}) => new URLSearchParams({ ...f, ...extra });
   const cargar = () => api(`/api/contabilidad/libros/${tipo}/?${params()}`).then(setD).catch((e) => setMensaje({ error: e.message }));
@@ -1857,6 +2151,8 @@ function Libros({ setMensaje }) {
           <button key={id} className={tipo === id ? "activa" : ""} onClick={() => (setTipo(id), setD(null))}>{n}</button>)}
       </div>
       <form className="filtros" onSubmit={(e) => (e.preventDefault(), cargar())}>
+        <input className="cuenta-rango" inputMode="numeric" placeholder="Cuenta desde" title="Cuenta desde (ej. 1)" value={f.cuenta_desde} onChange={c("cuenta_desde")} />
+        <input className="cuenta-rango" inputMode="numeric" placeholder="Cuenta hasta" title="Cuenta hasta (ej. 96)" value={f.cuenta_hasta} onChange={c("cuenta_hasta")} />
         {tipo === "auxiliar" && <>
           <input placeholder="Cuenta o grupo (13, 1305, 220505…)" value={f.cuenta} onChange={c("cuenta")} />
           <select value={f.agrupar} onChange={c("agrupar")}>

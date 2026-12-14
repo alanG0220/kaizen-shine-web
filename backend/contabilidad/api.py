@@ -280,7 +280,11 @@ def balance(request):
         nivel = 6
     tercero = Tercero.objects.filter(pk=request.query_params.get("tercero")).first() if request.query_params.get("tercero") else None
     por_tercero = request.query_params.get("por_tercero") in ("1", "true", "si")
-    filas, totales = S.balance_prueba(e, desde, hasta, nivel, tercero, por_tercero)
+    try:
+        filas, totales = S.balance_prueba(e, desde, hasta, nivel, tercero, por_tercero,
+                                          request.query_params.get("cuenta_desde", ""), request.query_params.get("cuenta_hasta", ""))
+    except S.ErrorContable as err:
+        return _error(err)
     if request.query_params.get("formato") == "xlsx":
         return _xlsx(L.excel_balance(e, desde, hasta, nivel, filas, totales, por_tercero), f"balance-prueba-{e.nit}-{hasta}")
     return Response({"desde": desde, "hasta": hasta, "nivel": nivel, "filas": filas, "totales": totales,
@@ -592,6 +596,31 @@ def migrar_wo(request):
     try:
         r = migrar(e, terceros, balance.read(), fecha, registrar=str(request.data.get("registrar", "")) in ("1", "true", "si"),
                    incluir_resultados=str(request.data.get("incluir_resultados", "1")) in ("1", "true", "si"), usuario=request.user)
+    except S.ErrorContable as err:
+        return _error(err)
+    return Response(r, status=201 if r["registrado"] else 200)
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def migrar_wo_auxiliar(request):
+    """Migración desde World Office con el libro auxiliar (PDF): saldo inicial y cada comprobante original de WO.
+    Opcionales: listado de terceros (Excel) y balance de prueba por tercero al día anterior al libro (PDF)."""
+    from .migracion_wo_auxiliar import migrar_auxiliar
+
+    e = _empresa(request, APRUEBA)
+    auxiliar, terceros, balance = (request.FILES.get(k) for k in ("auxiliar", "terceros", "balance"))
+    if auxiliar is None or not auxiliar.name.lower().endswith(".pdf"):
+        return _error("Adjunte el libro auxiliar de World Office en PDF.")
+    if terceros is not None and not terceros.name.lower().endswith((".xlsx", ".xlsm")):
+        return _error("El listado de terceros debe ser el Excel que exporta World Office (.xlsx).")
+    if balance is not None and not balance.name.lower().endswith(".pdf"):
+        return _error("El balance por tercero debe ser el PDF de World Office.")
+    if auxiliar.size > 60 * 1024 * 1024:
+        return _error("El PDF supera 60 MB: expórtelo por partes (por ejemplo, un semestre).")
+    try:
+        r = migrar_auxiliar(e, terceros, auxiliar.read(), balance.read() if balance else None,
+                            registrar=str(request.data.get("registrar", "")) in ("1", "true", "si"), usuario=request.user)
     except S.ErrorContable as err:
         return _error(err)
     return Response(r, status=201 if r["registrado"] else 200)
@@ -954,17 +983,24 @@ def libro(request, tipo):
         tercero = Tercero.objects.filter(pk=q.get("tercero")).first() if q.get("tercero") else None
         try:
             datos = L.auxiliar_agrupado(e, codigo, _fecha(q.get("desde"), hoy.replace(month=1, day=1)), _fecha(q.get("hasta"), hoy),
-                                        q.get("agrupar", "mes_tercero"), tercero)
-        except ValueError as err:
+                                        q.get("agrupar", "mes_tercero"), tercero, q.get("cuenta_desde", ""), q.get("cuenta_hasta", ""))
+        except (ValueError, S.ErrorContable) as err:
             return _error(err)
     elif tipo == "mayor":
         try:
             anio = int(q.get("anio", hoy.year))
         except ValueError:
             return _error("Año no válido.")
-        datos = L.mayor_y_balances(e, anio, _nivel(request, 4) or 4)
+        try:
+            datos = L.mayor_y_balances(e, anio, _nivel(request, 4) or 4, q.get("cuenta_desde", ""), q.get("cuenta_hasta", ""))
+        except S.ErrorContable as err:
+            return _error(err)
     elif tipo == "diario":
-        datos = L.diario(e, _fecha(q.get("desde"), hoy.replace(day=1)), _fecha(q.get("hasta"), hoy), _nivel(request, 6) or 6)
+        try:
+            datos = L.diario(e, _fecha(q.get("desde"), hoy.replace(day=1)), _fecha(q.get("hasta"), hoy), _nivel(request, 6) or 6,
+                             q.get("cuenta_desde", ""), q.get("cuenta_hasta", ""))
+        except S.ErrorContable as err:
+            return _error(err)
     else:
         raise NotFound("Libro no encontrado.")
     if q.get("formato") == "xlsx":
@@ -1286,3 +1322,76 @@ def auditoria(request):
     except (ValueError, AssertionError):
         return _error("Indique el año y el mes.")
     return Response(auditar(e, anio, mes))
+
+
+# --------------------------------------------------------------------------- factura de compra manual
+@api_view(["GET", "POST"])
+@permission_classes(PERMISOS)
+def compras(request):
+    """GET ?q=: productos activos para las líneas de inventario y conceptos de retención.
+    POST {tercero, numero, fecha, vence, forma: credito|contado, cuenta_pago, iva_incluido, centro_costo, concepto,
+    retenciones, lineas: [{producto, cantidad, costo} | {cuenta, descripcion, cantidad, valor}] con {iva, descuento},
+    registrar}: sin «registrar» devuelve la vista previa del asiento."""
+    from . import compras as CO
+
+    e = _empresa(request)
+    if request.method == "GET":
+        from inventario.models import ProductoEmpresa
+        from tributario.models import ConceptoRetencion
+
+        q = request.query_params.get("q", "").strip()
+        productos = ProductoEmpresa.objects.filter(empresa=e, activo=True).select_related("producto", "producto__unidad")
+        if q:
+            productos = productos.filter(Q(producto__nombre__icontains=q) | Q(codigo_programa__icontains=q))
+        conceptos = {}
+        for c in ConceptoRetencion.objects.order_by("-tabla__vigente_desde").values("codigo", "nombre"):
+            conceptos.setdefault(c["codigo"], c["nombre"])
+        return Response({"productos": [{"id": p.id, "nombre": p.producto.nombre, "unidad": p.producto.unidad.nombre,
+                                        "costo": p.costo_promedio} for p in productos[:30]],
+                         "conceptos": [{"codigo": k, "nombre": v} for k, v in sorted(conceptos.items(), key=lambda x: x[1])]})
+    try:
+        if request.data.get("registrar"):
+            comp = CO.registrar(e, request.data, request.user)
+            return Response({"id": comp.id, "numero": f"{comp.clase}-{comp.numero}"}, status=201)
+        return Response(CO.vista(CO.armar(e, request.data)))
+    except S.ErrorContable as err:
+        return _error(err)
+    except ValueError as err:
+        return _error(err)
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def informe_gerencial(request):
+    """?corte=AAAA-MM-DD&meta=12&cuentas=61350502,… — informe gerencial en Excel (seis hojas) desde los libros."""
+    from . import informe_gerencial as IG
+
+    e = _empresa(request)
+    corte = _fecha(request.query_params.get("corte"), date.today())
+    try:
+        meta = Decimal(str(request.query_params.get("meta") or "12"))
+    except Exception:  # noqa: BLE001
+        return _error("La meta de crecimiento va en porcentaje, por ejemplo 12.")
+    cuentas = [c.strip() for c in (request.query_params.get("cuentas") or "").split(",") if c.strip().isdigit()]
+    return _xlsx(IG.excel(e, corte, meta, cuentas or None), f"informe-gerencial-{e.nit}-{corte}")
+
+
+@api_view(["GET"])
+@permission_classes([ConEmpresaActiva])
+def reportes_ventas(request):
+    """?reporte=cliente|producto|vendedor|…&desde&hasta&formato=xlsx — reportes de ventas del POS, la FE y los libros."""
+    from . import reportes_ventas as RV
+
+    e = _empresa(request)
+    hoy = date.today()
+    if not request.query_params.get("reporte"):
+        return Response({"reportes": [{"id": k, "nombre": v} for k, v in RV.REPORTES.items()]})
+    desde = _fecha(request.query_params.get("desde"), hoy.replace(day=1))
+    hasta = _fecha(request.query_params.get("hasta"), hoy)
+    try:
+        datos = RV.generar(e, request.query_params["reporte"], desde, hasta)
+    except RV.ErrorReporte as err:
+        return _error(err)
+    if request.query_params.get("formato") == "xlsx":
+        return _xlsx(RV.excel(e, datos), f"{datos['reporte']}-{e.nit}-{desde}-{hasta}")
+    return Response(datos)

@@ -68,9 +68,24 @@ SOLO_LECTURA = {"resoluciones": ["consecutivo_actual"], "plataformas": ["ultima_
 CONFIGURA = ("ADM", "CON")
 
 
+def _con_valor_por_defecto(modelo):
+    """Campos que no aceptan vacío pero tienen valor por defecto (propina, recargo…): si el formulario los manda vacíos,
+    se deja el valor que ya tenían (o el por defecto) en lugar de fallar con «no puede ser nulo»."""
+    return {f.name for f in modelo._meta.concrete_fields if not f.null and f.has_default()}
+
+
 def _serializador(modelo, campos, extra):
     meta = type("Meta", (), {"model": modelo, "fields": ["id", *campos, *extra], "read_only_fields": extra})
-    return type(f"{modelo.__name__}Config", (serializers.ModelSerializer,), {"Meta": meta})
+    por_defecto = _con_valor_por_defecto(modelo)
+
+    def to_internal_value(self, data):
+        if hasattr(data, "copy"):
+            data = data.copy()
+            for k in [k for k in data if k in por_defecto and data.get(k) in (None, "")]:
+                data.pop(k)
+        return serializers.ModelSerializer.to_internal_value(self, data)
+
+    return type(f"{modelo.__name__}Config", (serializers.ModelSerializer,), {"Meta": meta, "to_internal_value": to_internal_value})
 
 
 def _qs(modelo, empresa):
@@ -247,3 +262,27 @@ def carta_plantilla(request):
     r = HttpResponse(plantilla(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     r["Content-Disposition"] = 'attachment; filename="plantilla-carta-kaizen.xlsx"'
     return r
+
+
+# --------------------------------------------------------------------------- resoluciones desde la DIAN
+@api_view(["POST"])
+@permission_classes([ConEmpresaActiva, ConModulo(POS)])
+def resoluciones_sincronizar(request):
+    """
+    Trae de la DIAN los rangos autorizados al NIT y al software de la empresa y actualiza las resoluciones.
+    {agregar: [{numero_resolucion, prefijo, tipo}]} crea los rangos nuevos con el tipo elegido.
+    """
+    from facturacion_electronica.sincronizar_rangos import SinConexionDIAN, consultar, sincronizar
+
+    e, negado = _puede(request)
+    if negado:
+        return negado
+    agregar = {(str(x.get("numero_resolucion")), str(x.get("prefijo") or "")): str(x.get("tipo"))
+               for x in request.data.get("agregar") or []}
+    try:
+        _, rangos = consultar(e)
+        return Response(sincronizar(e, rangos, agregar))
+    except SinConexionDIAN as x:
+        return Response({"error": str(x)}, status=400)
+    except ValueError as x:
+        return Response({"error": str(x)}, status=400)

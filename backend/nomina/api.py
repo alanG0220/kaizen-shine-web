@@ -141,10 +141,30 @@ def configuracion(request):
 # --------------------------------------------------------------------------- empleados
 class EmpleadoSerializer(serializers.ModelSerializer):
     nombre = serializers.CharField(read_only=True)
+    cuenta_bancaria = serializers.SerializerMethodField()
 
     class Meta:
         model = Empleado
         exclude = ["empresa"]
+
+    def get_cuenta_bancaria(self, obj):
+        from contabilidad.models import CuentaBancariaTercero
+        from terceros.models import Tercero
+
+        t = Tercero.objects.filter(nit=obj.documento).first()
+        c = t and CuentaBancariaTercero.objects.filter(empresa=obj.empresa, tercero=t, principal=True).first()
+        return {"banco": c.banco, "tipo": c.tipo, "numero": c.numero} if c else None
+
+
+def _guardar_cuenta(request, obj):
+    """La cuenta para pagarle va en la misma ficha: {banco, tipo_cuenta, numero_cuenta}."""
+    from .documentos import ErrorDocumento, guardar_cuenta
+
+    if request.data.get("numero_cuenta"):
+        try:
+            guardar_cuenta(obj, request.data.get("banco"), request.data.get("tipo_cuenta") or "AHO", request.data["numero_cuenta"])
+        except ErrorDocumento as x:
+            raise serializers.ValidationError({"numero_cuenta": [str(x)]})
 
 
 @api_view(["GET", "POST"])
@@ -162,7 +182,9 @@ def empleados(request):
         raise serializers.ValidationError({"sede": ["No es de esta empresa."]})
     if Empleado.objects.filter(empresa=e, documento=s.validated_data["documento"]).exists():
         raise serializers.ValidationError({"documento": ["Ya hay un empleado con ese documento."]})
-    obj = _guardar(Empleado(empresa=e, **s.validated_data))
+    with transaction.atomic():
+        obj = _guardar(Empleado(empresa=e, **s.validated_data))
+        _guardar_cuenta(request, obj)
     return Response(EmpleadoSerializer(obj).data, status=201)
 
 
@@ -179,6 +201,7 @@ def empleado(request, pk):
         for k, v in s.validated_data.items():
             setattr(obj, k, v)
         _guardar(obj)
+        _guardar_cuenta(request, obj)
     return Response(EmpleadoSerializer(obj).data)
 
 
@@ -335,10 +358,194 @@ def desprendible(request, pk):
     l = _obj(Liquidacion, e, pk, "periodo__empresa")
     emp = l.empleado
     return Response({
-        "empresa": e.razon_social, "nit": e.nit, "periodo": str(l.periodo), "empleado": emp.nombre, "documento": emp.documento,
+        "id": l.id, "empresa": e.razon_social, "nit": e.nit, "periodo": str(l.periodo), "empleado": emp.nombre, "documento": emp.documento,
         "cargo": emp.cargo, "salario": emp.salario, "dias": l.dias, "ibc": l.ibc,
         "lineas": [{"clase": x.clase, "descripcion": x.descripcion, "cantidad": x.cantidad, "base": x.base, "valor": x.valor}
                    for x in l.lineas.all()],
         "devengado": l.devengado, "deducido": l.deducido, "neto": l.neto, "aportes": l.aportes,
         "provisiones": l.provisiones, "costo": l.costo,
     })
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def contrato_empleado(request, pk):
+    """Contrato individual de trabajo en Word (borrador para revisar y firmar) con los datos de la ficha."""
+    from django.http import HttpResponse
+
+    from .contrato import ContratoNoDisponible, generar
+
+    e = _rol(request)
+    obj = _obj(Empleado, e, pk)
+    try:
+        contenido = generar(obj)
+    except ContratoNoDisponible as x:
+        return Response({"error": str(x)}, status=400)
+    r = HttpResponse(contenido, content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    r["Content-Disposition"] = f'attachment; filename="contrato-{obj.documento}.docx"'
+    return r
+
+
+# --------------------------------------------------------------------------- desprendibles, impresión y pago
+def _pdf(contenido, nombre):
+    from django.http import HttpResponse
+
+    r = HttpResponse(contenido, content_type="application/pdf")
+    r["Content-Disposition"] = f'attachment; filename="{nombre}"'
+    return r
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def desprendible_pdf(request, pk):
+    from .documentos import desprendible_pdf as generar
+
+    e = _rol(request)
+    l = _obj(Liquidacion, e, pk, "periodo__empresa")
+    return _pdf(generar(l), f"desprendible-{l.periodo.hasta:%Y%m%d}-{l.empleado.documento}.pdf")
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def nomina_pdf(request, pk):
+    from .documentos import ErrorDocumento, nomina_pdf as generar
+
+    e = _rol(request)
+    p = _obj(Periodo, e, pk)
+    try:
+        return _pdf(generar(p), f"nomina-{p.desde:%Y%m%d}-{p.hasta:%Y%m%d}.pdf")
+    except ErrorDocumento as x:
+        return Response({"error": str(x)}, status=400)
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def enviar_desprendibles(request, pk):
+    from .documentos import enviar_desprendibles as enviar
+
+    e = _rol(request)
+    p = _obj(Periodo, e, pk)
+    if not p.liquidaciones.exists():
+        return Response({"error": "Primero liquide el periodo."}, status=400)
+    return Response(enviar(p))
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def archivo_pago_nomina(request, pk):
+    """{formato, fecha_pago}: archivo plano del banco con el neto de cada empleado."""
+    from django.http import HttpResponse
+
+    from contabilidad.models import FormatoArchivoPago
+
+    from .documentos import ErrorDocumento, archivo_pago
+
+    e = _rol(request)
+    p = _obj(Periodo, e, pk)
+    if p.estado != Periodo.Estado.APROBADO:
+        return Response({"error": "Apruebe la nómina antes de generar el archivo de pago."}, status=400)
+    f = FormatoArchivoPago.objects.filter(empresa=e, pk=request.data.get("formato"), activo=True).first()
+    if f is None:
+        return Response({"error": "Elija el formato del banco (se crean en Contabilidad › Pagos programados)."}, status=400)
+    try:
+        fecha_pago = date.fromisoformat(str(request.data.get("fecha_pago") or date.today()))
+        contenido, nombre = archivo_pago(p, f, fecha_pago, int(request.data.get("secuencia") or 1))
+    except (ErrorDocumento, ValueError) as x:
+        return Response({"error": str(x)}, status=400)
+    except Exception as x:  # noqa: BLE001 — errores del formato del banco
+        from contabilidad.archivos_pago import ErrorArchivo
+
+        if isinstance(x, ErrorArchivo):
+            return Response({"error": str(x)}, status=400)
+        raise
+    r = HttpResponse(contenido, content_type="text/plain; charset=latin-1")
+    r["Content-Disposition"] = f'attachment; filename="{nombre}"'
+    return r
+
+
+# --------------------------------------------------------------------------- prestaciones, vacaciones y contratos
+def _corte(request):
+    try:
+        return date.fromisoformat(request.query_params.get("corte") or request.data.get("corte") or date.today().isoformat())
+    except (ValueError, AttributeError):
+        raise serializers.ValidationError({"error": "Fecha de corte no válida."})
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def prestaciones(request):
+    """?tipo=prima|cesantias|vacaciones&corte=AAAA-MM-DD[&formato=xlsx]"""
+    from django.http import HttpResponse
+
+    from . import prestaciones as PR
+    from .documentos import excel_tabla
+
+    e = _rol(request)
+    corte, tipo = _corte(request), request.query_params.get("tipo", "prima")
+    try:
+        if tipo == "vacaciones":
+            d = PR.libro_vacaciones(e, corte)
+            cols = [("empleado", "Empleado", None), ("documento", "Documento", None), ("ingreso", "Ingreso", "DD/MM/YYYY"),
+                    ("dias_trabajados", "Días trabajados", "0"), ("causados", "Días causados", "0.00"),
+                    ("disfrutados", "Días disfrutados", "0.00"), ("pendientes", "Días pendientes", "0.00"),
+                    ("valor_pendiente", "Valor pendiente", "#,##0")]
+            titulo = f"Libro de vacaciones al {corte:%d/%m/%Y}"
+        elif tipo in ("prima", "cesantias"):
+            d = PR.prestaciones_empresa(e, tipo, corte)
+            cols = [("empleado", "Empleado", None), ("documento", "Documento", None), ("dias", "Días", "0"), ("base", "Base", "#,##0"),
+                    ("valor", "Prima" if tipo == "prima" else "Cesantías", "#,##0")]
+            if tipo == "cesantias":
+                cols += [("intereses", "Intereses (12 %)", "#,##0"), ("fondo", "Fondo de cesantías", None)]
+            titulo = f"{'Prima de servicios' if tipo == 'prima' else 'Cesantías e intereses'} del {d['desde']:%d/%m/%Y} al {corte:%d/%m/%Y}"
+        else:
+            return Response({"error": "Tipo no válido."}, status=400)
+    except (PR.ErrorPrestaciones, ErrorModelo) as x:  # p. ej. faltan los parámetros del año
+        return Response({"error": " ".join(getattr(x, "messages", [str(x)]))}, status=400)
+    if request.query_params.get("formato") == "xlsx":
+        r = HttpResponse(excel_tabla(titulo, e, cols, d["filas"]),
+                         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        r["Content-Disposition"] = f'attachment; filename="{tipo}-{corte}.xlsx"'
+        return r
+    return Response({**d, "titulo": titulo})
+
+
+@api_view(["GET"])
+@permission_classes(PERMISOS)
+def contratos(request):
+    from .prestaciones import MOTIVOS, contratos as lista
+
+    e = _rol(request)
+    return Response({"contratos": lista(e), "motivos": [{"id": k, "nombre": v} for k, v in MOTIVOS.items()]})
+
+
+@api_view(["POST"])
+@permission_classes(PERMISOS)
+def liquidacion_contrato(request, pk):
+    """{retiro, motivo, dias_salario, vacaciones, formato: pdf|json, registrar_retiro}"""
+    from .documentos import liquidacion_contrato_pdf
+    from .prestaciones import ErrorPrestaciones, liquidar_contrato
+
+    e = _rol(request)
+    obj = _obj(Empleado, e, pk)
+    d = request.data
+    try:
+        retiro = date.fromisoformat(str(d.get("retiro")))
+        r = liquidar_contrato(obj, retiro, str(d.get("motivo") or ""), int(d.get("dias_salario") or 0), bool(d.get("vacaciones", True)))
+    except (ErrorPrestaciones, ValueError, ErrorModelo) as x:
+        return Response({"error": " ".join(getattr(x, "messages", [str(x)])) or "Datos no válidos."}, status=400)
+    if d.get("registrar_retiro"):
+        from contabilidad.servicios import ErrorContable
+
+        from .prestaciones import contabilizar_liquidacion
+
+        try:
+            with transaction.atomic():
+                comp = contabilizar_liquidacion(obj, r, request.user)
+                obj.fecha_retiro, obj.activo = retiro, False
+                obj.save(update_fields=["fecha_retiro", "activo"])
+        except ErrorContable as x:
+            return Response({"error": f"No se registró el retiro: {x}"}, status=400)
+        r["comprobante"] = f"{comp.clase}-{comp.numero}" if comp else None
+    if d.get("formato") == "pdf":
+        return _pdf(liquidacion_contrato_pdf(e, r), f"liquidacion-{obj.documento}-{retiro}.pdf")
+    return Response(r)

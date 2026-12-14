@@ -37,20 +37,37 @@ def _venta(pk):
 def _periodo_nomina(pk):
     from nomina.models import Periodo as PeriodoNomina
 
+    from nomina.documentos import tercero_de
+
     p = PeriodoNomina.objects.select_related("empresa").get(pk=pk)
-    lineas = [Linea(cuenta=m.cuenta, debito=m.debito, credito=m.credito, descripcion=m.descripcion)
-              for m in p.movimientos.select_related("cuenta")]
+    terceros = {}
+
+    def tercero(m):  # el empleado como tercero en sus líneas (salarios por pagar, prestaciones): cartera y exógena
+        if m.empleado_id is None:
+            return None
+        if m.empleado_id not in terceros:
+            terceros[m.empleado_id] = tercero_de(m.empleado)
+        return terceros[m.empleado_id]
+
+    lineas = [Linea(cuenta=m.cuenta, debito=m.debito, credito=m.credito, descripcion=m.descripcion, tercero=tercero(m))
+              for m in p.movimientos.select_related("cuenta", "empleado")]
     return Asiento(p.empresa, p.hasta, Clase.NOMINA, str(p), lineas)
 
 
 def _produccion(clave):
     from inventario.models import OrdenProduccion
 
+    from inventario.produccion import completar_cuentas
+
     pk, etapa = clave.split("|", 1)
-    o = OrdenProduccion.objects.select_related("empresa").get(pk=pk)
+    o = OrdenProduccion.objects.select_related("empresa", "producto_resultado__producto").get(pk=pk)
+    if o.asiento.filter(etapa=etapa, cuenta__isnull=True).exists():
+        completar_cuentas(o)
+    cuando = o.iniciada if etapa == "inicio" and o.iniciada else o.terminada or o.iniciada
     lineas = [Linea(cuenta=m.cuenta, debito=m.debito, credito=m.credito, descripcion=m.descripcion)
               for m in o.asiento.filter(etapa=etapa).select_related("cuenta")]
-    return Asiento(o.empresa, timezone.localdate(), Clase.PRODUCCION, f"Orden {o.numero} · {etapa}", lineas)
+    return Asiento(o.empresa, timezone.localtime(cuando).date() if cuando else timezone.localdate(), Clase.PRODUCCION,
+                   f"Orden {o.numero} · {etapa}", lineas)
 
 
 def _toma_fisica(pk):

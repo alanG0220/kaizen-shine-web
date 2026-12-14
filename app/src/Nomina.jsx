@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, descargar } from "./api";
+import { api, descargar, descargarPost } from "./api";
 import "./estilos/nomina.css";
 
 const pesos = (v) => (v == null || v === "" ? "—" : Number(v).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }));
@@ -8,9 +8,9 @@ const enviarJSON = (ruta, metodo, datos) => api(ruta, { method: metodo, body: da
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 
 /** Módulo de nómina: periodos con novedades y liquidación, empleados y configuración contable. */
-export default function Nomina({ empresa }) {
+export default function Nomina({ empresa, inicial }) {
   const [resumen, setResumen] = useState(null);
-  const [vista, setVista] = useState("periodos");
+  const [vista, setVista] = useState(inicial || "periodos");
   const [mensaje, setMensaje] = useState(null);
   const [recarga, setRecarga] = useState(0);
 
@@ -25,7 +25,8 @@ export default function Nomina({ empresa }) {
     <section className="nomina">
       <div className="cabeza-nomina">
         <div className="vistas">
-          {[["periodos", "Periodos"], ["empleados", "Empleados"], ...(resumen.puede_aprobar ? [["configuracion", "Configuración"]] : [])]
+          {[["periodos", "Periodos"], ["empleados", "Empleados"], ["prestaciones", "Prestaciones y vacaciones"], ["contratos", "Contratos y liquidaciones"],
+            ...(resumen.puede_aprobar ? [["configuracion", "Configuración"]] : [])]
             .map(([id, nombre]) => <button key={id} className={vista === id ? "activa" : ""} onClick={() => (setVista(id), setMensaje(null))}>{nombre}</button>)}
         </div>
         {p ? (
@@ -39,6 +40,8 @@ export default function Nomina({ empresa }) {
       {mensaje?.ok && <p className="aviso-ok">{mensaje.ok}</p>}
       {vista === "periodos" && <Periodos resumen={resumen} recargar={recargar} setMensaje={setMensaje} />}
       {vista === "empleados" && <Empleados resumen={resumen} setMensaje={setMensaje} />}
+      {vista === "prestaciones" && <Prestaciones setMensaje={setMensaje} />}
+      {vista === "contratos" && <Contratos setMensaje={setMensaje} />}
       {vista === "configuracion" && <Configuracion resumen={resumen} setResumen={setResumen} setMensaje={setMensaje} />}
     </section>
   );
@@ -150,6 +153,7 @@ function Periodo({ id, resumen, recargar, setMensaje, alBorrar }) {
         )}
       </div>
       {p.avisos.length > 0 && <ul className="avisos-nomina">{p.avisos.map((a, i) => <li key={i}>{a}</li>)}</ul>}
+      {p.liquidaciones.length > 0 && <DocumentosNomina p={p} aprobado={aprobado} setMensaje={setMensaje} />}
 
       {p.liquidaciones.length > 0 && (
         <div className="desliza">
@@ -262,6 +266,45 @@ function Novedades({ periodo, empleados, opciones, bloqueado, alCambiar, setMens
   );
 }
 
+/** Impresión de la nómina, desprendibles por correo y archivo plano del banco para pagar los netos. */
+function DocumentosNomina({ p, aprobado, setMensaje }) {
+  const [formatos, setFormatos] = useState([]);
+  const [formato, setFormato] = useState("");
+  const [fechaPago, setFechaPago] = useState(p.hasta);
+  const [enviando, setEnviando] = useState(false);
+  useEffect(() => {
+    if (aprobado) api("/api/contabilidad/formatos-pago/").then((m) => {
+      const activos = (m.formatos || []).filter((f) => f.activo);
+      setFormatos(activos);
+      setFormato(activos[0]?.id || "");
+    }).catch(() => {});
+  }, [aprobado]);
+  const fallo = (e) => setMensaje({ error: e.message });
+  const enviar = () => {
+    if (!confirm("¿Enviar a cada empleado su desprendible en PDF al correo de su ficha?")) return;
+    setEnviando(true);
+    enviarJSON(`/api/nomina/periodos/${p.id}/enviar-desprendibles/`, "POST")
+      .then((r) => setMensaje({ ok: `Desprendibles enviados: ${r.enviados.length}.`
+        + (r.sin_correo.length ? ` Sin correo en la ficha: ${r.sin_correo.join(", ")}.` : "")
+        + (r.fallidos.length ? ` No se pudieron enviar: ${r.fallidos.join(", ")}.` : "") }))
+      .catch(fallo).finally(() => setEnviando(false));
+  };
+  return (
+    <div className="documentos-nomina">
+      <button className="secundario" onClick={() => descargar(`/api/nomina/periodos/${p.id}/pdf/`, `nomina-${p.hasta}.pdf`).catch(fallo)}>Imprimir nómina (PDF)</button>
+      <button className="secundario" disabled={enviando} onClick={enviar}>{enviando ? "Enviando…" : "Enviar desprendibles por correo"}</button>
+      {aprobado && (formatos.length ? (
+        <span className="pago-banco">
+          <select value={formato} onChange={(e) => setFormato(e.target.value)}>{formatos.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}</select>
+          <input type="date" value={fechaPago} onChange={(e) => setFechaPago(e.target.value)} />
+          <button className="secundario" onClick={() => descargarPost(`/api/nomina/periodos/${p.id}/archivo-pago/`,
+            { formato, fecha_pago: fechaPago }, `pago-nomina-${p.hasta}.txt`).catch(fallo)}>Archivo de pago del banco</button>
+        </span>
+      ) : <small className="sub">Para el archivo de pago, cree el formato de su banco en Contabilidad › Cartera y bancos › Pagos programados.</small>)}
+    </div>
+  );
+}
+
 function Desprendible({ d, cerrar }) {
   const grupo = (clase, titulo) => {
     const ls = d.lineas.filter((l) => l.clase === clase);
@@ -277,7 +320,9 @@ function Desprendible({ d, cerrar }) {
       <div className="tarjeta desprendible" onClick={(e) => e.stopPropagation()}>
         <div className="barra">
           <div><h3>Comprobante de pago</h3><span className="sub">{d.empresa} · NIT {d.nit}</span></div>
-          <div className="acciones"><button className="secundario" onClick={() => window.print()}>Imprimir</button><button className="secundario" onClick={cerrar}>Cerrar</button></div>
+          <div className="acciones">
+            <button className="secundario" onClick={() => descargar(`/api/nomina/liquidaciones/${d.id}/pdf/`, `desprendible-${d.documento}.pdf`)}>PDF</button>
+            <button className="secundario" onClick={() => window.print()}>Imprimir</button><button className="secundario" onClick={cerrar}>Cerrar</button></div>
         </div>
         <p><b>{d.empleado}</b> · {d.documento}{d.cargo ? ` · ${d.cargo}` : ""}<br /><span className="sub">{d.periodo} · Salario {pesos(d.salario)} · {Number(d.dias)} días · IBC {pesos(d.ibc)}</span></p>
         <table className="tabla-nomina">
@@ -301,14 +346,20 @@ function Desprendible({ d, cerrar }) {
 // ------------------------------------------------------------------------------------------- empleados
 const CAMPOS_EMPLEADO = [
   ["nombres", "Nombres", "texto", true], ["apellidos", "Apellidos", "texto", true], ["tipo_documento", "Tipo de documento", "tipo_documento"],
-  ["documento", "Documento", "texto", true], ["cargo", "Cargo", "texto"], ["correo", "Correo (desprendibles)", "correo"],
-  ["contrato", "Contrato", "contrato"], ["fecha_ingreso", "Ingreso", "fecha", true], ["fecha_retiro", "Retiro", "fecha"],
+  ["documento", "Documento", "texto", true], ["direccion", "Dirección", "texto"], ["ciudad", "Ciudad", "texto"],
+  ["telefono", "Teléfono", "texto"], ["correo", "Correo (desprendibles)", "correo"], ["cargo", "Cargo", "texto"],
+  ["funciones", "Funciones del cargo (para el contrato)", "texto"],
+  ["contrato", "Contrato", "contrato"], ["fecha_ingreso", "Ingreso", "fecha", true],
+  ["fecha_fin_contrato", "Fin pactado (término fijo)", "fecha"], ["obra_labor", "Obra o labor (contrato por obra)", "texto"],
+  ["fecha_retiro", "Retiro", "fecha"],
   ["salario", "Salario mensual", "dinero", true], ["salario_integral", "Salario integral", "si"], ["clase_riesgo", "Riesgo ARL", "clase_riesgo"],
   ["area", "Área (gasto de administración, ventas o costo)", "area"],
   ["sede", "Centro de costo", "sede"], ["eps", "EPS", "entidad:eps"], ["fondo_pension", "Fondo de pensión", "entidad:pension"],
   ["fondo_cesantias", "Fondo de cesantías", "entidad:cesantias"], ["caja", "Caja (solo si es de otro departamento)", "entidad:caja"], ["pensionado", "Pensionado", "si"],
   ["dependientes", "Tiene dependientes (retención)", "si"], ["medicina_prepagada", "Medicina prepagada mensual", "dinero"],
   ["intereses_vivienda", "Intereses de vivienda mensuales", "dinero"], ["aportes_voluntarios", "Aportes voluntarios / AFC", "dinero"],
+  ["auxilio_extralegal", "Auxilio extralegal mensual", "dinero"], ["auxilio_extralegal_concepto", "Concepto del auxilio (alimentación, rodamiento…)", "texto"],
+  ["auxilio_extralegal_salarial", "El auxilio es salario (sin marcar: no salarial, art. 128 CST)", "si"],
   ["activo", "Activo", "si"],
 ];
 
@@ -320,7 +371,11 @@ function Empleados({ resumen, setMensaje }) {
   useEffect(() => { cargar(); }, []);
   if (!lista) return <p className="vacio">Cargando…</p>;
   const nuevo = { tipo_documento: "13", contrato: "IND", clase_riesgo: "1", area: "ADM", activo: true, salario_integral: false, pensionado: false,
-    dependientes: false, medicina_prepagada: 0, intereses_vivienda: 0, aportes_voluntarios: 0 };
+    dependientes: false, medicina_prepagada: 0, intereses_vivienda: 0, aportes_voluntarios: 0, auxilio_extralegal: 0,
+    auxilio_extralegal_salarial: false };
+  const contrato = (x) => descargar(`/api/nomina/empleados/${x.id}/contrato/`, `contrato-${x.documento}.docx`)
+    .then(() => setMensaje({ ok: `Contrato de ${x.nombre} descargado (Word). Revíselo antes de firmar.` }))
+    .catch((e) => setMensaje({ error: e.message }));
   return (
     <div className="empleados-nomina">
       <div className="barra"><h3>Empleados ({lista.filter((x) => x.activo).length} activos)</h3>
@@ -330,7 +385,7 @@ function Empleados({ resumen, setMensaje }) {
         </span></div>
       {cargando && <CargaEmpleados setMensaje={setMensaje} alTerminar={() => (setCargando(false), cargar())} />}
       {editando && <FichaEmpleado inicial={editando} resumen={resumen} cerrar={() => setEditando(null)}
-        alGuardar={(x) => (setEditando(null), setMensaje({ ok: `${x.nombre} guardado.` }), cargar())} />}
+        alGuardar={(x, nuevo) => (setEditando(null), setMensaje({ ok: `${x.nombre} guardado.` }), cargar(), nuevo && x.contrato !== "APR" && x.contrato !== "APP" && contrato(x))} />}
       <div className="desliza">
         <table className="tabla-nomina">
           <thead><tr><th>Empleado</th><th>Cargo</th><th>Contrato</th><th>Ingreso</th><th>Salario</th><th /></tr></thead>
@@ -340,7 +395,8 @@ function Empleados({ resumen, setMensaje }) {
                 <td><b>{x.nombre}</b><br /><small className="sub">{x.documento}</small></td><td>{x.cargo}</td>
                 <td>{resumen.opciones.contrato.find((c) => c.id === x.contrato)?.nombre}</td><td>{fecha(x.fecha_ingreso)}</td>
                 <td>{pesos(x.salario)}{x.salario_integral ? " (integral)" : ""}</td>
-                <td><button className="secundario" onClick={() => setEditando(x)}>Editar</button></td>
+                <td><button className="secundario" onClick={() => setEditando(x)}>Editar</button>{" "}
+                  <button className="secundario" onClick={() => contrato(x)}>Contrato</button></td>
               </tr>
             ))}
           </tbody>
@@ -380,8 +436,15 @@ function DesdeAdres({ datos, setDatos }) {
           (permita las ventanas emergentes).</li>
         <li>En la ventana del resultado: <b>Ctrl + A</b> y <b>Ctrl + C</b>. Péguelo aquí y pulse «Llenar».</li>
       </ol>
-      <textarea rows={4} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Pegue aquí el resultado de ADRES" />
-      <button type="button" className="secundario" disabled={!texto.trim()} onClick={leer}>Llenar</button>
+      {/* Sin autocompletar: Chrome tomaba el cuadro por un campo de dirección y tapaba el pegado con sus direcciones guardadas */}
+      <textarea rows={4} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Pegue aquí el resultado de ADRES"
+        name="resultado-consulta-adres" autoComplete="off" autoCorrect="off" spellCheck={false} data-lpignore="true" data-form-type="other" />
+      <div className="fila">
+        <button type="button" className="secundario" onClick={() => navigator.clipboard?.readText()
+          .then((x) => setTexto(x || ""))
+          .catch(() => alert("El navegador no dejó leer el portapapeles: haga clic en el cuadro y pulse Ctrl + V."))}>Pegar</button>
+        <button type="button" className="secundario" disabled={!texto.trim()} onClick={leer}>Llenar</button>
+      </div>
       {r && (
         <div className="resultado-adres">
           {r.eps && <p>✓ {r.nombres} {r.apellidos} · {r.eps} · {r.estado} · {r.regimen} · {r.tipo_afiliado}</p>}
@@ -445,24 +508,31 @@ function CargaEmpleados({ setMensaje, alTerminar }) {
   );
 }
 
+const BANCOS_NOMINA = ["BANCOLOMBIA", "BANCO DE BOGOTA", "DAVIVIENDA", "BBVA", "BANCO DE OCCIDENTE", "BANCO POPULAR", "BANCO AV VILLAS",
+  "BANCO CAJA SOCIAL", "ITAU", "SCOTIABANK COLPATRIA", "BANCO AGRARIO", "GNB SUDAMERIS", "BANCO FALABELLA", "BANCO PICHINCHA",
+  "BANCOOMEVA", "BANCO FINANDINA", "NEQUI", "DAVIPLATA"];
+
 function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
   const [datos, setDatos] = useState(inicial);
+  const [cuenta, setCuenta] = useState({ banco: inicial.cuenta_bancaria?.banco || "", tipo_cuenta: inicial.cuenta_bancaria?.tipo || "AHO",
+    numero_cuenta: inicial.cuenta_bancaria?.numero || "" });
   const [errores, setErrores] = useState({});
   const listas = { ...resumen.opciones, sede: resumen.sedes.map((s) => ({ id: s.id, nombre: s.nombre })) };
 
   async function guardar(e) {
     e.preventDefault();
     const cuerpo = Object.fromEntries(CAMPOS_EMPLEADO.map(([k]) => [k, datos[k] === "" || datos[k] === undefined ? null : datos[k]])
-      .filter(([k, v]) => v !== null || ["fecha_retiro", "sede"].includes(k)));
+      .filter(([k, v]) => v !== null || ["fecha_retiro", "fecha_fin_contrato", "sede"].includes(k)));
+    if (cuenta.numero_cuenta) Object.assign(cuerpo, cuenta);
     try {
       const x = await enviarJSON(inicial.id ? `/api/nomina/empleados/${inicial.id}/` : "/api/nomina/empleados/", inicial.id ? "PATCH" : "POST", cuerpo);
-      alGuardar(x);
+      alGuardar(x, !inicial.id);
     } catch (err) {
       setErrores({ ...(err.campos || {}), error: err.message });
     }
   }
   return (
-    <form className="tarjeta ficha-empleado" onSubmit={guardar}>
+    <form className="tarjeta ficha-empleado" onSubmit={guardar} autoComplete="off">
       <ListasEntidades entidades={resumen.entidades} />
       <h4>{inicial.id ? `Editar ${inicial.nombre}` : "Nuevo empleado"}</h4>
       <DesdeAdres datos={datos} setDatos={setDatos} />
@@ -488,6 +558,16 @@ function FichaEmpleado({ inicial, resumen, cerrar, alGuardar }) {
             {errores[k] && <small className="error">{[].concat(errores[k]).join(" ")}</small>}
           </label>
         ))}
+      </div>
+      <h4>Cuenta para el pago de nómina</h4>
+      <div className="campos">
+        <label>Banco<select value={cuenta.banco} onChange={(e) => setCuenta({ ...cuenta, banco: e.target.value })}>
+          <option value="">—</option>{BANCOS_NOMINA.map((b) => <option key={b} value={b}>{b}</option>)}</select></label>
+        <label>Tipo de cuenta<select value={cuenta.tipo_cuenta} onChange={(e) => setCuenta({ ...cuenta, tipo_cuenta: e.target.value })}>
+          <option value="AHO">Ahorros</option><option value="CTE">Corriente</option><option value="DEP">Depósito electrónico</option></select></label>
+        <label>Número de cuenta<input inputMode="numeric" value={cuenta.numero_cuenta}
+          onChange={(e) => setCuenta({ ...cuenta, numero_cuenta: e.target.value.replace(/\D/g, "") })} />
+          {errores.numero_cuenta && <small className="error">{[].concat(errores.numero_cuenta).join(" ")}</small>}</label>
       </div>
       {errores.error && <p className="error">{errores.error}</p>}
       <div className="acciones"><button type="button" className="secundario" onClick={cerrar}>Cancelar</button><button>Guardar</button></div>
@@ -549,5 +629,114 @@ function Configuracion({ resumen, setResumen, setMensaje }) {
         </table>
       </div>
     </form>
+  );
+}
+
+
+// ------------------------------------------------------------------------------------------- prestaciones y contratos
+const fechaHoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+/** Prima, cesantías con intereses y libro de vacaciones de todos los empleados al corte. */
+function Prestaciones({ setMensaje }) {
+  const [f, setF] = useState({ tipo: "prima", corte: fechaHoy() });
+  const [d, setD] = useState(null);
+  const cargar = () => api(`/api/nomina/prestaciones/?${new URLSearchParams(f)}`).then(setD).catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => { cargar(); }, [f.tipo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vac = f.tipo === "vacaciones";
+  return (
+    <div className="tarjeta">
+      <div className="barra">
+        <div className="subtabs">
+          {[["prima", "Prima de servicios"], ["cesantias", "Cesantías e intereses"], ["vacaciones", "Libro de vacaciones"]].map(([id, n]) => (
+            <button key={id} className={f.tipo === id ? "tab activa" : "tab"} onClick={() => (setF({ ...f, tipo: id }), setD(null))}>{n}</button>))}
+        </div>
+        <span className="acciones">
+          <input type="date" value={f.corte} onChange={(e) => setF({ ...f, corte: e.target.value })} />
+          <button className="secundario" onClick={cargar}>Calcular</button>
+          <button className="secundario" onClick={() => descargar(`/api/nomina/prestaciones/?${new URLSearchParams({ ...f, formato: "xlsx" })}`,
+            `${f.tipo}-${f.corte}.xlsx`).catch((e) => setMensaje({ error: e.message }))}>Excel</button>
+        </span>
+      </div>
+      <p className="ayuda">{vac ? "15 días hábiles por año trabajado (art. 186 CST): causados, disfrutados (novedades de vacaciones) y pendientes."
+        : f.tipo === "prima" ? "Base: salario + auxilio de transporte + promedio de lo variable salarial. Se paga a más tardar el 30 de junio y el 20 de diciembre."
+          : "Cesantías del año (se consignan al fondo antes del 14 de febrero) e intereses del 12 % anual (se pagan al trabajador en enero)."}</p>
+      {d && <>
+        <h4>{d.titulo}</h4>
+        <div className="desliza"><table className="tabla-nomina">
+          <thead><tr><th>Empleado</th>{vac ? <><th>Ingreso</th><th>Días causados</th><th>Disfrutados</th><th>Pendientes</th><th>Valor pendiente</th></>
+            : <><th>Días</th><th>Base</th><th>{f.tipo === "prima" ? "Prima" : "Cesantías"}</th>{f.tipo === "cesantias" && <><th>Intereses</th><th>Fondo</th></>}</>}</tr></thead>
+          <tbody>{d.filas.map((x) => (
+            <tr key={x.documento} className={x.alerta ? "alerta" : ""}><td><b>{x.empleado}</b><br /><small className="sub">{x.documento}</small></td>
+              {vac ? <><td>{fecha(x.ingreso)}</td><td>{Number(x.causados)}</td><td>{Number(x.disfrutados)}</td>
+                <td>{Number(x.pendientes)}{x.alerta ? " ⚠" : ""}</td><td>{pesos(x.valor_pendiente)}</td></>
+                : <><td>{x.dias}</td><td>{pesos(x.base)}</td><td>{pesos(x.valor)}</td>{f.tipo === "cesantias" && <><td>{pesos(x.intereses)}</td><td>{x.fondo}</td></>}</>}
+            </tr>))}</tbody>
+          <tfoot><tr className="total"><td>Total</td>{vac ? <><td colSpan={4} /><td>{pesos(d.total_pendiente)}</td></>
+            : <><td colSpan={2} /><td>{pesos(d.totales.valor)}</td>{f.tipo === "cesantias" && <><td>{pesos(d.totales.intereses)}</td><td /></>}</>}</tr></tfoot>
+        </table></div>
+        {vac && <p className="sub">⚠ Más de 30 días pendientes: el empleador debe concederlas (art. 187 CST); solo se compensan en dinero al terminar el contrato o hasta la mitad por acuerdo.</p>}
+      </>}
+    </div>
+  );
+}
+
+/** Contratos vigentes con alertas (término fijo por vencer, periodo de prueba) y liquidación final del contrato. */
+function Contratos({ setMensaje }) {
+  const [d, setD] = useState(null);
+  const [liq, setLiq] = useState(null); // {id, empleado, retiro, motivo, dias_salario, vacaciones, resultado}
+  const cargar = () => api("/api/nomina/contratos/").then(setD).catch((e) => setMensaje({ error: e.message }));
+  useEffect(() => { cargar(); }, []);
+  if (!d) return <p className="vacio">Cargando…</p>;
+  const cuerpo = (extra = {}) => ({ retiro: liq.retiro, motivo: liq.motivo, dias_salario: liq.dias_salario || 0, vacaciones: liq.vacaciones, ...extra });
+  const calcular = () => enviarJSON(`/api/nomina/empleados/${liq.id}/liquidacion-contrato/`, "POST", cuerpo())
+    .then((r) => setLiq({ ...liq, resultado: r })).catch((e) => setMensaje({ error: e.message }));
+  const pdf = (registrar) => {
+    if (registrar && !confirm(`¿Registrar el retiro de ${liq.empleado} el ${liq.retiro}? Se contabiliza el comprobante de liquidación y el empleado queda inactivo.`)) return;
+    descargarPost(`/api/nomina/empleados/${liq.id}/liquidacion-contrato/`, cuerpo({ formato: "pdf", registrar_retiro: registrar }), `liquidacion-${liq.id}.pdf`)
+      .then(() => (registrar ? (setMensaje({ ok: `Retiro de ${liq.empleado} registrado y contabilizado en el comprobante de liquidación (Contabilidad › Comprobantes). Liquidación descargada.` }), setLiq(null), cargar()) : null))
+      .catch((e) => setMensaje({ error: e.message }));
+  };
+  return (
+    <div className="tarjeta">
+      <h4>Contratos de trabajo</h4>
+      <div className="desliza"><table className="tabla-nomina">
+        <thead><tr><th>Empleado</th><th>Contrato</th><th>Ingreso</th><th>Fin pactado</th><th>Salario</th><th>Alerta</th><th /></tr></thead>
+        <tbody>{d.contratos.map((x) => (
+          <tr key={x.id}><td><b>{x.empleado}</b><br /><small className="sub">{x.documento} · {x.cargo}</small></td><td>{x.contrato}</td>
+            <td>{fecha(x.ingreso)}</td><td>{x.fin ? fecha(x.fin) : "—"}</td><td>{pesos(x.salario)}</td><td className={x.alerta ? "error" : ""}>{x.alerta}</td>
+            <td><button className="secundario" onClick={() => descargar(`/api/nomina/empleados/${x.id}/contrato/`, `contrato-${x.documento}.docx`)
+              .catch((e) => setMensaje({ error: e.message }))}>Contrato</button>{" "}
+              <button className="secundario" onClick={() => setLiq({ id: x.id, empleado: x.empleado, retiro: x.fin || fechaHoy(),
+                motivo: x.tipo === "FIJ" ? "PLA" : "REN", dias_salario: 0, vacaciones: true })}>Liquidar</button></td></tr>))}</tbody>
+      </table></div>
+      {liq && (
+        <div className="tarjeta liquidacion-contrato">
+          <h4>Liquidación de {liq.empleado}</h4>
+          <div className="campos">
+            <label>Fecha de retiro<input type="date" value={liq.retiro} onChange={(e) => setLiq({ ...liq, retiro: e.target.value, resultado: null })} /></label>
+            <label>Motivo<select value={liq.motivo} onChange={(e) => setLiq({ ...liq, motivo: e.target.value, resultado: null })}>
+              {d.motivos.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}</select></label>
+            <label>Días de salario sin pagar<input type="number" min="0" max="30" value={liq.dias_salario}
+              onChange={(e) => setLiq({ ...liq, dias_salario: e.target.value, resultado: null })} /></label>
+            <label className="campo-si"><input type="checkbox" checked={liq.vacaciones} onChange={(e) => setLiq({ ...liq, vacaciones: e.target.checked, resultado: null })} />
+              Compensar vacaciones pendientes</label>
+          </div>
+          <div className="acciones"><button className="secundario" onClick={() => setLiq(null)}>Cerrar</button><button onClick={calcular}>Calcular</button></div>
+          {liq.resultado && (<>
+            <table className="tabla-nomina"><tbody>
+              {liq.resultado.lineas.map((l) => <tr key={l.concepto}><td>{l.concepto}</td><td className="sub">{l.dias ?? ""}</td><td>{pesos(l.valor)}</td></tr>)}
+              <tr className="total"><td>Total devengado</td><td /><td>{pesos(liq.resultado.total)}</td></tr>
+              {liq.resultado.deducciones.map((l) => <tr key={l.concepto}><td>{l.concepto}</td><td /><td>−{pesos(l.valor)}</td></tr>)}
+              <tr className="neto"><td>Neto a pagar</td><td /><td>{pesos(liq.resultado.neto)}</td></tr>
+            </tbody></table>
+            {liq.resultado.avisos.map((a) => <p key={a} className="ayuda">{a}</p>)}
+            <div className="acciones">
+              <button className="secundario" onClick={() => pdf(false)}>Descargar PDF</button>
+              <button onClick={() => pdf(true)}>Registrar retiro y descargar</button>
+            </div>
+          </>)}
+        </div>
+      )}
+    </div>
   );
 }

@@ -10,3 +10,26 @@
 .administracion .fila-form { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
 .administracion input.num { width: 90px; text-align: right; }
 .administracion textarea { width: 100%; min-height: 70px; }
+
+/* El selector de archivo no se sale de su tarjeta ni tapa la de al lado */
+.administracion .tarjetas-admin > * { min-width: 0; overflow: hidden; }
+.administracion .tarjetas-admin input[type="file"],
+.administracion .saldos-iniciales input[type="file"],
+.arranque input[type="file"] { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
+.administracion .saldos-iniciales { margin-top: 1.5rem; }
+
+/* Cargas masivas en lista vertical: cada una se despliega al hacer clic */
+.administracion .lista-cargas { display: flex; flex-direction: column; gap: .5rem; max-width: 980px; margin: 14px auto; }
+.administracion .fila-carga { border: 1px solid var(--borde, #d9dee7); border-radius: 10px; background: var(--tarjeta, #fff); }
+.administracion .fila-carga.abierta { border-color: var(--primario, #0b5cab); }
+.administracion .titulo-carga { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 1rem; text-align: left;
+  padding: .8rem 1rem; background: none; border: 0; color: inherit; cursor: pointer; }
+.administracion .titulo-carga small { display: block; opacity: .7; font-weight: 400; }
+.administracion .titulo-carga .flecha { font-size: 1.2rem; }
+.administracion .cuerpo-carga { padding: 0 1rem 1rem; }
+.administracion .cuerpo-carga > * { box-shadow: none; border: 0; margin: 0 auto; max-width: 760px; }
+.administracion .cuerpo-carga input[type="file"] { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
+
+.administracion .buscar-carga { width: 100%; box-sizing: border-box; padding: .6rem .8rem; }
+/* Dentro de la fila ya se ve el título: no se repite */
+.administracion .cuerpo-carga > * > h3:first-child, .administracion .cuerpo-carga > * > h3:first-child + p.sub { display: none; }

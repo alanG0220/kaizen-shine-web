@@ -57,7 +57,9 @@ class EstadosTest(TestCase):
         self.assertEqual((u["bruta"], u["operacional"], u["neta"]), (D(450), D(400), D(400)))
         self.assertEqual(r["resultados_anterior"]["utilidades"]["neta"], D(0))  # ene-feb 2026 no tuvo resultados
         self.assertTrue(r["situacion_anterior"]["cuadra"])
-        self.assertEqual(r["situacion_anterior"]["totales"]["activo"], D(1000))
+        # la situación se compara con el cierre del año anterior (31/12/2026), que ya incluye los 300 de 2026
+        self.assertEqual(r["situacion_anterior"]["corte"], date(2026, 12, 31))
+        self.assertEqual(r["situacion_anterior"]["totales"]["activo"], D(1300))
         resp = self.c.get("/api/contabilidad/estados-financieros/", {"corte": "2027-02-28", "nivel": 6})
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(self.c.get("/api/contabilidad/estados-financieros/", {"corte": "2027-02-28", "formato": "xlsx"}).status_code, 200)

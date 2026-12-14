@@ -140,3 +140,36 @@ class VentasExternasTest(TestCase):
         self.assertIn("28", r.data["error"])
         r = self.c.post(self.url, {"archivo": SimpleUploadedFile("x.xls", b"\xd0\xcf\x11\xe0viejo")}, format="multipart")
         self.assertIn(".xlsx", r.data["error"])
+
+
+def siigo_pos():
+    cab = ["Turno", "Fecha y hora", "Nro. de comprobante", "Tipo de comprobante", "Estado", "Nro. de identificación", "Cliente",
+           "Vendedor", "Efectivo", "Tarjetas", "Pagos en línea", "Otros", "Crédito", "Devoluciones POS", "Total"]
+    return xlsx([["Reporte de ventas"], [], ["RESTAURANTE FICTICIO SAS"], [NIT], ["De noviembre 01 2026 a noviembre 02 2026"],
+                 ["Caja: Caja ficticia"], cab,
+                 [2, "02/11/2026 13:10", "FV-1-3", "Factura de venta", "Aprobado", 222222222222, "Consumidor Final", "Vendedor", 0, 216000, 0, 0, 0, 0, 216000],
+                 [1, "01/11/2026 20:00", "FV-1-2", "Factura de venta", "Anulado", 222222222222, "Consumidor Final", "Vendedor", 50000, 0, 0, 0, 0, 0, 50000],
+                 [1, "01/11/2026 19:00", "FV-1-1", "Factura de venta", "Aprobado", 222222222222, "Consumidor Final", "Vendedor", 54000, 54000, 0, 0, 0, 0, 108000],
+                 ["Total General", None, None, None, None, None, None, None, None, None, None, None, None, None, 324000]])
+
+
+class SiigoPosTest(TestCase):
+    def setUp(self):
+        VentasExternasTest.setUp(self)
+
+    def test_lee_por_dia_formas_de_pago_e_impoconsumo(self):
+        from contabilidad.models import VentasExternas
+
+        r = self.c.post(self.url, {"archivo": siigo_pos()}, format="multipart").data
+        self.assertEqual((r["sistema"], r["punto"], r["errores"]), ("SIGP", "Caja ficticia", []))
+        # sin actividad de restaurante: se registra por el total y avisa
+        self.assertEqual([d["neta"] for d in r["dias"]], [Decimal("108000"), Decimal("216000")])
+        self.assertTrue(any("no separa el impuesto" in a for a in r["avisos"]))
+        self.assertEqual({f["nombre"]: f["total"] for f in r["formas"]}, {"Efectivo": Decimal("54000"), "Tarjetas": Decimal("270000")})
+        conf = VentasExternas.objects.get(empresa=self.e, sistema="SIGP")
+        self.c.patch("/api/contabilidad/ventas-externas/SIGP/", {"tarifa_incluida": "8"}, format="json")
+        r = self.c.post(self.url, {"archivo": siigo_pos()}, format="multipart").data
+        self.assertEqual([(d["neta"], d["impuesto"]) for d in r["dias"]],
+                         [(Decimal("100000"), Decimal("8000")), (Decimal("200000"), Decimal("16000"))])
+        conf.refresh_from_db()
+        self.assertEqual(conf.tarifa_incluida, Decimal("8"))

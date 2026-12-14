@@ -269,6 +269,7 @@ export default function ConfiguracionPOS({ empresa, volver }) {
           ) : (
             <>
             {seccion === "carta" && <CargaCarta alCambiar={() => cargarListas().then(() => setRecarga((n) => n + 1)).catch(() => {})} />}
+            {seccion === "resoluciones" && <SincronizarResoluciones alCambiar={() => cargarListas().then(() => setRecarga((n) => n + 1)).catch(() => {})} />}
             <Editor key={`${seccion}-${actual.porPunto ? punto : ""}-${recarga}`} seccion={actual} opciones={opciones}
               punto={actual.porPunto ? punto : null} alCambiar={() => cargarListas().catch(() => {})} ir={setSeccion} />
             </>
@@ -280,6 +281,52 @@ export default function ConfiguracionPOS({ empresa, volver }) {
 }
 
 /** Carga de la carta de una vez: desde Excel o desde las recetas con precio de carta. */
+/** Trae de la DIAN los rangos autorizados al NIT y al software de la empresa (con su certificado). */
+function SincronizarResoluciones({ alCambiar }) {
+  const [r, setR] = useState(null);
+  const [tipos, setTipos] = useState({});
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState("");
+  const sincronizar = (agregar = []) => {
+    setOcupado(true);
+    setError("");
+    pedir("/api/pos/config/resoluciones-dian/", "POST", { agregar })
+      .then((x) => (setR(x), alCambiar()))
+      .catch((e) => setError(e.message))
+      .finally(() => setOcupado(false));
+  };
+  const clave = (n) => `${n.numero_resolucion}|${n.prefijo}`;
+  return (
+    <div className="carga-carta">
+      <button disabled={ocupado} onClick={() => sincronizar()}>{ocupado ? "Consultando la DIAN…" : "Sincronizar con la DIAN"}</button>
+      <small> Trae los rangos autorizados al NIT y al software de la empresa, con su clave técnica, firmando con su certificado.</small>
+      {error && <p className="error">{error}</p>}
+      {r && (
+        <div>
+          {!r.produccion && <p className="alerta">La empresa está en {r.ambiente}: la DIAN devuelve rangos de prueba. Sincronice cuando esté en producción.</p>}
+          <p>{r.actualizadas} resoluciones actualizadas con la DIAN.</p>
+          {r.nuevas.length > 0 && (
+            <table className="tabla"><thead><tr><th>Resolución</th><th>Prefijo</th><th>Rango</th><th>Vigencia</th><th>Tipo de documento</th><th /></tr></thead>
+              <tbody>{r.nuevas.map((n) => (
+                <tr key={clave(n)}><td>{n.numero_resolucion}</td><td>{n.prefijo}</td><td>{n.desde}–{n.hasta}</td>
+                  <td>{n.vigencia_desde} a {n.vigencia_hasta}</td>
+                  <td><select value={tipos[clave(n)] || ""} onChange={(e) => setTipos({ ...tipos, [clave(n)]: e.target.value })}>
+                    <option value="" disabled>Elegir…</option><option value="20">POS electrónico</option><option value="01">Factura de venta</option>
+                    <option value="03">Contingencia</option><option value="05">Documento soporte</option></select></td>
+                  <td><button disabled={!tipos[clave(n)] || ocupado}
+                    onClick={() => sincronizar([{ numero_resolucion: n.numero_resolucion, prefijo: n.prefijo, tipo: tipos[clave(n)] }])}>Agregar</button></td></tr>
+              ))}</tbody></table>
+          )}
+          {r.solo_en_kaizen.length > 0 && (
+            <p className="alerta">No están en la DIAN para este software: {r.solo_en_kaizen.map((x) => `${x.prefijo} ${x.numero_resolucion} (${x.tipo})`).join(", ")}.
+              Revise si son de otro software o de habilitación.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CargaCarta({ alCambiar }) {
   const [archivo, setArchivo] = useState(null);
   const [inc, setInc] = useState("8");

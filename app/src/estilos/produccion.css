@@ -63,3 +63,11 @@ button.cerrar-detalle { background: transparent; color: var(--suave); border: 0;
 .toma-fisica .en-linea { flex-direction: row !important; align-items: center; gap: 4px; }
 .toma-fisica .barra { display: flex; justify-content: space-between; align-items: center; }
 .toma-fisica input.cantidad { width: 90px; text-align: right; }
+
+/* Recetas: clic en la fila despliega los ingredientes */
+.recetas-costos .fila-receta { cursor: pointer; }
+.recetas-costos .fila-receta:hover, .recetas-costos .fila-receta.abierta { background: rgba(11, 92, 171, .06); }
+.recetas-costos .flecha-receta { color: var(--primario, #0b5cab); display: inline-block; width: 1rem; }
+.recetas-costos .detalle-receta > td { background: #f7f9fc; padding: .6rem 1rem 1rem 2rem; }
+.recetas-costos .ficha-receta .tabla { font-size: .9rem; }
+.recetas-costos .ficha-receta tfoot td { border-top: 1px solid #d9dee7; }

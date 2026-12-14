@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { fechaLocal } from "./fechas";
 
 const pesos = (v) => (v == null ? "—" : `$ ${Math.round(Number(v)).toLocaleString("es-CO")}`);
 const pct = (v) => (v == null ? "—" : `${Number(v).toLocaleString("es-CO", { maximumFractionDigits: 1 })} %`);
 const num = (v) => Number(v || 0).toLocaleString("es-CO", { maximumFractionDigits: 1 });
-const hoy = () => new Date().toISOString().slice(0, 10);
-const inicioMes = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); };
+const hoy = () => fechaLocal();
+const inicioMes = () => { const d = new Date(); return fechaLocal(new Date(d.getFullYear(), d.getMonth(), 1)); };
 const FORMATO = { pesos, pct, numero: num };
 
 function Fechas({ f, setF, alCambiar }) {

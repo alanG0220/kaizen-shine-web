@@ -46,6 +46,10 @@ def mes_cerrado(empresa, fecha):
 def _validar(empresa, fecha, lineas):
     if mes_cerrado(empresa, fecha):
         raise ErrorContable(f"El mes {fecha:%m/%Y} está cerrado: no admite movimientos.")
+    _validar_lineas(empresa, lineas)
+
+
+def _validar_lineas(empresa, lineas):
     if not lineas:
         raise ErrorContable("El comprobante no tiene movimientos.")
     for i, l in enumerate(lineas, 1):
@@ -90,6 +94,53 @@ def contabilizar(empresa, fecha, clase, lineas, descripcion, origen="", usuario=
     if origen:
         Pendiente.objects.filter(empresa=empresa, origen=origen).delete()
     return c
+
+
+@transaction.atomic
+def contabilizar_lote(empresa, documentos, usuario=None):
+    """
+    Registra muchos comprobantes de una vez (migraciones): documentos = [(fecha, clase, lineas, descripción, origen)].
+    Mismas validaciones que contabilizar, pero con pocas consultas. Todo o nada.
+    """
+    cerrados = {(p.anio, p.mes) for p in Periodo.objects.filter(empresa=empresa, cerrado=True)}
+    origenes = [o for *_, o in documentos if o]
+    if len(set(origenes)) != len(origenes):
+        raise ErrorContable("Hay documentos repetidos en el lote.")
+    ya = set(Comprobante.objects.filter(empresa=empresa, origen__in=origenes, estado=Comprobante.Estado.CONTABILIZADO)
+             .values_list("origen", flat=True))
+    if ya:
+        raise ErrorContable(f"{len(ya)} documentos ya están contabilizados (por ejemplo {sorted(ya)[0]}).")
+    limpios = []
+    for fecha, clase, lineas, descripcion, origen in documentos:
+        if (fecha.year, fecha.month) in cerrados:
+            raise ErrorContable(f"El mes {fecha:%m/%Y} está cerrado: no admite movimientos.")
+        lineas = [l for l in lineas if l.debito or l.credito or l.cuenta is None]
+        try:
+            _validar_lineas(empresa, lineas)
+        except ErrorContable as e:
+            raise ErrorContable(f"{descripcion[:80]}: {e}")
+        limpios.append((fecha, clase, lineas, descripcion, origen))
+    por_clase = defaultdict(int)
+    for _, clase, *_ in limpios:
+        por_clase[clase] += 1
+    siguiente = {}
+    for clase, n in por_clase.items():
+        cons, _ = Consecutivo.objects.select_for_update().get_or_create(empresa=empresa, clase=clase)
+        siguiente[clase] = cons.ultimo + 1
+        cons.ultimo += n
+        cons.save(update_fields=["ultimo"])
+    comprobantes = []
+    for fecha, clase, _, descripcion, origen in limpios:
+        comprobantes.append(Comprobante(empresa=empresa, clase=clase, numero=siguiente[clase], fecha=fecha,
+                                        descripcion=descripcion[:300], origen=origen, creado_por=usuario))
+        siguiente[clase] += 1
+    comprobantes = Comprobante.objects.bulk_create(comprobantes, batch_size=500)
+    Movimiento.objects.bulk_create([
+        Movimiento(comprobante=c, orden=i, cuenta=l.cuenta, tercero=l.tercero, centro_costo=l.centro_costo,
+                   descripcion=(l.descripcion or "")[:300], debito=l.debito, credito=l.credito,
+                   documento=(l.documento or "")[:40], vence=l.vence)
+        for c, (_, _, lineas, _, _) in zip(comprobantes, limpios) for i, l in enumerate(lineas)], batch_size=2000)
+    return comprobantes
 
 
 @transaction.atomic
@@ -167,12 +218,27 @@ def _vigentes(empresa):
     return Movimiento.objects.filter(comprobante__empresa=empresa)  # anulados y reversos se compensan entre sí
 
 
-def balance_prueba(empresa, desde, hasta, nivel=6, tercero=None, por_tercero=False):
+def en_rango(codigo, desde="", hasta=""):
+    """«Cuenta desde/hasta» como en World Office: 1105 a 1120 incluye 110505 y 112005; 4 a 4 toda la clase 4."""
+    return (not desde or codigo[:len(desde)] >= desde) and (not hasta or codigo[:len(hasta)] <= hasta)
+
+
+def filtrar_rango(empresa, qs, desde="", hasta=""):
+    desde, hasta = (desde or "").strip(), (hasta or "").strip()
+    if not (desde or hasta):
+        return qs
+    if (desde and not desde.isdigit()) or (hasta and not hasta.isdigit()):
+        raise ErrorContable("Las cuentas desde y hasta van solo con números.")
+    ids = [pk for pk, c in CuentaPUC.objects.filter(empresa=empresa).values_list("id", "codigo") if en_rango(c, desde, hasta)]
+    return qs.filter(cuenta_id__in=ids)
+
+
+def balance_prueba(empresa, desde, hasta, nivel=6, tercero=None, por_tercero=False, cuenta_desde="", cuenta_hasta=""):
     """
     Saldo anterior, débitos, créditos y saldo final por cuenta, sumando hacia arriba hasta el nivel pedido
-    (1 clase, 2 grupo, 4 cuenta, 6 subcuenta, 0 = cuentas de movimiento).
+    (1 clase, 2 grupo, 4 cuenta, 6 subcuenta, 0 = cuentas de movimiento). Opcional: rango de cuentas desde/hasta.
     """
-    base = _vigentes(empresa)
+    base = filtrar_rango(empresa, _vigentes(empresa), cuenta_desde, cuenta_hasta)
     if tercero:
         base = base.filter(tercero=tercero)
     anteriores = base.filter(comprobante__fecha__lt=desde).values("cuenta__codigo").annotate(d=Sum("debito"), c=Sum("credito"))

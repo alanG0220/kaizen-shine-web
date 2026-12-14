@@ -189,3 +189,53 @@ class NombresYFormatosTest(TestCase):
         ws.append(["900555444", "3", "PROVEEDOR FICTICIO SAS", "Jurídica", "CL 1", "13001", "601", ""])
         b = io.BytesIO(); wb.save(b); b.seek(0)
         self.assertEqual(leer_terceros(b)[0]["municipio"], "13001")
+
+
+class MigracionPorAnioTest(TestCase):
+    def setUp(self):
+        MigracionWOTest.setUp(self)
+
+    def test_saldo_inicial_del_anio_anterior_y_movimiento(self):
+        """Balance del 1 de enero al corte con saldo inicial que cuadra: dos comprobantes y comparativo con 2025."""
+        lineas = ENCABEZADO + [
+            "1 ACTIVO", "11 DISPONIBLE", "1105 CAJA", "110505 CAJA GENERAL 100.000,00 500.000,00 200.000,00 400.000,00",
+            "3 PATRIMONIO", "31 CAPITAL SOCIAL", "3105 CAPITAL SUSCRITO Y PAGADO",
+            "310505 CAPITAL AUTORIZADO 100.000,00 0,00 0,00 100.000,00",
+            "4 INGRESOS", "41 OPERACIONALES", "4140 HOTELES Y RESTAURANTES", "414005 RESTAURANTE 0,00 0,00 500.000,00 500.000,00",
+            "5 GASTOS", "51 ADMINISTRACION", "5135 SERVICIOS", "513505 ASEO 0,00 200.000,00 0,00 200.000,00",
+            "Total Debitos y Creditos 700.000,00 700.000,00",
+        ]
+        r = migrar(self.e, None, pdf_texto(lineas), date(2026, 11, 30), registrar=True)
+        ini = Comprobante.objects.get(pk=r["registrado_inicial"]["id"])
+        mov = Comprobante.objects.get(pk=r["registrado"]["id"])
+        self.assertEqual((ini.fecha, mov.fecha), (date(2025, 12, 31), date(2026, 11, 30)))
+        filas, _ = balance_prueba(self.e, date(2026, 1, 1), date(2026, 11, 30), nivel=1)
+        caja = {f["codigo"]: (f["saldo_anterior"], f["saldo_final"]) for f in filas}["1"]
+        self.assertEqual(caja, (D("100000"), D("400000")))
+        from contabilidad import estados as EF
+
+        e = EF.estados(self.e, date(2026, 11, 30))
+        self.assertEqual(e["situacion_anterior"]["totales"]["activo"], D("100000"))
+        self.assertEqual(e["resultados"]["utilidades"]["neta"], D("300000"))
+        # una segunda migración no duplica saldos
+        r = migrar(self.e, None, pdf_texto(lineas), date(2026, 11, 30))
+        self.assertTrue(any("Ya hay saldos migrados" in x for x in r["errores"]))
+
+    def test_rango_de_cuentas_en_balance_y_libros(self):
+        from contabilidad import libros as Lb
+        from contabilidad.servicios import en_rango
+
+        self.assertTrue(en_rango("110505", "1105", "1120") and en_rango("112005", "1105", "1120"))
+        self.assertFalse(en_rango("130505", "1105", "1120") or en_rango("4135", "5", ""))
+        lineas = ENCABEZADO + [
+            "1 ACTIVO", "11 DISPONIBLE", "1105 CAJA", "110505 CAJA GENERAL 0,00 500.000,00 0,00 500.000,00",
+            "4 INGRESOS", "41 OPERACIONALES", "4140 HOTELES Y RESTAURANTES", "414005 RESTAURANTE 0,00 0,00 500.000,00 500.000,00",
+            "Total Debitos y Creditos 500.000,00 500.000,00",
+        ]
+        migrar(self.e, None, pdf_texto(lineas), date(2026, 11, 30), registrar=True)
+        filas, _ = balance_prueba(self.e, date(2026, 1, 1), date(2026, 11, 30), nivel=4, cuenta_desde="4", cuenta_hasta="4")
+        self.assertEqual([f["codigo"] for f in filas], ["4140"])
+        r = self.conta.get("/api/contabilidad/libros/mayor/", {"anio": 2026, "cuenta_desde": "1", "cuenta_hasta": "1"}).data
+        self.assertEqual([c["cuenta"] for c in r["cuentas"]], ["1105"])
+        d = Lb.auxiliar_agrupado(self.e, "", date(2026, 1, 1), date(2026, 12, 31), "mes", None, "41", "41")
+        self.assertEqual({f["cuenta"] for f in d["filas"]}, {"414005"})

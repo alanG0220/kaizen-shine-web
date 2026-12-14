@@ -111,16 +111,55 @@ def veces_para(receta: Receta, cantidad, unidad: UnidadMedida):
 
 
 # ====================================================================== cuentas
+NOMBRES_INVENTARIO = {"1405": "Materias primas", "1410": "Productos en proceso", "1430": "Productos terminados",
+                      "1435": "Mercancías no fabricadas por la empresa", "1460": "Envases y empaques"}
+
+
+def cuenta_inventario(empresa, prefijo):
+    """
+    La primera cuenta de movimiento activa bajo el prefijo. Si el plan solo trae la cuenta mayor (o solo la 99 de ajustes
+    por inflación, inactiva), crea la subcuenta {prefijo}05 para que el asiento no quede pendiente.
+    """
+    c = CuentaPUC.objects.filter(empresa=empresa, codigo__startswith=prefijo, movimiento=True, activa=True).order_by("codigo").first()
+    if c:
+        return c
+    mayor = CuentaPUC.objects.filter(empresa=empresa, codigo=prefijo).first()
+    if mayor is None or not mayor.activa:
+        return None
+    usados = set(CuentaPUC.objects.filter(empresa=empresa, codigo__startswith=prefijo).values_list("codigo", flat=True))
+    codigo = next((f"{prefijo}{n:02d}" for n in range(5, 99, 5) if f"{prefijo}{n:02d}" not in usados), None)
+    if codigo is None:
+        return None
+    if mayor.movimiento:
+        mayor.movimiento = False
+        mayor.save(update_fields=["movimiento"])
+    return CuentaPUC.objects.create(empresa=empresa, codigo=codigo, nombre=NOMBRES_INVENTARIO.get(prefijo, mayor.nombre),
+                                    movimiento=True, activa=True)
+
+
 def cuenta_de(producto: ProductoEmpresa):
     if producto.cuenta_inventario_id:
         return producto.cuenta_inventario
-    prefijo = ProductoEmpresa.CUENTA_POR_CLASE[producto.clase]
-    return CuentaPUC.objects.filter(empresa_id=producto.empresa_id, codigo__startswith=prefijo,
-                                    movimiento=True, activa=True).order_by("codigo").first()
+    return cuenta_inventario(producto.empresa, ProductoEmpresa.CUENTA_POR_CLASE[producto.clase])
 
 
 def cuenta_proceso(empresa):
-    return CuentaPUC.objects.filter(empresa=empresa, codigo__startswith="1410", movimiento=True, activa=True).order_by("codigo").first()
+    return cuenta_inventario(empresa, "1410")
+
+
+def completar_cuentas(orden):
+    """Pone la cuenta a las líneas del asiento que quedaron sin ella (p. ej. el plan no tenía la subcuenta)."""
+    productos = {f"{pre} {c.producto.producto.nombre}": c.producto
+                 for c in orden.componentes.select_related("producto__producto") for pre in ("Consumo", "Componente")}
+    nombre = orden.producto_resultado.producto.nombre
+    productos[f"Entrada {nombre}"] = productos[f"Ensamble {nombre}"] = orden.producto_resultado
+    for a in orden.asiento.filter(cuenta__isnull=True):
+        if a.descripcion == "Inventario en proceso":
+            a.cuenta = cuenta_proceso(orden.empresa)
+        elif a.descripcion in productos:
+            a.cuenta = cuenta_de(productos[a.descripcion])
+        if a.cuenta_id:
+            a.save(update_fields=["cuenta"])
 
 
 @dataclass

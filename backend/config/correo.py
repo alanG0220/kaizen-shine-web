@@ -15,7 +15,7 @@ log = logging.getLogger(__name__)
 URL_RESEND = "https://api.resend.com/emails"
 
 
-def enviar_correo(para, asunto, html, texto="", responder_a=None, idempotencia=None) -> bool:
+def enviar_correo(para, asunto, html, texto="", responder_a=None, idempotencia=None, adjuntos=None) -> bool:
     """Envía un correo. Devuelve True si Resend lo aceptó. Nunca lanza excepción al llamador."""
     llave = os.environ.get("RESEND_API_KEY", "")
     remitente = os.environ.get("CORREO_REMITENTE", "Kaizen BG <notificaciones@kaizengbsas.com>")
@@ -28,6 +28,8 @@ def enviar_correo(para, asunto, html, texto="", responder_a=None, idempotencia=N
         cuerpo["text"] = texto
     if responder_a:
         cuerpo["reply_to"] = responder_a
+    if adjuntos:  # [{"filename": ..., "content": base64}]
+        cuerpo["attachments"] = adjuntos
     cabeceras = {"Authorization": f"Bearer {llave}", "Content-Type": "application/json", "User-Agent": "kaizen-backend"}
     if idempotencia:
         cabeceras["Idempotency-Key"] = idempotencia[:256]

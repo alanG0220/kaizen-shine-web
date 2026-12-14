@@ -141,14 +141,15 @@ def _restar_anio(f):
 
 
 def estados(empresa, corte, desde=None, nivel=4, comparar=True):
-    """Los dos estados al corte y, si se pide, contra el mismo periodo del año anterior."""
+    """Los dos estados al corte y, si se pide, comparados: la situación financiera contra el cierre del año anterior
+    (31 de diciembre, como la presentan las NIIF) y los resultados contra el mismo periodo del año anterior."""
     nombres = _nombres(empresa)
     desde = desde or date(corte.year, 1, 1)
     r = {"empresa": {"razon_social": empresa.razon_social, "nit": f"{empresa.nit}-{empresa.dv}" if empresa.dv else empresa.nit},
          "nivel": nivel, "situacion": situacion(empresa, corte, nivel, nombres),
          "resultados": resultados(empresa, desde, corte, nivel, nombres)}
     if comparar:
-        r["situacion_anterior"] = situacion(empresa, _restar_anio(corte), nivel, nombres)
+        r["situacion_anterior"] = situacion(empresa, date(corte.year - 1, 12, 31), nivel, nombres)
         r["resultados_anterior"] = resultados(empresa, _restar_anio(desde), _restar_anio(corte), nivel, nombres)
     return r
 

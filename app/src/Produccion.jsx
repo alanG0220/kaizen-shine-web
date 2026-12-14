@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, enviar } from "./api";
 import InformesCostos from "./InformesCostos";
 import TomaFisica from "./TomaFisica";
@@ -21,8 +21,8 @@ const TOLERANCIA = 5; // % de desviación frente a la receta estándar que se ma
  * realmente usadas (rendimientos) y al terminarla la cantidad obtenida. Las desviaciones y la merma
  * quedan medidas, y el inventario pasa de materia prima a en proceso y a producto terminado.
  */
-export default function Produccion({ empresa }) {
-  const [vista, setVista] = useState("ordenes");
+export default function Produccion({ empresa, inicial }) {
+  const [vista, setVista] = useState(inicial || "ordenes");
   const [mensaje, setMensaje] = useState(null);
   const [recarga, setRecarga] = useState(0);
   const listo = (texto) => (setMensaje({ ok: texto }), setRecarga((n) => n + 1));
@@ -58,6 +58,8 @@ function Recetas({ empresa, setMensaje, listo }) {
   const [resultado, setResultado] = useState(null);
   const [subiendo, setSubiendo] = useState(false);
   const [filtro, setFiltro] = useState("PLA");
+  const [abierta, setAbierta] = useState(null);
+  const [fichas, setFichas] = useState({});
   useEffect(() => { api("/api/inventario/recetas/").then(setLista).catch((e) => setMensaje({ error: e.message })); }, []);
   const puede = ["Administrador", "Contador"].includes(empresa.rol);
 
@@ -76,6 +78,14 @@ function Recetas({ empresa, setMensaje, listo }) {
     } finally {
       setSubiendo(false);
     }
+  }
+
+  function desplegar(r) {
+    if (abierta === r.id) return setAbierta(null);
+    setAbierta(r.id);
+    if (!fichas[r.id]) api(`/api/inventario/recetas/${r.id}/costeo/`)
+      .then((f) => setFichas((x) => ({ ...x, [r.id]: f })))
+      .catch((e) => setFichas((x) => ({ ...x, [r.id]: { error: e.message } })));
   }
 
   if (!lista) return <p className="vacio">Cargando recetas…</p>;
@@ -108,19 +118,57 @@ function Recetas({ empresa, setMensaje, listo }) {
           <thead><tr><th>Código</th><th>Receta</th><th className="num">Costo porción</th><th className="num">Precio carta</th><th className="num">% costo</th></tr></thead>
           <tbody>
             {visibles.map((r) => (
-              <tr key={r.id}>
-                <td>{r.codigo}</td>
+              <Fragment key={r.id}>
+              <tr className={abierta === r.id ? "fila-receta abierta" : "fila-receta"} onClick={() => desplegar(r)} title="Clic para ver la receta">
+                <td><span className="flecha-receta">{abierta === r.id ? "▾" : "▸"}</span> {r.codigo}</td>
                 <td>{r.nombre}{r.error && <><br /><small className="error">{r.error}</small></>}
                   {r.avisos?.length > 0 && <><br /><small className="sub">{r.avisos.join(" · ")}</small></>}</td>
                 <td className="num">{r.error ? "—" : pesos(r.costo_porcion)}</td>
                 <td className="num">{r.precio_carta ? pesos(r.precio_carta) : "—"}</td>
                 <td className={alerta(r.costo_pct_carta) ? "num alto" : "num"}>{r.costo_pct_carta != null ? `${Number(r.costo_pct_carta).toFixed(1)} %` : "—"}</td>
               </tr>
+              {abierta === r.id && (
+                <tr className="detalle-receta"><td colSpan={5}><FichaReceta ficha={fichas[r.id]} /></td></tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>
       )}
       <p className="ayuda">El % de costo es materia prima sobre el precio de carta sin impoconsumo. En rojo, los platos por encima del 35 %.</p>
+    </div>
+  );
+}
+
+/** Ingredientes de la receta con cantidades, rendimiento y costo (se despliega al hacer clic en la receta). */
+function FichaReceta({ ficha }) {
+  if (!ficha) return <p className="sub">Cargando la receta…</p>;
+  if (ficha.error) return <p className="error">{ficha.error}</p>;
+  const n = (v) => (v == null ? "—" : Number(v).toLocaleString("es-CO", { maximumFractionDigits: 3 }));
+  return (
+    <div className="ficha-receta">
+      <table className="tabla">
+        <thead><tr><th>Ingrediente</th><th>Unidad</th><th className="num">Cantidad bruta</th><th className="num">Cantidad neta</th>
+          <th className="num">Rendimiento</th><th className="num">Costo unitario</th><th className="num">Costo</th></tr></thead>
+        <tbody>
+          {ficha.lineas.map((l, i) => (
+            <tr key={i}>
+              <td>{l.ingrediente}</td><td>{l.unidad}</td><td className="num">{n(l.bruto)}</td><td className="num">{n(l.neto)}</td>
+              <td className="num">{l.rendimiento != null ? `${(Number(l.rendimiento) * 100).toFixed(0)} %` : "—"}</td>
+              <td className="num">{pesos(l.costo_unitario)}{l.unidad_costo ? ` / ${l.unidad_costo}` : ""}</td>
+              <td className="num">{pesos(l.costo)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr><td colSpan={6}>Materia prima</td><td className="num">{pesos(ficha.subtotal)}</td></tr>
+          {Number(ficha.adicionales) > 0 && <tr><td colSpan={6}>Adicionales</td><td className="num">{pesos(ficha.adicionales)}</td></tr>}
+          {Number(ficha.cif) > 0 && <tr><td colSpan={6}>Costos indirectos</td><td className="num">{pesos(ficha.cif)}</td></tr>}
+          <tr><td colSpan={6}><b>Total receta · {n(ficha.porciones)} porción(es)</b></td><td className="num"><b>{pesos(ficha.total)}</b></td></tr>
+          <tr><td colSpan={6}>Costo por porción · precio sugerido {pesos(ficha.precio_sugerido)}</td><td className="num">{pesos(ficha.costo_porcion)}</td></tr>
+        </tfoot>
+      </table>
+      {ficha.avisos?.length > 0 && <p className="sub">{ficha.avisos.join(" · ")}</p>}
     </div>
   );
 }

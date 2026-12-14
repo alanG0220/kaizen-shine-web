@@ -37,13 +37,14 @@ IMPUESTOS = {
     "reteica": {"nombre": "ReteICA Bogotá", "formulario": "ReteICA", "periodicidad": 2},
     "ica": {"nombre": "ICA Bogotá", "formulario": "ICA", "periodicidad": 2},
     "simple": {"nombre": "Anticipo régimen simple", "formulario": "2593", "periodicidad": 2},
+    "simple_anual": {"nombre": "Declaración anual consolidada régimen simple", "formulario": "260", "periodicidad": 12},
     "icui": {"nombre": "Impuesto a comestibles ultraprocesados (ICUI)", "formulario": "340", "periodicidad": 2},
     "ibua": {"nombre": "Impuesto a bebidas ultraprocesadas azucaradas (IBUA)", "formulario": "335", "periodicidad": 2},
 }
 SALUDABLES = {"icui": ("249525", "ultraprocesad", "icui"), "ibua": ("249515", "azucarad", "ibua")}
 # Nombre de la obligación en Tareas → impuesto
 OBLIGACIONES = [("COMESTIBLES ULTRAPROCESADOS", "icui"), ("ULTRAPROCESADOS", "icui"), ("ICUI", "icui"), ("BEBIDAS", "ibua"),
-                ("IBUA", "ibua"), ("RETENCION EN LA FUENTE", "fuente"), ("RETEICA", "reteica"), ("ICA", "ica"), ("ANTICIPO SIMPLE", "simple"),
+                ("IBUA", "ibua"), ("RETENCION EN LA FUENTE", "fuente"), ("RETEICA", "reteica"), ("ICA", "ica"), ("ANTICIPO SIMPLE", "simple"), ("RECIBO ELECTRONICO SIMPLE", "simple"), ("SIMPLE", "simple_anual"),
                 ("INC", "inc"), ("IVA", "iva")]
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 MESES_LARGOS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
@@ -145,13 +146,22 @@ def _tarifa_ica(empresa, fecha):
     return t.tarifa_por_mil if t else None
 
 
-# Grupos de actividad del formulario 2593 (casillas 26 a 33, «en todo el país»)
+# Grupos de actividad del SIMPLE (art. 908 E.T.) y sus casillas «en todo el país»: (formulario 2593, formulario 260).
+# El grupo 4 agrupa educación, salud y servicios profesionales: la sentencia C-540 de 2023 revivió para ellos la tabla
+# de la Ley 2155 de 2021.
 GRUPOS_SIMPLE = {
     1: ("26", "Tiendas pequeñas, minimercados, micromercados y peluquería"),
     2: ("28", "Comercio, industria, servicios técnicos y mecánicos y demás actividades"),
     3: ("30", "Expendio de comidas y bebidas, y transporte"),
     4: ("32", "Servicios profesionales, de consultoría y científicos; educación y salud"),
 }
+CASILLA_260 = {1: "31", 2: "33", 3: "35", 4: "39"}
+# Tarifa SIMPLE consolidada (%) por grupo: [(límite superior en UVT, tarifa)]. Anual con 6.000/15.000/30.000/100.000 UVT;
+# bimestral (parágrafo 4) con 1.000/2.500/5.000/16.666 UVT.
+_TARIFAS = {1: ("1.2", "2.8", "4.4", "5.6"), 2: ("1.6", "2.0", "3.5", "4.5"), 3: ("3.1", "3.4", "4.0", "4.5"),
+            4: ("5.9", "7.3", "12", "14.5")}
+_TOPES = {"anual": (6000, 15000, 30000, 100000), "bimestral": (1000, 2500, 5000, 16666)}
+INC_SIMPLE = Decimal("8")  # impuesto al consumo de comidas y bebidas dentro del SIMPLE (art. 908 par. 1)
 # Sugerencia por cuenta del PUC (4 dígitos); el contador la corrige en la liquidación y queda guardada.
 GRUPO_POR_CUENTA = {"4140": 3, "4145": 3, "4160": 4, "4165": 4}
 # Aportes a pensión a cargo del empleador: subcuenta 70 de las cuentas de nómina (5105, 5205, 7205, 7305…)
@@ -165,8 +175,21 @@ def grupo_simple(empresa, cuenta4):
         return 2
 
 
-def _simple(empresa, b, desde, hasta, tarifa):
-    """Anticipo bimestral SIMPLE con las casillas del formulario 2593 (página 1 y el total de ICA)."""
+def tarifa_simple(grupos, ingresos, uvt, periodo="bimestral"):
+    """Tarifa consolidada del rango de ingresos; con varios grupos, la más alta (art. 908 par. 5). None si supera el tope."""
+    en_uvt = ingresos / uvt if uvt else CERO
+    mejor = None
+    for g in grupos:
+        for tope, tarifa in zip(_TOPES[periodo], _TARIFAS[g]):
+            if en_uvt < tope:
+                mejor = max(mejor or CERO, Decimal(tarifa))
+                break
+        else:
+            return None
+    return mejor
+
+
+def _ingresos_simple(empresa, b):
     from empresas.models import CuentaPUC
 
     nombres = {c.codigo: c.nombre for c in CuentaPUC.objects.filter(empresa=empresa, codigo__regex=r"^41\d\d$")}
@@ -174,65 +197,200 @@ def _simple(empresa, b, desde, hasta, tarifa):
     for m in b.filter(cuenta__codigo__startswith="41").exclude(cuenta__codigo__startswith="4175").select_related("cuenta"):
         c4 = m.cuenta.codigo[:4]
         por_cuenta[c4] = por_cuenta.get(c4, CERO) + m.credito - m.debito
-    devol = _saldo(b.filter(cuenta__codigo__startswith="4175"), credito=False)
     por_grupo = {g: CERO for g in GRUPOS_SIMPLE}
     cuentas = []
     for c4 in sorted(por_cuenta):
         g = grupo_simple(empresa, c4)
-        por_grupo[g] = por_grupo.get(g, CERO) + por_cuenta[c4]
+        por_grupo[g] += por_cuenta[c4]
         cuentas.append({"cuenta": c4, "nombre": nombres.get(c4, c4), "valor": por_cuenta[c4], "grupo": g})
+    devol = _saldo(b.filter(cuenta__codigo__startswith="4175"), credito=False)
+    return por_grupo, devol, cuentas
+
+
+def _uvt(anio):
+    from contabilidad.auditoria import _uvt as uvt
+
+    return uvt(anio)
+
+
+def _simple(empresa, b, desde, hasta, tarifa):
+    """Anticipo bimestral SIMPLE con las casillas del formulario 2593 vigente (Resolución DIAN 81 de 2024)."""
+    por_grupo, devol, cuentas = _ingresos_simple(empresa, b)
     casillas, notas = [], []
     for g, (cas, nombre) in GRUPOS_SIMPLE.items():
         if por_grupo[g]:
             casillas.append((cas, f"Ingresos brutos grupo {g}: {nombre}", por_grupo[g]))
     con_ingresos = [g for g, v in por_grupo.items() if v]
-    if len(con_ingresos) > 1:
-        notas.append("Tiene ingresos de varios grupos: la DIAN aplica a todos la tarifa consolidada más alta "
-                     "(art. 908 par. 5 E.T.). Use esa tarifa.")
     brutos = sum(por_grupo.values(), CERO)
     if devol:
-        notas.append(f"Las devoluciones en ventas ({devol:,.0f}) se restaron de los ingresos brutos (casilla 38).".replace(",", "."))
-    c38 = brutos - devol
-    casillas += [("38", "Ingresos brutos bimestrales", c38), ("39", "Ingresos no constitutivos de renta", CERO),
-                 ("40", "Total ingresos netos bimestrales", c38)]
+        notas.append(f"Las devoluciones en ventas ({devol:,.0f}) se restaron de los ingresos brutos (casilla 39).".replace(",", "."))
+    c39 = brutos - devol
+    c41 = c39
+    casillas += [("39", "Ingresos brutos bimestrales", c39), ("40", "Ingresos no constitutivos de renta", CERO),
+                 ("41", "Total ingresos netos bimestrales (39 − 40)", c41)]
     pension = _saldo(b.filter(cuenta__codigo__regex=PENSION_EMPLEADOR), credito=False)
-    inc_ids = _cuentas_inc(empresa)
-    inc = _saldo(b.filter(cuenta_id__in=inc_ids)) if inc_ids else CERO
+    sugerida = tarifa_simple(con_ingresos or [2], c39, _uvt(hasta.year), "bimestral")
+    if tarifa is None and sugerida is not None:
+        tarifa = sugerida
+        notas.append(f"Tarifa {sugerida} % tomada de la tabla bimestral del art. 908 par. 4 según el grupo y los ingresos "
+                     "del bimestre en UVT. Puede escribir otra.")
+    if len(con_ingresos) > 1:
+        notas.append("Tiene ingresos de varios grupos: se aplica a todos la tarifa consolidada más alta (art. 908 par. 5 E.T.).")
+    total = None
     if tarifa is None:
-        notas.append("Falta la tarifa SIMPLE consolidada (casilla 34): indique el porcentaje del grupo y el rango de ingresos.")
-        total = None
+        notas.append("Los ingresos superan los topes del SIMPLE o falta la tarifa consolidada (casilla 36): indíquela.")
+        if pension:
+            casillas.append(("45", "Aportes a pensión a cargo del empleador, pagados en el bimestre", pension))
     else:
         tarifa = Decimal(str(tarifa))
-        c41 = (c38 * tarifa / 100).quantize(Decimal("1"))
+        c42 = (c41 * tarifa / 100).quantize(Decimal("1"))
         tica = _tarifa_ica(empresa, hasta)
-        c42 = (c38 * tica / 1000).quantize(Decimal("1")) if tica else CERO
+        c43 = (c41 * tica / 1000).quantize(Decimal("1")) if tica else CERO
         if not tica:
-            notas.append("Sin tarifa de ICA validada para la actividad principal: el ICA consolidado (casilla 42) va en cero; "
+            notas.append("Sin tarifa de ICA validada para la actividad principal: el ICA consolidado (casilla 43) va en cero; "
                          "complételo con la tarifa del municipio.")
-        c43 = c41 - c42
-        c46 = min(pension, max(c43, CERO))
-        c48 = c43 - c46
-        casillas += [("34", f"Tarifa SIMPLE consolidada ({tarifa} %)", None), ("41", "Anticipo SIMPLE (40 × 34)", c41),
-                     ("42", f"ICA consolidado del bimestre{f' ({tica} por mil)' if tica else ''}", c42),
-                     ("43", "Valor del anticipo componente SIMPLE nacional (41 − 42)", c43),
-                     ("44", "Aportes a pensión a cargo del empleador del bimestre", pension),
-                     ("46", "Aportes tomados como descuento", c46)]
-        if pension - c46:
-            casillas.append(("47", "Exceso de aportes (se lleva al bimestre siguiente)", pension - c46))
-        casillas.append(("48", "Anticipo neto impuesto unificado SIMPLE (43 − 46)", c48))
+        c44 = max(c42 - c43, CERO)
+        c47 = min(pension, c44)
+        c49 = c44 - c47
+        casillas += [("36", f"Tarifa SIMPLE consolidada ({tarifa} %)", None), ("42", "Anticipo SIMPLE (36 × 41)", c42),
+                     ("43", f"ICA consolidado liquidado en el bimestre{f' ({tica} por mil)' if tica else ''}", c43),
+                     ("44", "Valor anticipo componente SIMPLE nacional (42 − 43)", c44),
+                     ("45", "Aportes a pensión a cargo del empleador, pagados en el bimestre", pension),
+                     ("47", "Aportes tomados como descuento (limitados a la 44)", c47)]
+        if pension - c47:
+            casillas.append(("48", "Exceso de aportes (pasa al bimestre siguiente, casilla 46)", pension - c47))
+        casillas.append(("49", "Anticipo neto impuesto unificado SIMPLE (44 − 47)", c49))
+        inc = CERO
+        if por_grupo[3] and _cuentas_inc(empresa):
+            inc = (por_grupo[3] * INC_SIMPLE / 100).quantize(Decimal("1"))
+            libros = _saldo(b.filter(cuenta_id__in=_cuentas_inc(empresa)))
+            casillas += [("58", "Ingresos brutos gravados con impuesto al consumo", por_grupo[3]),
+                         ("59", "Impuesto nacional al consumo (58 × 8 %)", inc)]
+            if abs(libros - inc) > 1000:
+                notas.append(f"El impuesto al consumo en libros ({libros:,.0f}) no coincide con el 8 % de la casilla 58: "
+                             "revise la causación.".replace(",", "."))
+        casillas += [("", "Total a pagar ICA", c43), ("", "Total a pagar anticipo SIMPLE", c49)]
         if inc:
-            casillas += [("55", "Ingresos gravados con impuesto al consumo de comidas y bebidas", por_grupo[3]),
-                         ("56", "Impuesto nacional al consumo (según libros)", inc)]
-        casillas += [("69", "Valor a pagar: ICA", c42), ("70", "Valor a pagar: anticipo SIMPLE", c48)]
-        if inc:
-            casillas.append(("71", "Valor a pagar: impuesto al consumo", inc))
-        total = c42 + c48 + inc
+            casillas.append(("", "Total a pagar impuesto al consumo", inc))
+        total = c43 + c49 + inc
         if pension:
             notas.append("El descuento por pensión procede solo si los aportes se pagaron antes de presentar el recibo "
-                         "(art. 903 par. 4 E.T.). Verifique la planilla.")
+                         "(art. 903 par. 4 E.T.). Verifique la planilla. Si el bimestre anterior dejó exceso, súmelo en la casilla 46.")
     if not pension:
         notas.append("No hay aportes a pensión del empleador en el bimestre (subcuentas 0570 de nómina).")
     return casillas, cuentas, notas, total
+
+
+def _simple_anual(empresa, b, desde, hasta, tarifa):
+    """Declaración anual consolidada del SIMPLE: casillas del formulario 260 (año gravable 2024 y siguientes)."""
+    anio = hasta.year
+    por_grupo, devol, cuentas = _ingresos_simple(empresa, b)
+    casillas, notas = [], []
+    for g, cas in CASILLA_260.items():
+        if por_grupo[g]:
+            casillas.append((cas, f"Ingresos brutos anuales en todo el país, grupo {g}: {GRUPOS_SIMPLE[g][1]}", por_grupo[g]))
+    con_ingresos = [g for g, v in por_grupo.items() if v]
+    c43 = sum(por_grupo.values(), CERO) - devol
+    if devol:
+        notas.append(f"Las devoluciones en ventas ({devol:,.0f}) se restaron de los ingresos brutos (casilla 43).".replace(",", "."))
+    c45 = c43
+    casillas += [("43", "Total ingresos brutos sin ganancias ocasionales", c43), ("44", "Ingresos no constitutivos de renta", CERO),
+                 ("45", "Total ingresos gravables (43 − 44)", c45)]
+    uvt = _uvt(anio)
+    sugerida = tarifa_simple(con_ingresos or [2], c45, uvt, "anual")
+    if tarifa is None:
+        tarifa = sugerida
+        if sugerida is not None:
+            notas.append(f"Tarifa {sugerida} % de la tabla anual del art. 908 E.T. ({c45 / uvt:,.0f} UVT de ingresos; "
+                         f"UVT {uvt:,.0f}).".replace(",", "."))
+    if len(con_ingresos) > 1:
+        notas.append("Tiene ingresos de varios grupos: se aplica a todos la tarifa consolidada más alta (art. 908 par. 5 E.T.).")
+    pension = _saldo(b.filter(cuenta__codigo__regex=PENSION_EMPLEADOR), credito=False)
+    if tarifa is None:
+        notas.append("Los ingresos superan 100.000 UVT (tope del SIMPLE) o falta la tarifa: indíquela.")
+        return casillas + [("49", "Aportes a pensión a cargo del empleador", pension)], cuentas, notas, None
+    tarifa = Decimal(str(tarifa))
+    c46 = (c45 * tarifa / 100).quantize(Decimal("1"))
+    tica = _tarifa_ica(empresa, hasta)
+    c47 = (c45 * tica / 1000).quantize(Decimal("1")) if tica else CERO
+    if not tica:
+        notas.append("Sin tarifa de ICA validada: el componente ICA territorial (casilla 47) va en cero. En el formulario sale "
+                     "de los recibos bimestrales presentados (casilla 95 del 2593) o de la hoja 2.")
+    c48 = max(c46 - c47, CERO)
+    gmf_cuentas = [c for c in _cuentas_gmf(empresa)]
+    c51 = _saldo(b.filter(cuenta_id__in=gmf_cuentas), credito=False) if gmf_cuentas else CERO
+    c52 = min(pension + c51, c48)
+    c53 = c48 - c52
+    # Anticipos: el anticipo neto de cada bimestre según libros (la DIAN los trae de los recibos 2593 presentados)
+    c56, bimestres = CERO, []
+    for n in range(6):
+        d = date(anio, 2 * n + 1, 1)
+        h = date(anio, 2 * n + 3, 1) - timedelta(days=1) if n < 5 else date(anio, 12, 31)
+        if d > hasta:
+            break
+        cas_b, _, _, tot_b = _simple(empresa, _base(empresa, d, h), d, h, None)
+        neto = next((v for c, _, v in cas_b if c == "49"), CERO) or CERO
+        bimestres.append(neto)
+        c56 += neto
+    pagado = _pagado_tareas(empresa, anio, "simple")
+    c58 = c53 - c56
+    casillas += [("27", f"Tarifa SIMPLE consolidada ({tarifa} %)", None), ("46", "Impuesto SIMPLE (45 × tarifa)", c46),
+                 ("47", f"Componente ICA territorial anual{f' ({tica} por mil)' if tica else ''}", c47),
+                 ("48", "Valor componente SIMPLE nacional (46 − 47)", c48),
+                 ("49", "Aportes al Sistema General de Pensiones a cargo del empleador", pension),
+                 ("51", "Gravamen a los movimientos financieros", c51),
+                 ("52", "Total descuentos (49 + mayor entre 50 y 51; tope la 48)", c52),
+                 ("53", "Impuesto neto SIMPLE (48 − 52)", c53),
+                 ("56", "Anticipos impuesto SIMPLE efectivamente pagados (bimestres según libros)", c56),
+                 ("58" if c58 >= 0 else "64", "Saldo a pagar por impuesto SIMPLE" if c58 >= 0 else "Saldo a favor por impuesto SIMPLE", abs(c58))]
+    notas.append("Casilla 50 (0,5 % de las ventas con tarjeta y medios electrónicos) y casilla 51 (GMF) son excluyentes: se toma "
+                 "la mayor. La 50 requiere el certificado de la entidad adquirente; si es mayor que el GMF, reemplácelo.")
+    if pagado is not None:
+        notas.append(f"Pagado en los recibos 2593 registrados en Tareas: {pagado:,.0f} (incluye ICA y consumo). "
+                     "Compárelo con la casilla 56 y con lo que traiga la DIAN.".replace(",", "."))
+    inc = CERO
+    if por_grupo[3] and _cuentas_inc(empresa):
+        inc = (por_grupo[3] * INC_SIMPLE / 100).quantize(Decimal("1"))
+        inc_pagado = sum(((por_grupo3 * INC_SIMPLE / 100).quantize(Decimal("1")) for por_grupo3 in
+                          _grupo3_bimestres(empresa, anio, hasta)), CERO)
+        casillas += [("69", "Ingresos gravados con impuesto al consumo de comidas y bebidas", por_grupo[3]),
+                     ("70", "Impuesto nacional al consumo (69 × 8 %)", inc),
+                     ("71", "Impuesto al consumo efectivamente pagado (bimestres según libros)", inc_pagado),
+                     ("73", "Saldo a pagar por impuesto al consumo (70 − 71)", inc - inc_pagado)]
+        inc = inc - inc_pagado
+    notas.append("Hoja 2 (ICA por municipio), patrimonio (casillas 28 a 30), sanciones y retenciones anteriores al SIMPLE "
+                 "se diligencian en el portal. Vence en abril según el último dígito del NIT.")
+    total = max(c58, CERO) + max(inc, CERO)
+    return casillas, cuentas, notas, total
+
+
+def _cuentas_gmf(empresa):
+    from empresas.models import CuentaPUC
+
+    return list(CuentaPUC.objects.filter(empresa=empresa, movimiento=True).filter(
+        Q(nombre__icontains="gravamen") | Q(nombre__icontains="4 x mil") | Q(nombre__icontains="4x1000") |
+        Q(nombre__icontains="GMF")).values_list("id", flat=True))
+
+
+def _grupo3_bimestres(empresa, anio, hasta):
+    for n in range(6):
+        d = date(anio, 2 * n + 1, 1)
+        if d > hasta:
+            break
+        h = date(anio, 2 * n + 3, 1) - timedelta(days=1) if n < 5 else date(anio, 12, 31)
+        yield _ingresos_simple(empresa, _base(empresa, d, h))[0][3]
+
+
+def _pagado_tareas(empresa, anio, impuesto):
+    from tareas.models import Tarea
+
+    total, hay = CERO, False
+    for t in Tarea.objects.filter(empresa=empresa, valor_pagado__isnull=False).select_related("obligacion"):
+        rango = periodo(t.periodo)
+        if rango and rango[0].year == anio and impuesto_de(t.obligacion.nombre if t.obligacion_id else "") == impuesto:
+            total += t.valor_pagado
+            hay = True
+    return total if hay else None
 
 
 def liquidar(empresa, impuesto, desde, hasta, tarifa=None):
@@ -278,8 +436,8 @@ def liquidar(empresa, impuesto, desde, hasta, tarifa=None):
     elif impuesto == "reteica":
         r = [("Retenciones de ICA practicadas", _saldo(b.filter(cuenta__codigo__startswith="2368")))]
         total = r[0][1]
-    elif impuesto == "simple":
-        casillas, cuentas, notas, total = _simple(empresa, b, desde, hasta, tarifa)
+    elif impuesto in ("simple", "simple_anual"):
+        casillas, cuentas, notas, total = (_simple if impuesto == "simple" else _simple_anual)(empresa, b, desde, hasta, tarifa)
         r = [((f"{c}. " if c else "") + n, v) for c, n, v in casillas]
     elif impuesto == "ica":
         brutos, devol = _ingresos(b)
@@ -304,7 +462,7 @@ def liquidar(empresa, impuesto, desde, hasta, tarifa=None):
     return {"impuesto": impuesto, "nombre": IMPUESTOS[impuesto]["nombre"], "formulario": IMPUESTOS[impuesto]["formulario"],
             "desde": desde, "hasta": hasta, "renglones": [{"nombre": n, "valor": v} for n, v in r],
             "total": total, "a_pagar": redondo, "notas": notas,
-            **({"cuentas_simple": cuentas, "grupos_simple": {g: n for g, (_, n) in GRUPOS_SIMPLE.items()}} if impuesto == "simple" else {})}
+            **({"cuentas_simple": cuentas, "grupos_simple": {g: n for g, (_, n) in GRUPOS_SIMPLE.items()}} if impuesto in ("simple", "simple_anual") else {})}
 
 
 def conciliacion(empresa, anio, tarifas=None):

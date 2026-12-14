@@ -7,8 +7,12 @@ Migración de una empresa de World Office a Kaizen con dos exportes de WO:
    saldo final; debajo de cada cuenta auxiliar, los terceros con su saldo.
 
 Con eso se crean los terceros (catálogo global: un NIT es el mismo tercero para todos los clientes), el
-plan de cuentas de la empresa y un comprobante de saldos iniciales con el saldo final de cada cuenta y
-tercero a la fecha de corte. Primero se hace una vista previa; nada se registra hasta confirmar.
+plan de cuentas de la empresa y los saldos:
+- si el balance va del 1 de enero al corte, dos comprobantes: el saldo inicial al 31 de diciembre del año anterior
+  (columna «saldo inicial» del balance) y el movimiento del año al corte (saldo final − saldo inicial). Así los
+  estados financieros comparan con el cierre del año anterior y el estado de resultados muestra el año en curso;
+- si no, un solo comprobante con el saldo final de cada cuenta y tercero a la fecha de corte.
+Primero se hace una vista previa; nada se registra hasta confirmar.
 """
 import io
 import re
@@ -295,9 +299,16 @@ def migrar(empresa, archivo_terceros, contenido_balance, fecha, *, registrar=Fal
     for t in Tercero.objects.all().only("nit", "nombre"):
         por_nombre.setdefault(normalizar(t.nombre), {"nit": t.nit, "nombre": t.nombre, "global": True})
 
-    lineas_saldo, sin_tercero = [], {}
+    from datetime import date as _date, datetime as _dt
+
+    inicio = _dt.strptime(b.desde, "%d/%m/%Y").date() if b.desde else None
+    separar = bool(inicio and inicio.month == 1 and inicio.day == 1 and incluir_resultados)
+    fecha_inicial = _date(inicio.year - 1, 12, 31) if separar else None
+    lineas_saldo, lineas_inicial, lineas_final, sin_tercero = [], [], [], {}
     for s in b.saldos:
-        if s.final == 0 or (not incluir_resultados and s.cuenta[:1] in "4567"):
+        if s.final == 0 and not (separar and s.inicial):
+            continue
+        if not incluir_resultados and s.cuenta[:1] in "4567":
             continue
         nit = None
         if s.tercero:
@@ -306,13 +317,38 @@ def migrar(empresa, archivo_terceros, contenido_balance, fecha, *, registrar=Fal
                 sin_tercero[s.tercero] = sin_tercero.get(s.tercero, CERO) + abs(s.final)
             else:
                 nit = t["nit"]
-        d, c = debito_credito(s.cuenta, s.final)
-        lineas_saldo.append((s.cuenta, nit, s.tercero, d, c))
+        if s.final:
+            lineas_final.append((s.cuenta, nit, s.tercero, *debito_credito(s.cuenta, s.final)))
+        if separar:
+            if s.inicial:
+                lineas_inicial.append((s.cuenta, nit, s.tercero, *debito_credito(s.cuenta, s.inicial)))
+            if s.final - s.inicial:
+                lineas_saldo.append((s.cuenta, nit, s.tercero, *debito_credito(s.cuenta, s.final - s.inicial)))
+
     for nombre, valor in sorted(sin_tercero.items()):
         errores.append(f"«{nombre}» tiene saldo ({valor:,.2f}) y no está en el listado de terceros.")
-    total_d = sum((l[3] for l in lineas_saldo), CERO)
-    total_c = sum((l[4] for l in lineas_saldo), CERO)
+    descuadre_inicial = sum((l[3] - l[4] for l in lineas_inicial), CERO) if separar else CERO
+    if descuadre_inicial:  # el saldo inicial no cuadra solo: se registra todo junto al corte, como antes
+        avisos.append(f"El saldo inicial del balance no cuadra por {descuadre_inicial:,.2f}: se registra un solo comprobante "
+                      "con el saldo final al corte (sin columna del año anterior).")
+        separar, fecha_inicial, lineas_inicial = False, None, []
+    if separar and not lineas_inicial:  # sin saldos al 31/12 (empresa nueva): basta un comprobante al corte
+        separar, fecha_inicial = False, None
+    if not separar:
+        lineas_saldo = lineas_final
+    total_d = sum((l[3] for l in lineas_saldo + lineas_inicial), CERO)
+    total_c = sum((l[4] for l in lineas_saldo + lineas_inicial), CERO)
     diferencia = total_d - total_c
+    if separar:
+        avisos.append(f"El balance va desde el 1 de enero: se registran el saldo inicial al {fecha_inicial:%d/%m/%Y} "
+                      f"({len(lineas_inicial)} líneas) y el movimiento del año al {fecha:%d/%m/%Y} ({len(lineas_saldo)} líneas).")
+    from .models import Comprobante
+
+    previa = Comprobante.objects.filter(empresa=empresa, origen__startswith="migracion.wo:",
+                                        estado=Comprobante.Estado.CONTABILIZADO).first()
+    if previa:
+        errores.append(f"Ya hay saldos migrados de World Office ({previa.clase}-{previa.numero} del {previa.fecha:%d/%m/%Y}). "
+                       "Anúlelo en Comprobantes antes de volver a migrar, para no duplicar saldos.")
     if diferencia:
         avisos.append(f"Los saldos no cuadran por {diferencia:,.2f}"
                       + (" (es normal si se excluyen ingresos y gastos sin cerrar el ejercicio)." if not incluir_resultados else "."))
@@ -322,7 +358,7 @@ def migrar(empresa, archivo_terceros, contenido_balance, fecha, *, registrar=Fal
         "empresa": b.empresa, "nit": b.nit, "periodo": f"{b.desde} a {b.hasta}", "cuentas": len(b.cuentas),
         "cuentas_movimiento": len(hojas), "terceros_listado": len(terceros),
         "terceros_nuevos": len([t for t in terceros if t["nit"] not in existentes]),
-        "lineas_saldo": len(lineas_saldo), "total_debitos": total_d, "total_creditos": total_c,
+        "lineas_saldo": len(lineas_saldo) + len(lineas_inicial), "saldo_inicial_al": fecha_inicial, "total_debitos": total_d, "total_creditos": total_c,
         "errores": errores, "avisos": avisos, "registrado": None,
     }
     if not registrar:
@@ -357,13 +393,23 @@ def migrar(empresa, archivo_terceros, contenido_balance, fecha, *, registrar=Fal
 
         ajustar_movimiento(empresa)  # si la empresa ya tenía el PUC base, sus subcuentas ceden el movimiento a las auxiliares
         cuentas = {c.codigo: c for c in CuentaPUC.objects.filter(empresa=empresa)}
-        nits = {t.nit: t for t in Tercero.objects.filter(nit__in={l[1] for l in lineas_saldo if l[1]})}
-        lineas = [Linea(cuenta=cuentas[cod], debito=d, credito=c, tercero=nits.get(nit),
-                        descripcion=f"Saldo WO{(' · ' + nombre) if nombre else ''}"[:200],
-                        documento="SALDO INICIAL" if nit else "", vence=fecha if nit else None)
-                  for cod, nit, nombre, d, c in lineas_saldo]
-        comp = contabilizar(empresa, fecha, Clase.SALDOS_INICIALES, lineas,
-                            f"Saldos iniciales desde World Office al {fecha:%d/%m/%Y}", origen=f"migracion.wo:{fecha:%Y%m%d}",
-                            usuario=usuario)
+        nits = {t.nit: t for t in Tercero.objects.filter(nit__in={l[1] for l in lineas_saldo + lineas_inicial if l[1]})}
+
+        def armar(filas, al, texto):
+            return [Linea(cuenta=cuentas[cod], debito=d, credito=c, tercero=nits.get(nit),
+                          descripcion=f"{texto}{(' · ' + nombre) if nombre else ''}"[:200],
+                          documento="SALDO INICIAL" if nit else "", vence=al if nit else None)
+                    for cod, nit, nombre, d, c in filas]
+
+        if separar:
+            ini = contabilizar(empresa, fecha_inicial, Clase.SALDOS_INICIALES, armar(lineas_inicial, fecha_inicial, "Saldo WO"),
+                               f"Saldos iniciales desde World Office al {fecha_inicial:%d/%m/%Y}",
+                               origen=f"migracion.wo:{fecha_inicial:%Y%m%d}", usuario=usuario)
+            resumen["registrado_inicial"] = {"id": ini.id, "numero": ini.numero}
+        comp = contabilizar(empresa, fecha, Clase.SALDOS_INICIALES,
+                            armar(lineas_saldo, fecha, "Movimiento WO" if separar else "Saldo WO"),
+                            (f"Movimiento del {inicio:%d/%m/%Y} al {fecha:%d/%m/%Y} desde World Office" if separar
+                             else f"Saldos iniciales desde World Office al {fecha:%d/%m/%Y}"),
+                            origen=f"migracion.wo:{'mov:' if separar else ''}{fecha:%Y%m%d}", usuario=usuario)
     resumen["registrado"] = {"id": comp.id, "numero": comp.numero}
     return resumen

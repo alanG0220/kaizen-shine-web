@@ -71,3 +71,6 @@ button.enlace { background: none; border: 0; color: #2c6e91; padding: 0; }
 .carga-empleados { margin-bottom: 14px; }
 .carga-empleados input[type="file"] { display: block; margin: 8px 0; }
 .carga-empleados .resultado-carga p { margin: 4px 0; }
+
+.documentos-nomina { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .75rem 0; }
+.documentos-nomina .pago-banco { display: inline-flex; gap: .4rem; align-items: center; }

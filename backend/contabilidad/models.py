@@ -15,7 +15,7 @@ class Clase(models.TextChoices):
     CAUSACION = "CAU", "Causación de compras"
     POS = "POS", "Venta POS"
     FACTURACION = "FAC", "Facturación de venta"
-    NOMINA = "NOM", "Nómina"
+    NOMINA = "NOM", "Comprobante de nómina"
     PRODUCCION = "PRO", "Producción e inventario"
     SALDOS_INICIALES = "INI", "Saldos iniciales"
     ANULACION = "ANU", "Anulación (reverso)"
@@ -25,6 +25,8 @@ class Clase(models.TextChoices):
     BANCOS = "NBA", "Notas bancarias (conciliación)"
     RECIBO = "RC", "Recibo de caja"
     EGRESO = "CE", "Comprobante de egreso"
+    COMPRA = "FCO", "Factura de compra"
+    LIQUIDACION = "LIQ", "Comprobante de liquidación de contrato"
 
 
 class Periodo(models.Model):
@@ -229,6 +231,7 @@ class VentasExternas(models.Model):
         GAMA = "GAMA", "Ventas por punto"
         SOFT = "SOFT", "Ventas por día"
         INTU = "INTU", "Matriz de caja por día"
+        SIIGO = "SIGP", "Reporte de ventas por caja (SIIGO POS)"
 
     empresa = models.ForeignKey("empresas.Empresa", on_delete=models.CASCADE, related_name="ventas_externas")
     sistema = models.CharField(max_length=4, choices=Sistema.choices)
@@ -243,6 +246,9 @@ class VentasExternas(models.Model):
         "empresas.CuentaPUC", on_delete=models.PROTECT, related_name="+", null=True,
         help_text="Donde queda el total del día cuando el reporte no trae formas de pago (se reclasifica después).")
     formas = models.JSONField(default=dict, blank=True, help_text="{nombre de la forma de pago en el reporte: id de la cuenta}")
+    tarifa_incluida = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True,
+        help_text="Para reportes que no separan el impuesto: % incluido en el precio (8 = impoconsumo). Vacío: Kaizen lo deduce.")
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["empresa", "sistema"], name="ventas_externas_unica")]

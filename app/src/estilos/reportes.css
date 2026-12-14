@@ -1,0 +1,26 @@
+.reportes { max-width: 1200px; margin: 0 auto; }
+.reportes .cabeza-reportes { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.reportes .cabeza-reportes h2 { margin: 0; }
+.reportes .buscar-reporte { flex: 1; max-width: 560px; padding: .6rem .8rem; box-sizing: border-box; }
+.reportes .categoria-reporte { border: 1px solid var(--borde, #d9dee7); border-radius: 10px; background: var(--tarjeta, #fff); margin-bottom: .7rem; }
+.reportes .categoria-reporte.abierta { border-color: var(--primario, #0b5cab); }
+.reportes .titulo-categoria { width: 100%; display: flex; align-items: center; gap: .8rem; padding: 1rem 1.2rem; background: none; border: 0;
+  color: inherit; font-size: 1.15rem; font-weight: 700; text-align: left; cursor: pointer; }
+.reportes .titulo-categoria .flecha { color: var(--primario, #0b5cab); width: 1rem; display: inline-block; }
+.reportes .lista-reportes { list-style: none; margin: 0; padding: 0 1rem 1rem; }
+.reportes .lista-reportes > li { border-top: 1px solid var(--borde, #eef1f5); }
+.reportes .lista-reportes .vacio { padding: .8rem; opacity: .7; }
+.reportes .item-reporte { display: flex; align-items: center; gap: .4rem; }
+.reportes .item-reporte.activo { background: rgba(11, 92, 171, .06); }
+.reportes .estrella { background: none; border: 0; color: #e0a800; font-size: 1.2rem; cursor: pointer; padding: .3rem .5rem; }
+.reportes .nombre-reporte { flex: 1; text-align: left; background: none; border: 0; color: inherit; cursor: pointer; padding: .6rem .2rem; }
+.reportes .nombre-reporte small { display: block; opacity: .7; font-weight: 400; }
+.reportes .ir { opacity: .6; padding-right: .6rem; }
+.reportes .cuerpo-reporte { padding: .5rem .5rem 1rem 2.4rem; }
+.reportes .filtros-reporte { display: flex; gap: .8rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: .8rem; }
+.reportes .tabla-reporte { overflow-x: auto; max-height: 65vh; }
+.reportes .tabla-reporte table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+.reportes .tabla-reporte th { position: sticky; top: 0; background: #1f3864; color: #fff; padding: .45rem .6rem; text-align: left; white-space: nowrap; }
+.reportes .tabla-reporte td { padding: .35rem .6rem; border-bottom: 1px solid #eef1f5; }
+.reportes .tabla-reporte td.num { text-align: right; white-space: nowrap; }
+.reportes .tabla-reporte tfoot td { font-weight: 700; border-top: 2px solid #1f3864; }
